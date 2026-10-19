@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { ehGerente } from '../../utils/perfil';
 import { 
   X, 
   Search, 
@@ -158,7 +159,7 @@ export default function ModalChamadosPerdas({
   }, [tecnicoId]);
   
   const { user } = useAuthStore();
-  const isSupervisorOrAdmin = user?.role === 'SUPERVISOR' || user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador';
+  const isSupervisorOrAdmin = user?.role === 'SUPERVISOR' || user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador' || ehGerente(user);
 
   useEffect(() => {
     if (!isOpen || tecnicoId === undefined || tecnicoId === null) return;

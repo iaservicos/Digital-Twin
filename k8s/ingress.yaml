@@ -1,0 +1,42 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: digitaltwin-ingress
+  labels:
+    app: digitaltwin
+    Environment: __ENVIRONMENT__
+    Team: servicos
+    Product: digitaltwin
+    CostCenter: __COST_CENTER__
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+spec:
+  # Substituídos pelo pipeline: INGRESS_CLASS (nginx nos clusters kube-*) e APP_URL_INT (host do ambiente)
+  ingressClassName: __INGRESS_CLASS__
+  rules:
+    - host: __INGRESS_HOST__
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: digitaltwin-backend
+                port:
+                  number: 8080
+          - path: /health
+            pathType: Prefix
+            backend:
+              service:
+                name: digitaltwin-backend
+                port:
+                  number: 8080
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: digitaltwin-frontend
+                port:
+                  number: 8080

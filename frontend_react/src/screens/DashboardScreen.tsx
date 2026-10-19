@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import { ehGerente } from '../utils/perfil';
 import { useAuthStore } from '../store/authStore';
 import { api } from '../services/api';
 
@@ -18,7 +19,7 @@ export default function DashboardScreen() {
   const [selectedSegmento, setSelectedSegmento] = useState<SegmentoType>('Total');
   const [loading, setLoading] = useState(true);
 
-  const isSupervisorOrAdmin = ['SUPERVISOR', 'MODERADOR', 'ADMIN', 'ROLE_SUPERVISOR', 'ROLE_MODERADOR', 'ROLE_ADMIN'].includes((user?.role || '').toUpperCase());
+  const isSupervisorOrAdmin = ['SUPERVISOR', 'MODERADOR', 'ADMIN', 'ROLE_SUPERVISOR', 'ROLE_MODERADOR', 'ROLE_ADMIN'].includes((user?.role || '').toUpperCase()) || ehGerente(user);
 
   // 1. Inicializa / Sincroniza Campanhas e garante seleção de campanha ativa válida
   useEffect(() => {

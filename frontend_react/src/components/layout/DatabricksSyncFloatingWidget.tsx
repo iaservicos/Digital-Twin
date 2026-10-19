@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useSyncStore } from '../../store/syncStore';
+import { useAuthStore } from '../../store/authStore';
 import { Loader2, CheckCircle, Clock, X, ArrowRight, Sparkles, DatabaseZap, AlertCircle } from 'lucide-react';
 
 const formatDuration = (totalSeconds?: number | null): string => {
@@ -22,10 +23,15 @@ const formatDuration = (totalSeconds?: number | null): string => {
 export default function DatabricksSyncFloatingWidget() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user } = useAuthStore();
   const { tracker, fetchStatus, tickSeconds, isWidgetDismissed, dismissWidget } = useSyncStore();
 
-    // Polling inteligente de status (frequente apenas durante processamento ativo)
+  const isModerador = user?.role === 'MODERADOR' || user?.cargo?.toLowerCase().includes('moderador');
+
+  // Polling inteligente de status (exclusivo para perfil MODERADOR e frequente apenas durante processamento ativo)
   useEffect(() => {
+    if (!isModerador) return;
+
     fetchStatus();
 
     const pollInterval = tracker.status === 'processing' ? 1000 : 30000;
@@ -37,10 +43,10 @@ export default function DatabricksSyncFloatingWidget() {
     }, pollInterval);
 
     return () => clearInterval(interval);
-  }, [tracker.status, fetchStatus, tickSeconds]);
+  }, [tracker.status, fetchStatus, tickSeconds, isModerador]);
 
-  // Se o widget foi fechado manualmente pelo usuário ou está idle, não renderiza nada
-  if (isWidgetDismissed || tracker.status === 'idle') {
+  // Se o usuário não for moderador, fechou manualmente ou o status está idle, não renderiza nada
+  if (!isModerador || isWidgetDismissed || tracker.status === 'idle') {
     return null;
   }
 

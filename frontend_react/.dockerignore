@@ -1,0 +1,13 @@
+# Contexto de build do frontend = frontend_react/. Evita copiar para a imagem os node_modules do host
+# (binários do Windows sobrescreveriam os instalados pelo npm ci) e arquivos locais.
+node_modules
+dist
+.env
+.env.*
+!.env.example
+*.log
+coverage
+.git
+Dockerfile.dev
+tsconfig.tsbuildinfo
+vite.config.ts.timestamp-*

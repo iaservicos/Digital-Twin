@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import { ehGerente } from '../utils/perfil';
 import { 
   Users, 
   UserX, 
@@ -34,6 +35,8 @@ export default function AdminDashboardScreen() {
   
   // Identifica se é Moderador (nível 3 / Moderação Global)
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
+  // Gerente enxerga toda a operação (somente leitura): mesmo escopo geral do moderador, sem os controles exclusivos da moderação
+  const temEscopoGeral = isModerador || ehGerente(user);
 
   const [rankingOriginal, setRankingOriginal] = useState<any[]>([]);
   const [todosTecnicos, setTodosTecnicos] = useState<any[]>([]);
@@ -96,7 +99,7 @@ export default function AdminDashboardScreen() {
       
       // Se for supervisor, passamos o id dele na requisição para não baixar a base inteira
       let queryIdSupervisor = undefined;
-      if (!isModerador && user?.matricula) {
+      if (!temEscopoGeral && user?.matricula) {
          const logado = supList.find((s: any) => 
            String(s.matricula) === String(user.matricula) || 
            String(s.idSupervisor) === String(user.matricula) ||
@@ -133,16 +136,16 @@ export default function AdminDashboardScreen() {
     } finally {
       setLoading(false);
     }
-  }, [isModerador, user?.matricula, user?.nomeCompleto]);
+  }, [temEscopoGeral, user?.matricula, user?.nomeCompleto]);
 
   useEffect(() => {
     fetchData();
     
     // Configura valor inicial do supervisor se não for moderador
-    if (!isModerador && user?.matricula) {
+    if (!temEscopoGeral && user?.matricula) {
       setSelectedSupervisor(user.matricula);
     }
-  }, [fetchData, isModerador, user?.matricula]);
+  }, [fetchData, temEscopoGeral, user?.matricula]);
 
   // 1. Lógica de Supervisores
   const listaSupervisores = useMemo(() => {
@@ -151,20 +154,20 @@ export default function AdminDashboardScreen() {
 
   // Identifica o supervisor logado caso seja perfil SUPERVISOR
   const supervisorLogado = useMemo(() => {
-    if (isModerador) return null;
+    if (temEscopoGeral) return null;
     return listaSupervisores.find(s => 
       String(s.matricula) === String(user?.matricula) || 
       String(s.idSupervisor) === String(user?.matricula) ||
       (user?.nomeCompleto && s.nomeCompleto?.toLowerCase() === user.nomeCompleto.toLowerCase())
     );
-  }, [isModerador, listaSupervisores, user]);
+  }, [temEscopoGeral, listaSupervisores, user]);
 
   // Se for Moderador, respeita o filtro do dropdown. Se for Supervisor, fixa no logado.
   const supervisorEfetivo = useMemo(() => {
-    if (isModerador) return selectedSupervisor;
+    if (temEscopoGeral) return selectedSupervisor;
     if (supervisorLogado) return supervisorLogado.matricula || String(supervisorLogado.idSupervisor);
     return user?.matricula || 'none';
-  }, [isModerador, selectedSupervisor, supervisorLogado, user?.matricula]);
+  }, [temEscopoGeral, selectedSupervisor, supervisorLogado, user?.matricula]);
 
   // Recupera o ID numérico do supervisor efetivo para filtrar as bases e técnicos
   const supervisorEfetivoId = useMemo(() => {
@@ -425,7 +428,7 @@ export default function AdminDashboardScreen() {
     const pecasPontos = teamSummary.pecasMedia <= 25.0 ? 13.5 : 0.0;
     const tot = Number((slaPontos + perdasPontos + reincPontos + reincPontos + pecasPontos).toFixed(1));
     return {
-      tecnico: isModerador ? 'Operação Geral' : (supervisorLogado?.nomeCompleto || 'Equipe de Supervisão'),
+      tecnico: temEscopoGeral ? 'Operação Geral' : (supervisorLogado?.nomeCompleto || 'Equipe de Supervisão'),
       matricula: 'OPERACAO',
       localEquipe: selectedEquipe !== 'all' ? selectedEquipe : 'Todas as Bases',
       pontosTotal: Math.round(teamSummary.pontosMedia) || tot,
@@ -442,7 +445,7 @@ export default function AdminDashboardScreen() {
       elegivel: true,
       motivoInelegibilidade: ''
     };
-  }, [teamSummary, isModerador, supervisorLogado, selectedEquipe]);
+  }, [teamSummary, temEscopoGeral, supervisorLogado, selectedEquipe]);
 
   const handleSelectTecnico = (t: any) => {
     const val = t.matricula || String(t.idTecnico);
@@ -467,7 +470,7 @@ export default function AdminDashboardScreen() {
 
   // Primeiro técnico da lista para passar como âncora aos modais que exigem um ID de referência
   const primeiroTecnicoId = tecnicosVisiveis.length > 0 ? tecnicosVisiveis[0].idTecnico : 0;
-  const escopoNomeOperacao = isModerador 
+  const escopoNomeOperacao = temEscopoGeral 
     ? 'Toda a Operação' 
     : (supervisorLogado?.nomeCompleto || 'Equipe');
 
@@ -485,8 +488,8 @@ export default function AdminDashboardScreen() {
                 Painel de Supervisão
               </h1>
               <p className="text-[11px] sm:text-xs text-light-text-muted dark:text-text-muted mt-0.5 font-medium">
-                {isModerador 
-                  ? 'Visão Global • Moderação da Operação' 
+                {temEscopoGeral 
+                  ? (isModerador ? 'Visão Global • Moderação da Operação' : 'Visão Global • Gerência da Operação (somente leitura)') 
                   : `Gestão de Operação • ${supervisorLogado?.nomeCompleto ? toTitleCase(supervisorLogado.nomeCompleto) : (user?.nomeCompleto || 'Supervisor')}`}
               </p>
             </div>
@@ -508,8 +511,8 @@ export default function AdminDashboardScreen() {
             </div>
           </div>
 
-          {/* SELETOR DE SUPERVISOR (Exclusivo para Moderadores) */}
-          {isModerador && (
+          {/* SELETOR DE SUPERVISOR (Moderadores e Gerentes) */}
+          {temEscopoGeral && (
             <div className="w-full sm:w-auto">
               <label className="block text-[0.6875rem] font-bold text-light-text-muted dark:text-text-muted uppercase tracking-wider mb-[0.25rem] ml-[0.25rem]">
                 Supervisor
@@ -732,7 +735,7 @@ export default function AdminDashboardScreen() {
             rankingOriginal={rankingOriginal}
             basesDisponiveis={equipesDisponiveis}
             supervisoresDisponiveis={listaSupervisores}
-            isModerador={isModerador}
+            isModerador={temEscopoGeral}
             selectedSupervisor={selectedSupervisor}
             onSelectSupervisor={setSelectedSupervisor}
             selectedEquipe={selectedEquipe}

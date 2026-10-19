@@ -6,6 +6,7 @@ import { useAuthStore } from './store/authStore';
 import { useSessionHeartbeat } from './hooks/useSessionHeartbeat';
 import { useInactivityTimeout } from './hooks/useInactivityTimeout';
 import { Toaster } from 'react-hot-toast';
+import { BASENAME } from '@/utils/caminhos';
 
 export default function App() {
   useSessionHeartbeat();
@@ -46,7 +47,7 @@ export default function App() {
   }, [theme]);
 
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={BASENAME}>
       {/* 
         Aqui no App.tsx ficam apenas os Providers globais da aplicação.
         Ex: BrowserRouter, AuthProvider, QueryClientProvider, ThemeProvider.

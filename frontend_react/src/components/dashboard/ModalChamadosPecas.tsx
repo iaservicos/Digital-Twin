@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { ehGerente } from '../../utils/perfil';
 import { 
   X, 
   Search, 
@@ -95,7 +96,7 @@ export default function ModalChamadosPecas({
 }: ModalChamadosPecasProps) {
   const user = useAuthStore(state => state.user);
   const role = (user?.role || '').toUpperCase();
-  const isSupervisorOrAdmin = ['SUPERVISOR', 'MODERADOR', 'ADMIN', 'ROLE_SUPERVISOR', 'ROLE_MODERADOR', 'ROLE_ADMIN'].includes(role);
+  const isSupervisorOrAdmin = ['SUPERVISOR', 'MODERADOR', 'ADMIN', 'ROLE_SUPERVISOR', 'ROLE_MODERADOR', 'ROLE_ADMIN'].includes(role) || ehGerente(user);
 
   const [pecas, setPecas] = useState<PecaAplicadaDTO[]>([]);
   const [loading, setLoading] = useState(false);

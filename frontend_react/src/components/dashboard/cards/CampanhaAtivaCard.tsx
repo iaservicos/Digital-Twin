@@ -1,4 +1,5 @@
 import React from 'react';
+import { ehGerente } from '../../../utils/perfil';
 import { BentoCard } from '../../ui/BentoCard';
 import { Award, Users, Calendar, Clock, ArrowUpRight } from 'lucide-react';
 import { useAuthStore } from '../../../store/authStore';
@@ -47,7 +48,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
   className = ''
 }) => {
   const user = useAuthStore(state => state.user);
-  const isSupervisorOrModerator = user?.role === 'ADMIN' || user?.role === 'MODERADOR' || user?.role === 'SUPERVISOR';
+  const isSupervisorOrModerator = user?.role === 'ADMIN' || user?.role === 'MODERADOR' || user?.role === 'SUPERVISOR' || ehGerente(user);
 
   const isCampanhaInteira = selectedMonth === 'Campanha Inteira' || selectedMonth === 'Média Final';
   const selLower = (selectedMonth || '').toLowerCase();

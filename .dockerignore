@@ -1,0 +1,12 @@
+# Contexto de build do backend = raiz do repositório (docker build -f backend/Dockerfile .).
+# Entram no contexto apenas o código do backend e as migrações; o resto (histórico git,
+# node_modules, ambientes virtuais, .env, docs) nunca é enviado ao daemon do Docker.
+*
+!backend
+!database/migrations
+
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+**/.venv

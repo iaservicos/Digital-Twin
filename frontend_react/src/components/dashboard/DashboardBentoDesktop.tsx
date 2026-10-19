@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { ehGerente } from '../../utils/perfil';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
 import { toTitleCase, formatLocalEquipe } from '../../utils/stringFormatters';
@@ -57,9 +58,10 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
     user?.cargo === 'Super Administrador' ||
     user?.role === 'ADMINISTRADOR' ||
     user?.role === 'SUPERVISOR' ||
-    user?.role === 'MODERADOR';
+    user?.role === 'MODERADOR' ||
+    ehGerente(user);
 
-  const isSupervisorOrAdmin = ['SUPERVISOR', 'MODERADOR', 'ADMIN', 'ROLE_SUPERVISOR', 'ROLE_MODERADOR', 'ROLE_ADMIN'].includes((user?.role || '').toUpperCase());
+  const isSupervisorOrAdmin = ['SUPERVISOR', 'MODERADOR', 'ADMIN', 'ROLE_SUPERVISOR', 'ROLE_MODERADOR', 'ROLE_ADMIN'].includes((user?.role || '').toUpperCase()) || ehGerente(user);
 
   const [slaMode, setSlaMode] = useState<'individual' | 'equipe'>('equipe');
   const [reincidenciaMode, setReincidenciaMode] = useState<'individual' | 'equipe'>('individual');

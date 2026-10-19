@@ -1,4 +1,5 @@
 import React from 'react';
+import { ehGerente } from '../../utils/perfil';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -14,6 +15,7 @@ import { useAuthStore } from '../../store/authStore';
 import { useThemeStore } from '../../store/themeStore';
 import { toTitleCase } from '../../utils/stringFormatters';
 
+import { asset } from '@/utils/caminhos';
 export const DesktopSidebar: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -23,7 +25,7 @@ export const DesktopSidebar: React.FC = () => {
   const isAdmin = user?.cargo === 'Administrador' || user?.cargo === 'Admin' || user?.cargo === 'Super Administrador' || ['ADMINISTRADOR', 'ADMIN'].includes((user?.role || '').toUpperCase());
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
   const isSupervisor = ['SUPERVISOR', 'ROLE_SUPERVISOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Supervisor' || user?.cargo === 'Supervisor de Campo';
-  const isGestor = isAdmin || isModerador || isSupervisor;
+  const isGestor = isAdmin || isModerador || isSupervisor || ehGerente(user);
 
   const handleLogout = async () => {
     await logout();
@@ -42,11 +44,11 @@ export const DesktopSidebar: React.FC = () => {
             title="Brilha+ Início"
           >
             <img
-              src={theme === 'light' ? '/Logo/brilha-mais-logo-V3-light.svg' : '/Logo/brilha-mais-logo-V3.svg'}
+              src={theme === 'light' ? asset('Logo/brilha-mais-logo-V3-light.svg') : asset('Logo/brilha-mais-logo-V3.svg')}
               alt="Brilha+"
               className="w-full max-w-[165px] h-auto max-h-[35px] object-contain transition-all duration-300 group-hover:scale-105 select-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.12)] dark:drop-shadow-glow-primary"
               onError={(e) => {
-                (e.target as HTMLImageElement).src = theme === 'light' ? '/Logo/brilha-mais-logo-V3-light.png' : '/Logo/brilha-mais-logo-V3.png';
+                (e.target as HTMLImageElement).src = theme === 'light' ? asset('Logo/brilha-mais-logo-V3-light.png') : asset('Logo/brilha-mais-logo-V3.png');
               }}
             />
           </div>
@@ -110,8 +112,8 @@ export const DesktopSidebar: React.FC = () => {
             </button>
           )}
 
-          {/* Supervisão (se Moderador ou Supervisor) */}
-          {(isAdmin || isModerador || isSupervisor) && (
+          {/* Supervisão (se Moderador, Supervisor ou Gerente) */}
+          {(isAdmin || isModerador || isSupervisor || ehGerente(user)) && (
             <button
               onClick={() => navigate('/supervisao')}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/supervisao'
@@ -157,7 +159,7 @@ export const DesktopSidebar: React.FC = () => {
         {/* Logotipo Positivo Tecnologia Oficial (tamanho aumentado para destaque e nitidez) */}
         <div className="flex items-center justify-center px-2 py-1.5">
           <img
-            src="/Logo/positivo_tecnologia.png"
+            src={asset('Logo/positivo_tecnologia.png')}
             alt="Positivo Tecnologia"
             className="h-14 w-auto max-w-[200px] object-contain dark:filter-none filter brightness-0 dark:brightness-100 opacity-95 hover:opacity-100 transition-all select-none"
           />

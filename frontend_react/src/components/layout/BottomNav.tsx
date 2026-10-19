@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ehGerente } from '../../utils/perfil';
 import { Link, useLocation } from 'react-router-dom';
 import { LucideIcon, LayoutDashboard, Trophy, User, Settings, Users } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
@@ -20,7 +21,8 @@ export default function BottomNav() {
   const isAdmin = user?.cargo === 'Administrador' || user?.cargo === 'Admin' || user?.cargo === 'Super Administrador';
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
   const isSupervisor = ['SUPERVISOR', 'ROLE_SUPERVISOR', 'ADMINISTRADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Supervisor' || user?.cargo === 'Supervisor de Campo';
-  const isGestor = isAdmin || isModerador || isSupervisor;
+  const podeGerir = isAdmin || isModerador || isSupervisor;
+  const isGestor = podeGerir || ehGerente(user);
 
   // Montagem dinâmica dos itens da barra por perfil de acesso
   const navItems: NavItem[] = isGestor
@@ -28,7 +30,7 @@ export default function BottomNav() {
         { path: '/supervisao', icon: Users, label: 'Supervisão' },
         { path: '/ranking', icon: Trophy, label: 'Ranking' },
         { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-        { path: '/configuracoes', icon: Settings, label: 'Gestão' },
+        ...(podeGerir ? [{ path: '/configuracoes', icon: Settings, label: 'Gestão' }] : []),
         { path: '/profile', icon: User, label: 'Perfil' }
       ]
     : [
@@ -39,7 +41,7 @@ export default function BottomNav() {
   return (
     <>
       <nav className="block lg:hidden fixed bottom-0 left-0 right-0 bg-light-surface/95 dark:bg-background/95 backdrop-blur-md border-t border-light-borderStrong dark:border-border pb-safe shadow-[0_-4px_12px_rgba(0,0,0,0.06)] dark:shadow-[0_-4px_16px_rgba(0,0,0,0.35)] z-40 transition-colors">
-        <div className={`grid ${isGestor ? 'grid-cols-5' : 'grid-cols-2'} items-center w-full max-w-lg mx-auto px-1 pt-1.5 pb-1`}>
+        <div className={`grid ${isGestor ? (podeGerir ? 'grid-cols-5' : 'grid-cols-4') : 'grid-cols-2'} items-center w-full max-w-lg mx-auto px-1 pt-1.5 pb-1`}>
           {navItems.map((item, idx) => {
             const isActive = item.path ? location.pathname === item.path : false;
             const Icon = item.icon;

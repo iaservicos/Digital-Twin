@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import { ehGerente } from '../../utils/perfil';
 import { 
   X, Search, AlertTriangle, Clock, Wrench, Building2, User, 
   FileText, CheckCircle2, Filter, Sparkles, Layers, ArrowRight, ShieldAlert, Package
@@ -130,7 +131,7 @@ export const ModalChamadosSlaPerdidos: React.FC<ModalChamadosSlaPerdidosProps> =
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCausa, setSelectedCausa] = useState<string>('TODOS');
   const { user } = useAuthStore();
-  const isSupervisorOrAdmin = user?.role === 'SUPERVISOR' || user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador';
+  const isSupervisorOrAdmin = user?.role === 'SUPERVISOR' || user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador' || ehGerente(user);
 
   useEffect(() => {
     if (initialTipo) {

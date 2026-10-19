@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { ehGerente } from '../../utils/perfil';
 import { 
   X, 
   RotateCcw, 
@@ -185,7 +186,7 @@ export default function ModalChamadosReincidentes({
 }: ModalChamadosReincidentesProps) {
   const user = useAuthStore(state => state.user);
   const role = (user?.role || '').toUpperCase();
-  const isSupervisorOrAdmin = ['SUPERVISOR', 'MODERADOR', 'ADMIN', 'ROLE_SUPERVISOR', 'ROLE_MODERADOR', 'ROLE_ADMIN'].includes(role);
+  const isSupervisorOrAdmin = ['SUPERVISOR', 'MODERADOR', 'ADMIN', 'ROLE_SUPERVISOR', 'ROLE_MODERADOR', 'ROLE_ADMIN'].includes(role) || ehGerente(user);
 
   const mesFiltroAtivo = mesAno || selectedMonth;
   const taxaFinal = taxaReincidencia ?? percentualReincidencia ?? 0;

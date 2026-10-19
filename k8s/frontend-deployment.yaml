@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: digitaltwin-frontend
+  labels:
+    app: digitaltwin-frontend
+    tier: web
+    Environment: __ENVIRONMENT__
+    Team: servicos
+    Product: digitaltwin
+    CostCenter: __COST_CENTER__
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: digitaltwin-frontend
+  template:
+    metadata:
+      labels:
+        app: digitaltwin-frontend
+        Environment: __ENVIRONMENT__
+        Team: servicos
+        Product: digitaltwin
+        CostCenter: __COST_CENTER__
+    spec:
+      # Credencial do registry (criada a cada deploy pelo pipeline)
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: frontend
+          # __FRONTEND_IMAGE__ é substituído pelo pipeline: ${REGISTRY_INTERNAL}/${CI_PROJECT_PATH}/frontend:vX.Y.Z
+          image: __FRONTEND_IMAGE__
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3

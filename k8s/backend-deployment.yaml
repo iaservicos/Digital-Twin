@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: digitaltwin-backend
+  labels:
+    app: digitaltwin-backend
+    tier: api
+    Environment: __ENVIRONMENT__
+    Team: servicos
+    Product: digitaltwin
+    CostCenter: __COST_CENTER__
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: digitaltwin-backend
+  template:
+    metadata:
+      labels:
+        app: digitaltwin-backend
+        Environment: __ENVIRONMENT__
+        Team: servicos
+        Product: digitaltwin
+        CostCenter: __COST_CENTER__
+    spec:
+      # Credencial do registry (criada a cada deploy pelo pipeline)
+      imagePullSecrets:
+        - name: regcred
+      # InitContainer para executar migrações com pg_advisory_lock antes de liberar a API
+      initContainers:
+        - name: schema-migration
+          # __BACKEND_IMAGE__ é substituído pelo pipeline: ${REGISTRY_INTERNAL}/${CI_PROJECT_PATH}/backend:vX.Y.Z
+          image: __BACKEND_IMAGE__
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "backend.database.migrate"]
+          envFrom:
+            - configMapRef:
+                name: digitaltwin-config
+            # Nome do Secret definido em APP_SECRETS (k8s/secrets.example.yaml)
+            - secretRef:
+                name: digitaltwin-credentials
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            allowPrivilegeEscalation: false
+
+      containers:
+        - name: backend
+          image: __BACKEND_IMAGE__
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+          envFrom:
+            - configMapRef:
+                name: digitaltwin-config
+            - secretRef:
+                name: digitaltwin-credentials
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            allowPrivilegeEscalation: false
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3

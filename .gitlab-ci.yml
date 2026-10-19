@@ -1,0 +1,254 @@
+# ==============================================================================
+# PIPELINE CI/CD CORPORATIVO - DIGITAL TWIN (BRILHA+)
+#
+# Modelo por TAG (padrão Positivo):
+#   vX.Y.Z-qa -> lint, testes, build, scan e deploy em QA (automático)
+#   vX.Y.Z    -> deploy em PRD (manual), SEM rebuild: promove a imagem construída na tag -qa
+#                (a tag v1.2.3-qa publica a imagem :v1.2.3, que a tag v1.2.3 apenas implanta)
+#
+# Variáveis esperadas (entregues pela Infra no Primeiro Deploy):
+#   KUBE_CONFIG (base64), K8S_CLUSTER, K8S_NAMESPACE, APP_SECRETS (arquivo), REGISTRY_INTERNAL,
+#   CI_DEPLOY_USER/CI_DEPLOY_PASSWORD, e opcionalmente APP_URL_INT, INGRESS_CLASS,
+#   IMG_KUBE_BASE_TAG e ROLLOUT_TIMEOUT.
+# ==============================================================================
+
+stages:
+  - lint
+  - test
+  - build
+  - security
+  - deploy
+
+variables:
+  DOCKER_DRIVER: overlay2
+  DOCKER_TLS_CERTDIR: ""
+  # Imagem dos jobs de deploy. O valor entregue pela Infra (variável do projeto) prevalece sobre este padrão.
+  IMG_KUBE_BASE_TAG: alpine/k8s:1.29.2
+  # Centro de custo da área dona (Serviços), usado na label FinOps CostCenter. Não é segredo.
+  # Uma variável COST_CENTER definida no projeto GitLab prevalece sobre este padrão.
+  COST_CENTER: "1145300"
+
+# --- ETAPA 1: LINT E PADRONIZAÇÃO DE CÓDIGO (RUFF & TYPESCRIPT) ---
+lint_backend:
+  stage: lint
+  image: python:3.12-slim
+  before_script:
+    - pip install --no-cache-dir ruff==0.17.1
+  script:
+    - ruff check backend/
+    - ruff format --check backend/
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+(-qa)?$/
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "ser-digitaltwin-positivo"
+
+lint_frontend:
+  stage: lint
+  image: node:20-alpine
+  before_script:
+    - cd frontend_react
+    - npm ci --prefer-offline --no-audit
+  script:
+    - npm run build
+    # O módulo é servido em /brilha-mais/: os assets compilados precisam do prefixo
+    - grep -q '/brilha-mais/assets/' dist/index.html
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+(-qa)?$/
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "ser-digitaltwin-positivo"
+
+# --- ETAPA 2: TESTES UNITÁRIOS E ISOLADOS (SEM BANCO DE DADOS) ---
+# Os testes que dependem do PostgreSQL usam @requires_db e são ignorados quando não há banco.
+unit_tests:
+  stage: test
+  image: python:3.12-slim
+  variables:
+    DB_CONNECT_TIMEOUT: "2"
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends build-essential libpq-dev
+    - pip install --no-cache-dir -r backend/requirements.txt
+  script:
+    - python -m pytest tests -v -m "not integration"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+(-qa)?$/
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "ser-digitaltwin-positivo"
+
+# Testes com PostgreSQL real e descartável (serviço do job): migrações do zero, idempotência e perfis ponta a ponta.
+integration_tests:
+  stage: test
+  image: python:3.12-slim
+  services:
+    - name: postgres:15-alpine
+      alias: postgres
+  variables:
+    POSTGRES_DB: dt_test
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: ci-descartavel
+    DB_HOST: postgres
+    DB_PORT: "5432"
+    DB_NAME: dt_test
+    DB_USER: postgres
+    DB_PASSWORD: ci-descartavel
+    DB_SSLMODE: disable
+    DB_CONNECT_TIMEOUT: "10"
+    INTEGRATION_DB_ALLOW_HOST: postgres
+    RUN_INTEGRATION_DB: "1"
+    RUN_EMPTY_DB_TEST: "1"
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends build-essential libpq-dev
+    - pip install --no-cache-dir -r backend/requirements.txt
+  script:
+    - python -m backend.database.migrate
+    - python -m backend.database.migrate   # segunda execução: nada a aplicar (idempotência)
+    - python -m pytest tests -v
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+-qa$/
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "ser-digitaltwin-positivo"
+
+# --- ETAPA 3: BUILD E PUBLICAÇÃO DAS IMAGENS (SÓ NA TAG -qa; PRD PROMOVE A MESMA IMAGEM) ---
+build_backend:
+  stage: build
+  image: docker:24-dind
+  services:
+    - docker:24-dind
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - APP_VERSION="${CI_COMMIT_TAG%-qa}"
+    - docker build -t "$CI_REGISTRY_IMAGE/backend:$APP_VERSION" -f backend/Dockerfile .
+    - docker push "$CI_REGISTRY_IMAGE/backend:$APP_VERSION"
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+-qa$/
+
+build_frontend:
+  stage: build
+  image: docker:24-dind
+  services:
+    - docker:24-dind
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - APP_VERSION="${CI_COMMIT_TAG%-qa}"
+    - docker build -t "$CI_REGISTRY_IMAGE/frontend:$APP_VERSION" -f frontend_react/dockerfile frontend_react/
+    - docker push "$CI_REGISTRY_IMAGE/frontend:$APP_VERSION"
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+-qa$/
+
+# --- ETAPA 4: SCAN DE VULNERABILIDADES (TRIVY) ---
+scan_backend:
+  stage: security
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  variables:
+    TRIVY_USERNAME: $CI_REGISTRY_USER
+    TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
+  script:
+    - trivy image --exit-code 0 --severity HIGH,CRITICAL "$CI_REGISTRY_IMAGE/backend:${CI_COMMIT_TAG%-qa}"
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+-qa$/
+
+scan_frontend:
+  stage: security
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  variables:
+    TRIVY_USERNAME: $CI_REGISTRY_USER
+    TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
+  script:
+    - trivy image --exit-code 0 --severity HIGH,CRITICAL "$CI_REGISTRY_IMAGE/frontend:${CI_COMMIT_TAG%-qa}"
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+-qa$/
+
+# --- ETAPA 5: DEPLOY (modelo comum de QA e PRD) ---
+# A imagem é puxada pelo registry INTERNO (${REGISTRY_INTERNAL}); $CI_REGISTRY_IMAGE resolve para o host
+# externo e o pull anônimo falha com 403.
+.deploy_k8s:
+  stage: deploy
+  image: $IMG_KUBE_BASE_TAG
+  before_script:
+    - echo "$K8S_CLUSTER" >> /etc/hosts
+    - mkdir -p ~/.kube
+    - cat "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+  script:
+    - |
+      set -e
+      : "${REGISTRY_INTERNAL:?Defina REGISTRY_INTERNAL (variavel entregue pela Infra no Primeiro Deploy)}"
+      : "${K8S_NAMESPACE:?Defina K8S_NAMESPACE (variavel entregue pela Infra no Primeiro Deploy)}"
+      : "${APP_SECRETS:?Defina APP_SECRETS (variavel de arquivo preenchida pela Infra)}"
+
+      APP_VERSION="${CI_COMMIT_TAG%-qa}"
+      BACKEND_IMAGE="${REGISTRY_INTERNAL}/${CI_PROJECT_PATH}/backend:${APP_VERSION}"
+      FRONTEND_IMAGE="${REGISTRY_INTERNAL}/${CI_PROJECT_PATH}/frontend:${APP_VERSION}"
+      INGRESS_HOST="${APP_URL_INT:-$DEFAULT_INGRESS_HOST}"
+      INGRESS_CLASS_NAME="${INGRESS_CLASS:-nginx}"
+      ENVIRONMENT="${DEPLOY_ENVIRONMENT:?DEPLOY_ENVIRONMENT nao definido no job}"
+      INGRESS_CONTROLLER_NS="${INGRESS_CONTROLLER_NAMESPACE:-ingress-nginx}"
+      if [ -z "${COST_CENTER:-}" ]; then
+        echo "AVISO: COST_CENTER nao definido; as labels FinOps usarao nao-informado. Defina a variavel com o centro de custo da area."
+      fi
+      COST_CENTER_VALUE="${COST_CENTER:-nao-informado}"
+
+      # Reprova só se o sentinela aparecer em valor; ignora comentários do modelo
+      if grep -qE '^[^#]*troque-aqui' "$APP_SECRETS"; then
+        echo "APP_SECRETS ainda contem o valor-sentinela troque-aqui. Abra o chamado Criar Variaveis (Cervello) e publique uma tag nova."
+        exit 1
+      fi
+
+      rm -rf /tmp/k8s && mkdir -p /tmp/k8s
+      for f in configmap backend-service frontend-service backend-deployment frontend-deployment hpa ingress networkpolicy; do
+        cp "k8s/$f.yaml" "/tmp/k8s/$f.yaml"
+      done
+      sed -i "s|__BACKEND_IMAGE__|${BACKEND_IMAGE}|g" /tmp/k8s/backend-deployment.yaml
+      sed -i "s|__FRONTEND_IMAGE__|${FRONTEND_IMAGE}|g" /tmp/k8s/frontend-deployment.yaml
+      sed -i "s|__INGRESS_HOST__|${INGRESS_HOST}|g; s|__INGRESS_CLASS__|${INGRESS_CLASS_NAME}|g" /tmp/k8s/ingress.yaml
+      sed -i "s|__ENVIRONMENT__|${ENVIRONMENT}|g; s|__COST_CENTER__|${COST_CENTER_VALUE}|g; s|__INGRESS_CONTROLLER_NAMESPACE__|${INGRESS_CONTROLLER_NS}|g" /tmp/k8s/*.yaml
+
+      kubectl delete secret regcred -n "$K8S_NAMESPACE" --ignore-not-found
+      kubectl create secret docker-registry regcred -n "$K8S_NAMESPACE" \
+        --docker-server="$REGISTRY_INTERNAL" \
+        --docker-username="$CI_DEPLOY_USER" \
+        --docker-password="$CI_DEPLOY_PASSWORD"
+
+      kubectl apply -n "$K8S_NAMESPACE" -f "$APP_SECRETS"
+      kubectl apply -n "$K8S_NAMESPACE" -f /tmp/k8s/configmap.yaml
+      kubectl apply -n "$K8S_NAMESPACE" -f /tmp/k8s/backend-service.yaml
+      kubectl apply -n "$K8S_NAMESPACE" -f /tmp/k8s/frontend-service.yaml
+      kubectl apply -n "$K8S_NAMESPACE" -f /tmp/k8s/backend-deployment.yaml
+      kubectl apply -n "$K8S_NAMESPACE" -f /tmp/k8s/frontend-deployment.yaml
+      kubectl apply -n "$K8S_NAMESPACE" -f /tmp/k8s/hpa.yaml
+      kubectl apply -n "$K8S_NAMESPACE" -f /tmp/k8s/ingress.yaml
+      if [ "${APPLY_NETWORK_POLICY:-false}" = "true" ]; then
+        kubectl apply -n "$K8S_NAMESPACE" -f /tmp/k8s/networkpolicy.yaml
+      else
+        echo "NetworkPolicy NAO aplicada: defina APPLY_NETWORK_POLICY=true depois de confirmar com a Infra o namespace do controlador de ingress."
+      fi
+
+      kubectl rollout status deployment/digitaltwin-backend -n "$K8S_NAMESPACE" --timeout="${ROLLOUT_TIMEOUT:-300}s"
+      kubectl rollout status deployment/digitaltwin-frontend -n "$K8S_NAMESPACE" --timeout="${ROLLOUT_TIMEOUT:-300}s"
+
+# --- DEPLOY QA / HOMOLOGAÇÃO (TAG vX.Y.Z-qa) ---
+deploy_qa:
+  extends: .deploy_k8s
+  variables:
+    DEFAULT_INGRESS_HOST: qa-digitaltwin.positivo.corp
+    DEPLOY_ENVIRONMENT: qa
+  environment:
+    name: qa
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+-qa$/
+
+# --- DEPLOY PRODUÇÃO (TAG vX.Y.Z; manual; usa a imagem já construída em QA) ---
+deploy_prod:
+  extends: .deploy_k8s
+  variables:
+    DEFAULT_INGRESS_HOST: digitaltwin.positivo.corp
+    DEPLOY_ENVIRONMENT: production
+  environment:
+    name: prd
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+      when: manual

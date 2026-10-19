@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { ehGerente } from '../utils/perfil';
 import { validatePassword } from '../utils/passwordValidator';
 import { 
   User, 
@@ -90,7 +91,7 @@ export default function ProfileScreen() {
   const isAdmin = user?.cargo === 'Administrador' || user?.cargo === 'Admin' || user?.cargo === 'Super Administrador' || ['ADMINISTRADOR', 'ADMIN'].includes((user?.role || '').toUpperCase());
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
   const isSupervisor = ['SUPERVISOR', 'ROLE_SUPERVISOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Supervisor' || user?.cargo === 'Supervisor de Campo';
-  const isGestor = isAdmin || isModerador || isSupervisor;
+  const isGestor = isAdmin || isModerador || isSupervisor || ehGerente(user);
 
   const themeOptions: { value: ThemeMode; label: string; icon: any }[] = [
     { value: 'dark', label: 'Escuro', icon: Moon },

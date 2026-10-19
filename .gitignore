@@ -95,9 +95,8 @@ Thumbs.db
 .ai/
 cursor/
 .cursorrules
-Project_Docs/
+# Documentação: versionar apenas markdown, arquitetura e diagramas
 docs/
-.assets/Logo-Photoshop
 
 design-system.md
 backend_logs.txt
@@ -130,3 +129,7 @@ scratch/
 !.env.example
 .env.production
 .env.development
+
+# Secrets do Kubernetes preenchidos (nunca versionar; o modelo é k8s/secrets.example.yaml)
+secrets.yaml
+**/secrets.yaml

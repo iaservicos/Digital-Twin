@@ -1,4 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { ehGerente } from '../utils/perfil';
 
 // Layouts
 import MainLayout from '../components/layout/MainLayout';
@@ -41,7 +42,7 @@ const ProtectedRoute = ({ children, allowedRoles, allowFirstAccess = false }: Pr
 
   // Se o usuário já concluiu o primeiro acesso e tenta acessar o onboarding diretamente, redireciona ao painel
   if (!user?.primeiroAcesso && allowFirstAccess) {
-    const isElevated = user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.role === 'SUPERVISOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador' || user?.cargo === 'Supervisor de Campo';
+    const isElevated = user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.role === 'SUPERVISOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador' || user?.cargo === 'Supervisor de Campo' || ehGerente(user);
     return <Navigate to={isElevated ? "/supervisao" : "/dashboard"} replace />;
   }
 
@@ -56,6 +57,7 @@ const ProtectedRoute = ({ children, allowedRoles, allowFirstAccess = false }: Pr
       if (target === 'SUPERVISOR' && userCargo.includes('supervisor')) return true;
       if ((target === 'ADMINISTRADOR' || target === 'ADMIN') && userCargo.includes('admin')) return true;
       if (target === 'MODERADOR' && userCargo.includes('moderador')) return true;
+      if (target === 'GERENTE' && ehGerente(user)) return true;
       return false;
     });
 
@@ -74,7 +76,7 @@ const RootRedirect = () => {
     return <Navigate to="/onboarding" replace />;
   }
 
-  const isElevated = user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.role === 'SUPERVISOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador' || user?.cargo === 'Supervisor de Campo';
+  const isElevated = user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.role === 'SUPERVISOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador' || user?.cargo === 'Supervisor de Campo' || ehGerente(user);
   
   if (isElevated) {
     return <Navigate to="/supervisao" replace />;
@@ -95,12 +97,12 @@ export default function AppRoutes() {
       <Route element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
         <Route path="/dashboard" element={<DashboardScreen />} />
         {/* Ranking blindado: somente moderadores, administradores e supervisores */}
-        <Route path="/ranking" element={<ProtectedRoute allowedRoles={['MODERADOR', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN']}><RankingScreen /></ProtectedRoute>} />
+        <Route path="/ranking" element={<ProtectedRoute allowedRoles={['MODERADOR', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN', 'GERENTE']}><RankingScreen /></ProtectedRoute>} />
         <Route path="/profile" element={<ProfileScreen />} />
         <Route path="/configuracoes" element={<ProtectedRoute allowedRoles={['MODERADOR', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN']}><SettingsScreen /></ProtectedRoute>} />
         <Route path="/settings" element={<Navigate to="/configuracoes" replace />} />
         {/* JSDoc: Administradores, Moderadores e Supervisores têm acesso à Supervisão */}
-        <Route path="/supervisao" element={<ProtectedRoute allowedRoles={['MODERADOR', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN']}><AdminDashboardScreen /></ProtectedRoute>} />
+        <Route path="/supervisao" element={<ProtectedRoute allowedRoles={['MODERADOR', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN', 'GERENTE']}><AdminDashboardScreen /></ProtectedRoute>} />
       </Route>
 
       {/* Redirecionamento padrão para rotas não encontradas */}

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ehGerente } from '../../utils/perfil';
 import { useAuthStore } from '../../store/authStore';
 import { ModalDetalhesPontuacao } from './ModalDetalhesPontuacao';
 import { ModalExplicacaoSla } from './ModalExplicacaoSla';
@@ -30,7 +31,7 @@ export const TecnicoMetricsUI: React.FC<TecnicoMetricsUIProps> = ({
   setSelectedSegmento
 }) => {
   const user = useAuthStore(state => state.user);
-  const isSupervisorOrAdmin = ['SUPERVISOR', 'MODERADOR', 'ADMIN', 'ROLE_SUPERVISOR', 'ROLE_MODERADOR', 'ROLE_ADMIN'].includes((user?.role || '').toUpperCase());
+  const isSupervisorOrAdmin = ['SUPERVISOR', 'MODERADOR', 'ADMIN', 'ROLE_SUPERVISOR', 'ROLE_MODERADOR', 'ROLE_ADMIN'].includes((user?.role || '').toUpperCase()) || ehGerente(user);
 
   const [detailsModalOpen, setDetailsModalOpen] = useState(false);
   const [isSlaExplicacaoModalOpen, setIsSlaExplicacaoModalOpen] = useState(false);

@@ -1,26 +1,8 @@
 services:
-  # --- 1. MICROSERVIÇO DE INGESTÃO DATABRICKS (MODO DEV) ---
-  data_ingest:
-    build:
-      context: ./DataIngest
-      dockerfile: Dockerfile
-    container_name: digitaltwin_data_ingest_dev
-    dns:
-      - 8.8.8.8
-      - 1.1.1.1
-    ports:
-      - "8000:8000"
-    volumes:
-      - ./DataIngest:/app
-    env_file:
-      - .env
-    networks:
-      - digitaltwin_network
-
-  # --- 2. BACKEND DE NEGÓCIO (PYTHON FASTAPI MODO DEV) ---
+  # --- 1. BACKEND UNIFICADO (PYTHON FASTAPI MODO DEV) ---
   backend:
     build:
-      context: ./backend_python
+      context: ./backend
       dockerfile: Dockerfile.dev
     container_name: digitaltwin_backend_dev
     restart: on-failure
@@ -30,7 +12,7 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - ./backend_python:/app/backend_python
+      - ./backend:/app/backend
     env_file:
       - .env
     healthcheck:
@@ -42,11 +24,11 @@ services:
     networks:
       - digitaltwin_network
 
-  # --- 3. FRONTEND WEB (REACT TYPESCRIPT VITE MODO DEV) ---
+  # --- 2. FRONTEND WEB (REACT TYPESCRIPT VITE MODO DEV) ---
   frontend:
     build:
       context: ./frontend_react
-      dockerfile: dockerfile
+      dockerfile: Dockerfile.dev
     container_name: digitaltwin_frontend_dev
     environment:
       - BACKEND_PROXY_TARGET=http://backend:8080
@@ -57,7 +39,6 @@ services:
       - /app/node_modules
     depends_on:
       - backend
-      - data_ingest
     networks:
       - digitaltwin_network
 

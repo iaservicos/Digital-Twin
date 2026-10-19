@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { ehGerente } from '../utils/perfil';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
 import { api } from '../services/api';
@@ -22,6 +23,7 @@ import {
 import { validatePassword, SENHA_PADRAO_SISTEMA } from '../utils/passwordValidator';
 import MatrixBackground from '../components/common/MatrixBackground';
 
+import { asset } from '@/utils/caminhos';
 export default function OnboardingScreen() {
   const navigate = useNavigate();
   const { user, updateUser, logout } = useAuthStore();
@@ -85,7 +87,7 @@ export default function OnboardingScreen() {
       console.error('Erro ao atualizar primeiro acesso:', err);
     }
 
-    const isElevated = user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.role === 'SUPERVISOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador' || user?.cargo === 'Supervisor de Campo';
+    const isElevated = user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.role === 'SUPERVISOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador' || user?.cargo === 'Supervisor de Campo' || ehGerente(user);
     if (isElevated) {
       navigate('/supervisao', { replace: true });
     } else {
@@ -140,7 +142,7 @@ export default function OnboardingScreen() {
 
             <div className="mx-auto flex items-center justify-center gap-3 mb-6">
               <img 
-                src="/Logo/positivo_tecnologia.png" 
+                src={asset('Logo/positivo_tecnologia.png')} 
                 alt="Positivo Tecnologia" 
                 className="h-8 w-auto object-contain dark:brightness-100 brightness-0 opacity-90"
               />
@@ -148,11 +150,11 @@ export default function OnboardingScreen() {
 
             <div className="flex justify-center mb-4">
               <img
-                src="/Logo/brilha-mais-logo-V3.svg"
+                src={asset('Logo/brilha-mais-logo-V3.svg')}
                 alt="Brilha+ Logo"
                 className="w-48 sm:w-64 h-auto object-contain drop-shadow-glow-primary"
                 onError={(e) => {
-                  (e.target as HTMLImageElement).src = '/Logo/brilha-mais-logo-V3-trimmed.png';
+                  (e.target as HTMLImageElement).src = asset('Logo/brilha-mais-logo-V3-trimmed.png');
                 }}
               />
             </div>

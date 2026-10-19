@@ -1,0 +1,99 @@
+# Zero trust: nega todo o tráfego e libera só o necessário.
+#
+# ATENÇÃO: o pipeline só aplica este arquivo quando a variável APPLY_NETWORK_POLICY=true.
+# Antes de ligar, confirme com a Infra o NAMESPACE do controlador de ingress (variável
+# INGRESS_CONTROLLER_NAMESPACE; padrão `ingress-nginx`) e os CIDRs reais do banco e do Data Lake.
+# Sem o namespace certo, o tráfego do ingress é negado e a aplicação responde 503 com os pods "Ready".
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: digitaltwin-default-deny
+  labels:
+    app: digitaltwin
+    Environment: __ENVIRONMENT__
+    Team: servicos
+    Product: digitaltwin
+    CostCenter: __COST_CENTER__
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# Interface: recebe só do controlador de ingress. Serve arquivos estáticos, não precisa de saída.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: digitaltwin-frontend
+  labels:
+    app: digitaltwin-frontend
+    Environment: __ENVIRONMENT__
+    Team: servicos
+    Product: digitaltwin
+    CostCenter: __COST_CENTER__
+spec:
+  podSelector:
+    matchLabels:
+      app: digitaltwin-frontend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: __INGRESS_CONTROLLER_NAMESPACE__
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+# API: recebe do controlador de ingress; sai para DNS, PostgreSQL, HTTPS (Data Lake e Entra ID) e OpenTelemetry.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: digitaltwin-backend
+  labels:
+    app: digitaltwin-backend
+    Environment: __ENVIRONMENT__
+    Team: servicos
+    Product: digitaltwin
+    CostCenter: __COST_CENTER__
+spec:
+  podSelector:
+    matchLabels:
+      app: digitaltwin-backend
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: __INGRESS_CONTROLLER_NAMESPACE__
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    # DNS
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # PostgreSQL (5432), HTTPS (443) e collector OpenTelemetry (4317 gRPC e 4318 HTTP).
+    # Restringir os destinos por CIDR quando a Infra informar os endereços reais.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 4317
+        - protocol: TCP
+          port: 4318

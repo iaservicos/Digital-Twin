@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import axios from 'axios';
 import { api } from '../services/api';
 
 export interface TableStatus {
@@ -43,33 +42,11 @@ interface SyncStore {
   tickSeconds: () => void;
 }
 
-export const getPythonHeaders = () => {
-  const apiKey = (import.meta.env.VITE_DATA_INGEST_API_KEY || '').trim() || 'pos-data-token-2026';
-  return {
-    'X-API-Key': apiKey,
-  };
-};
-
-// URL para leitura de status: sempre na Vercel / mesma origem para resposta instantanea (< 100ms) sem acordar o Render
-export const getStatusApiUrl = () => {
-  return '';
-};
-
-// URL para acoes pesadas de ingestao do Moderador: direciona para o DataIngest no Render
-export const getDataIngestApiUrl = () => {
-  const envUrl = (import.meta.env.VITE_DATA_INGEST_URL || '').trim();
-  if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('127.0.0.1')) {
-    return envUrl.replace(/\/+$/, '');
-  }
-  // Em produção (domínio web oficial), caso a variável não tenha sido embutida no build da Vercel:
-  if (typeof window !== 'undefined' && window.location.hostname && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1')) {
-    return 'https://digitaltwin-dataingest.onrender.com';
-  }
-  return '';
-};
-
-// Compatibilidade retroativa
-export const getPythonApiUrl = getDataIngestApiUrl;
+// Funções utilitárias de compatibilidade
+export const getPythonHeaders = () => ({});
+export const getStatusApiUrl = () => '';
+export const getDataIngestApiUrl = () => '';
+export const getPythonApiUrl = () => '';
 
 const initialTracker: SyncTracker = {
   status: 'idle',
@@ -110,17 +87,19 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
 
   fetchStatus: async () => {
     try {
-      const statusApiUrl = getStatusApiUrl();
-      const pythonRes = await axios.get(`${statusApiUrl}/api/v1/sync/status`, {
-        headers: getPythonHeaders(),
-        timeout: 10000
-      }).catch(() => null);
+      const res = await api.get('/sync/status', { timeout: 10000 }).catch((err) => {
+        if (err.response?.status === 403) {
+          // Usuário sem privilégio de moderador: silencia e ignora
+          return null;
+        }
+        return null;
+      });
 
-      if (pythonRes?.data) {
-        const data = pythonRes.data;
+      if (res?.data) {
+        const data = res.data;
         if (data.status === 'processing') {
           set({ tracker: data, isWidgetDismissed: false });
-        } else if (data.status === 'success' || data.status === 'failed') {
+        } else if (data.status === 'success' || data.status === 'failed' || data.status === 'idle') {
           set({ tracker: data });
         }
       }
@@ -129,142 +108,25 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
     }
   },
 
-  executeStepPipeline: async (data_inicio?: string, data_fim?: string) => {
-    const pythonApiUrl = getPythonApiUrl();
-    const headers = getPythonHeaders();
-    const payload = { data_inicio: data_inicio || null, data_fim: data_fim || null };
-
+  // 1. Sincronização Incremental Diária (Databricks -> Postgres -> KPIs)
+  triggerIncrementalCampaignSync: async () => {
     set({
       isWidgetDismissed: false,
       tracker: {
         ...initialTracker,
         status: 'processing',
-        progress: 5,
-        step: 'Conectando ao Databricks SQL Warehouse...',
-        estimated_seconds_remaining: 35,
-        periodo: { data_inicio: data_inicio || null, data_fim: data_fim || null }
+        progress: 10,
+        step: 'Iniciando atualização incremental da campanha...',
+        estimated_seconds_remaining: 35
       }
     });
 
     try {
-      // 1. Etapa de Chamados (~8s)
-      set({
-        tracker: {
-          ...get().tracker,
-          progress: 15,
-          step: 'Extraindo e gravando Chamados (1/4)...',
-          current_table: 'Chamados',
-          estimated_seconds_remaining: 25,
-          tables: {
-            ...get().tracker.tables,
-            chamados: { status: 'processing', rows: 0, seconds: 0 }
-          }
-        }
-      });
-      const resChamados = await axios.post(`${pythonApiUrl}/api/v1/sync/step/chamados`, payload, { headers, timeout: 60000 });
-      const rowsChamados = resChamados.data?.summary?.total_rows || 0;
-      const secChamados = resChamados.data?.summary?.elapsed_seconds || 8;
-      set({
-        tracker: {
-          ...get().tracker,
-          progress: 35,
-          tables: {
-            ...get().tracker.tables,
-            chamados: { status: 'success', rows: rowsChamados, seconds: secChamados }
-          }
-        }
-      });
-
-      // 2. Etapa de Reincidências (~4s)
-      set({
-        tracker: {
-          ...get().tracker,
-          progress: 45,
-          step: 'Extraindo e gravando Reincidências (2/4)...',
-          current_table: 'Reincidências',
-          estimated_seconds_remaining: 18,
-          tables: {
-            ...get().tracker.tables,
-            reincidentes: { status: 'processing', rows: 0, seconds: 0 }
-          }
-        }
-      });
-      const resReinc = await axios.post(`${pythonApiUrl}/api/v1/sync/step/reincidentes`, payload, { headers, timeout: 60000 });
-      const rowsReinc = resReinc.data?.summary?.total_rows || 0;
-      const secReinc = resReinc.data?.summary?.elapsed_seconds || 4;
-      set({
-        tracker: {
-          ...get().tracker,
-          progress: 65,
-          tables: {
-            ...get().tracker.tables,
-            reincidentes: { status: 'success', rows: rowsReinc, seconds: secReinc }
-          }
-        }
-      });
-
-      // 3. Etapa de Peças (~10s via COPY)
-      set({
-        tracker: {
-          ...get().tracker,
-          progress: 75,
-          step: 'Extraindo e gravando Peças (3/4)...',
-          current_table: 'Peças',
-          estimated_seconds_remaining: 15,
-          tables: {
-            ...get().tracker.tables,
-            pecas: { status: 'processing', rows: 0, seconds: 0 }
-          }
-        }
-      });
-      const resPecas = await axios.post(`${pythonApiUrl}/api/v1/sync/step/pecas`, payload, { headers, timeout: 60000 });
-      const rowsPecas = resPecas.data?.summary?.total_rows || 0;
-      const secPecas = resPecas.data?.summary?.elapsed_seconds || 10;
-      set({
-        tracker: {
-          ...get().tracker,
-          progress: 88,
-          tables: {
-            ...get().tracker.tables,
-            pecas: { status: 'success', rows: rowsPecas, seconds: secPecas }
-          }
-        }
-      });
-
-      // 4. Etapa de Consolidação & Recálculo (~12s)
-      set({
-        tracker: {
-          ...get().tracker,
-          progress: 92,
-          step: 'Recalculando matriz analítica e indicadores oficiais (4/4)...',
-          current_table: 'Cálculo Analítico',
-          estimated_seconds_remaining: 5
-        }
-      });
-      await axios.post(`${pythonApiUrl}/api/v1/sync/step/consolidar`, payload, { headers, timeout: 60000 });
-
-      // Sucesso Total!
-      const totalRowsAll = rowsChamados + rowsReinc + rowsPecas;
-      set({
-        tracker: {
-          ...get().tracker,
-          status: 'success',
-          progress: 100,
-          step: 'Sincronização concluída com sucesso! Todos os indicadores foram atualizados.',
-          current_table: null,
-          estimated_seconds_remaining: 0,
-          total_rows: totalRowsAll
-        }
-      });
+      await api.post('/sync/campanha/incremental');
       await get().fetchStatus();
     } catch (error: any) {
-      console.error('Erro no pipeline step-by-step:', error);
-      let errDetail = error.response?.data?.detail || error.message || 'Falha na comunicação com o servidor';
-      if (error.response?.status === 401) {
-        errDetail = 'Acesso não autorizado: chave de segurança (X-API-Key) inválida ou ausente.';
-      } else if (error.response?.status === 503) {
-        errDetail = error.response?.data?.detail || 'Serviço de sincronização temporariamente indisponível.';
-      }
+      console.error('Erro no sync incremental:', error);
+      const errDetail = error.response?.data?.detail || error.message || 'Falha ao iniciar sincronização';
       set({
         tracker: {
           ...get().tracker,
@@ -275,78 +137,119 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
           estimated_seconds_remaining: 0
         }
       });
-      // Notifica o backend imediatamente para abortar status zumbi e quebrar loops infinitos
       try {
-        await axios.post(`${pythonApiUrl}/api/v1/sync/status/abort`, { error: errDetail }, { headers, timeout: 5000 }).catch(() => null);
+        await api.post('/sync/status/abort', { error: errDetail }).catch(() => null);
       } catch {}
       throw error;
     }
   },
 
-  triggerSync: async (data_inicio: string, data_fim: string) => {
-    await get().executeStepPipeline(data_inicio, data_fim);
-  },
-
-  triggerIncrementalCampaignSync: async () => {
-    await get().executeStepPipeline();
-  },
-
+  // 2. Sincronização Completa Semanal (Reingestão completa + Recálculo)
   triggerFullCampaignSync: async () => {
-    await get().executeStepPipeline();
+    set({
+      isWidgetDismissed: false,
+      tracker: {
+        ...initialTracker,
+        status: 'processing',
+        progress: 10,
+        step: 'Iniciando sincronização completa da campanha...',
+        estimated_seconds_remaining: 60
+      }
+    });
+
+    try {
+      await api.post('/sync/campanha/completa');
+      await get().fetchStatus();
+    } catch (error: any) {
+      console.error('Erro no sync completo:', error);
+      const errDetail = error.response?.data?.detail || error.message || 'Falha ao iniciar sincronização';
+      set({
+        tracker: {
+          ...get().tracker,
+          status: 'failed',
+          progress: 0,
+          step: `Falha na sincronização: ${errDetail}`,
+          error: errDetail,
+          estimated_seconds_remaining: 0
+        }
+      });
+      try {
+        await api.post('/sync/status/abort', { error: errDetail }).catch(() => null);
+      } catch {}
+      throw error;
+    }
   },
 
-  triggerCampaignRecalculation: async (apiToken: string | null) => {
+  // 3. Sincronização Sob Demanda (por Período)
+  triggerSync: async (data_inicio: string, data_fim: string) => {
+    set({
+      isWidgetDismissed: false,
+      tracker: {
+        ...initialTracker,
+        status: 'processing',
+        progress: 10,
+        step: `Iniciando sincronização (${data_inicio} até ${data_fim})...`,
+        estimated_seconds_remaining: 45,
+        periodo: { data_inicio, data_fim }
+      }
+    });
+
+    try {
+      await api.post('/sync', { data_inicio, data_fim });
+      await get().fetchStatus();
+    } catch (error: any) {
+      console.error('Erro no sync por período:', error);
+      const errDetail = error.response?.data?.detail || error.message || 'Falha ao iniciar sincronização';
+      set({
+        tracker: {
+          ...get().tracker,
+          status: 'failed',
+          progress: 0,
+          step: `Falha na sincronização: ${errDetail}`,
+          error: errDetail,
+          estimated_seconds_remaining: 0
+        }
+      });
+      try {
+        await api.post('/sync/status/abort', { error: errDetail }).catch(() => null);
+      } catch {}
+      throw error;
+    }
+  },
+
+  // Compatibilidade com chamadas legado
+  executeStepPipeline: async (data_inicio?: string, data_fim?: string) => {
+    if (data_inicio && data_fim) {
+      await get().triggerSync(data_inicio, data_fim);
+    } else {
+      await get().triggerIncrementalCampaignSync();
+    }
+  },
+
+  // 4. Recálculo Oficial da Campanha Ativa
+  triggerCampaignRecalculation: async () => {
     set({
       isWidgetDismissed: false,
       tracker: {
         ...initialTracker,
         status: 'processing',
         progress: 25,
-        step: 'Iniciando apuração oficial dos 361 técnicos...',
-        estimated_seconds_remaining: 5,
-        elapsed_seconds: 0,
-        tables: {
-          chamados: { status: 'processing', rows: 361 },
-          reincidentes: { status: 'pending', rows: 0 },
-          pecas: { status: 'pending', rows: 0 }
-        }
+        step: 'Iniciando apuração dos indicadores oficiais...',
+        estimated_seconds_remaining: 10,
+        elapsed_seconds: 0
       }
     });
 
     try {
-      const pythonApiUrl = getPythonApiUrl();
-
-      let mes = 8;
-      let ano = 2026;
-      try {
-        const campRes = await api.get('/campanha/ativa');
-        if (campRes?.data?.dataFim) {
-          const parts = campRes.data.dataFim.split('-');
-          ano = parseInt(parts[0], 10);
-          mes = parseInt(parts[1], 10);
-        }
-      } catch (e) {
-        // Default 08/2026
-      }
-
       set({
         tracker: {
           ...get().tracker,
-          progress: 60,
-          step: `Calculando matriz oficial de 6 KPIs (${String(mes).padStart(2, '0')}/${ano})...`,
-          tables: {
-            chamados: { status: 'success', rows: 361 },
-            reincidentes: { status: 'processing', rows: 361 },
-            pecas: { status: 'pending', rows: 0 }
-          }
+          progress: 50,
+          step: 'Executando motor de cálculo analítico no PostgreSQL...'
         }
       });
 
-      await axios.post(
-        `${pythonApiUrl}/api/v1/calculo/campanha`,
-        {},
-        { headers: getPythonHeaders() }
-      );
+      const res = await api.post('/calculo/campanha', {});
 
       set({
         tracker: {
@@ -355,24 +258,25 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
           step: 'Contabilização da campanha concluída com sucesso!',
           current_table: null,
           estimated_seconds_remaining: 0,
-          elapsed_seconds: 4.5,
-          total_rows: 361,
+          elapsed_seconds: 3.5,
+          total_rows: res.data?.total_processado || 0,
           tables: {
-            chamados: { status: 'success', rows: 361 },
-            reincidentes: { status: 'success', rows: 361 },
-            pecas: { status: 'success', rows: 361 }
+            chamados: { status: 'success', rows: res.data?.total_processado || 0 },
+            reincidentes: { status: 'success', rows: res.data?.total_processado || 0 },
+            pecas: { status: 'success', rows: res.data?.total_processado || 0 }
           }
         }
       });
     } catch (error: any) {
       console.error('Erro ao recalcular campanha:', error);
+      const errDetail = error.response?.data?.detail || error.message || 'Falha no cálculo';
       set({
         tracker: {
           ...initialTracker,
           status: 'failed',
           progress: 0,
-          step: 'Erro ao processar os cálculos da campanha.',
-          error: error.response?.data?.detail || error.message || 'Falha no cálculo'
+          step: `Erro ao processar os cálculos: ${errDetail}`,
+          error: errDetail
         }
       });
       throw error;

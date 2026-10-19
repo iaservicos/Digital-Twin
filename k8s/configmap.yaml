@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: digitaltwin-config
+  labels:
+    app: digitaltwin
+    Environment: __ENVIRONMENT__
+    Team: servicos
+    Product: digitaltwin
+    CostCenter: __COST_CENTER__
+data:
+  # Somente configuração NÃO sensível e que o código realmente lê.
+  # Credenciais (banco, JWT, Databricks) ficam no Secret `digitaltwin-credentials` (APP_SECRETS).
+
+  # Banco: "prefer" tenta SSL e cai para texto (servidores de QA podem estar sem SSL)
+  DB_SSLMODE: "prefer"
+
+  # Data Lake
+  DATABRICKS_CATALOG: "datalake_prod"
+  DATABRICKS_SCHEMA: "indicadores_servicos"
+  BATCH_SIZE: "50000"
+
+  # Logs e observabilidade (OpenTelemetry). Collector corporativo: sem credencial, basta o endpoint.
+  LOG_FORMAT: "json"
+  LOG_LEVEL: "INFO"
+
+  # Limitador de login: proxies confiáveis entre o cliente e a API (ingress = 1). Ver routes/auth.py.
+  TRUSTED_PROXY_HOPS: "1"
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://grpc-collector-cjb-otel.positivo.corp:4317"
+  OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+  OTEL_SERVICE_NAME: "digitaltwin-api-v1"
+  OTEL_RESOURCE_ATTRIBUTES: "deployment.environment=__ENVIRONMENT__,service.namespace=ser-digitaltwin"

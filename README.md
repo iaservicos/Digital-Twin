@@ -1,21 +1,22 @@
 # 🌟 Plataforma Digital Twin - Programa Brilha+
 
 > **Sistema Corporativo de Gestão de Desempenho Técnico, Gamificação e Ingestão de Dados Databricks**  
-> *Positivo Tecnologia — Operações de Campo e Assistência Técnica (ATP)*
+> *Positivo Tecnologia — Operações de Campo e Assistência Técnica (ATP)*  
+> *Branch Oficial de Validação de Comitê & QA:* `ser-digitaltwin-positivo`
 
 ---
 
 ## 📌 Visão Geral
 
-O **Digital Twin - Brilha+** é uma solução corporativa *end-to-end* desenvolvida para monitorar, gamificar e otimizar o desempenho operacional das equipes técnicas de campo (atendimentos *On-Site*) e das Bases ATP (Assistência Técnica Positivo).
+O **Digital Twin - Brilha+** é uma solução corporativa desenvolvida para monitorar, gamificar e otimizar o desempenho operacional das equipes técnicas de campo (atendimentos *On-Site*) e das Bases ATP (Assistência Técnica Positivo).
 
 A plataforma consolida ordens de serviço, reincidências e consumo de peças diretamente do **Databricks SQL Warehouse (Data Lake)** e planilhas operacionais, calcula automaticamente indicadores de qualidade (SLA, Perdas, Reincidências, Peças e NPS) e entrega uma interface web gamificada com rankings nacionais e regionais, apuração de pontos, histórico de atendimentos e painel de supervisão e auditoria em tempo real.
 
 ---
 
-## 🏛️ Arquitetura dos Dois Backends Desacoplados
+## 🏛️ Arquitetura Unificada 100% Dockerizada
 
-O sistema opera com **dois backends independentes e desacoplados** para isolar cargas pesadas de dados analíticos dos serviços transacionais leves:
+Na branch `ser-digitaltwin-positivo`, a infraestrutura foi simplificada e unificada para execução integral em **containers Docker**, eliminando dependências externas dispersas (Vercel e Render) e centralizando a esteira de validação:
 
 ```
                             ┌──────────────────────────────────────────────┐
@@ -24,62 +25,47 @@ O sistema opera com **dois backends independentes e desacoplados** para isolar c
                             └──────────────────────┬───────────────────────┘
                                                    │ (PyArrow Streaming Zero-Copy)
                                                    ▼
-                                     ┌───────────────────────────┐
-                                     │  [BACKEND 1: Render]      │
-                                     │   DataIngest Microservice │
-                                     │     (Python / FastAPI)    │
-                                     │   Porta: 8000 (Docker)    │
-                                     └─────────────┬─────────────┘
-                                                   │ (Batch COPY / Upsert Staging)
-                                                   ▼
-                                     ┌───────────────────────────┐
-                                     │    PostgreSQL Database    │
-                                     │   (Supabase / AWS Pooler) │
-                                     └───────┬───────────▲───────┘
-                                             │           │ (Queries Parametrizadas)
-              (REST API / JWT Auth)          ▼           │
- ┌────────────────────────────────────────┐ ┌────────────────────────────────────────┐
- │            FRONTEND WEB                │ │         [BACKEND 2: Vercel]            │
- │       (React 18 / Vite / TS PWA)       │ │     API Serverless de Negócio          │
- │  Porta: 3000 (Vercel / Produção CDN)   │ │   (frontend_react/api/index.py)        │
- │                                        │ │  *Espelho Local: backend_python :8080  │
- └───────────────────┬────────────────────┘ └────────────────────────────────────────┘
-                     │
-                     └──────── (Heavy Ingest / Excel Upload) ────────► [DataIngest :8000]
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│                              DOCKER COMPOSE NETWORK                                    │
+│                                                                                        │
+│                                ┌───────────────────────────┐                           │
+│                                │    PostgreSQL Database    │                           │
+│                                │   (Supabase / AWS Pooler) │                           │
+│                                └───────┬───────────▲───────┘                           │
+│                                        │           │ (Queries Parametrizadas)          │
+│                (REST API / JWT)        ▼           │                                   │
+│  ┌──────────────────────────┐  ┌─────────────────────────────────────────────────┐     │
+│  │     FRONTEND CONTAINER   │  │               BACKEND UNIFICADO                 │     │
+│  │ (React 18 / Vite / PWA)  │  │               (Python / FastAPI)                │     │
+│  │       Porta: 3000        ├──┼►               Porta: 8080                      │     │
+│  │                          │  │ - Regras de Negócio e APIs Transacionais        │     │
+│  │                          │  │ - Engine de Ingestão Databricks & Polars        │     │
+│  └──────────────────────────┘  └─────────────────────────────────────────────────┘     │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 1. Ingestão Analítica Pesada — Render (`DataIngest`)
-- **Hospedagem:** Render (Web Service Docker — Porta 8000).
-- **Stack:** Python 3.12, FastAPI, Polars Engine, PyArrow Streaming, Psycopg 3, APScheduler.
+### 1. Backend Unificado (`backend/`)
+- **Porta:** `8080` (FastAPI / Uvicorn).
+- **Stack:** Python 3.12, FastAPI, Polars Engine, PyArrow Streaming, Psycopg 3, JWT (HS384).
 - **Responsabilidades:**
-  - Extração em lote de alto desempenho via streaming (*zero-copy*) do Databricks SQL Warehouse.
-  - Ingestão e processamento de planilhas operacionais em memória via Polars.
-  - Motor de cálculo analítico e consolidação mensal de notas em `tb_apuracao_mensal`.
-  - Protegido por chave de serviço `DATA_INGEST_API_KEY`.
+  - **Negócio & Transacional:** Autenticação, gestão de sessões e auditoria de acessos, KPIs do dashboard, rankings, campanhas e gestão de colaboradores.
+  - **Ingestão Analítica:** Extração em lote de alto desempenho via streaming do Databricks SQL Warehouse, importação de planilhas operacionais e cálculo consolidado de notas mensais.
+  - **Governança de Acesso:** Proteção rigorosa de rotas críticas (`/sync`, `/calculo`, `/ingestion`) exigindo perfil `MODERADOR` ou chave de automação `X-API-Key`.
 
-### 2. Serviços Transacionais e Negócio — Vercel Serverless (`frontend_react/api/`)
-- **Hospedagem:** Vercel Serverless Functions (`api/index.py` via `vercel.json`).
-- **Espelho de Desenvolvimento Local:** `backend_python` (FastAPI / Uvicorn na porta 8080).
-- **Stack:** Python 3.12, FastAPI, Psycopg 3 Pooler, JWT (HS384).
-- **Responsabilidades:**
-  - Autenticação stateless, primeiro acesso e gerenciamento de sessões com heartbeat (`tb_sessao_acesso`).
-  - Painel de Auditoria de acessos para moderadores (usuários online, dispositivo, IP, duração).
-  - Consultas analíticas rápidas do Dashboard, rankings, detalhes de reincidentes e perdas.
-  - Gestão de técnicos, supervisores e parametrização de campanhas/metas.
-  - Modularizado com [dashboard_helpers.py](file:///c:/Users/marci/Documents/Positivo/Projetos/DigitalTwin/backend_python/routes/dashboard_helpers.py).
-
-### 3. Interface Web & PWA — Vercel (`frontend_react`)
+### 2. Frontend Web (`frontend_react/`)
+- **Porta:** `3000` (Container Web de Produção).
 - **Stack:** React 18, TypeScript, Vite, Tailwind CSS, Lucide React, Recharts, Zustand.
 - **Responsabilidades:**
-  - Visão do Técnico: painel de notas, detalhamento de chamados, elegibilidade, histórico.
-  - Visão do Supervisor: gestão da equipe vinculada às suas Bases ATP autorizadas.
-  - Visão do Moderador: controle de acesso, auditoria de sessões, campanhas e acionamento de sync do Databricks.
+  - Interface do usuário gamificada (Bento Grid, cards analíticos, rankings e modais de detalhamento).
+  - Gestão de sessões com heartbeat automático e auto-logout por inatividade.
+  - Painel de administração para supervisores e moderadores.
+  - **Segurança SI:** Comunicação estrita com o backend via Bearer JWT; nenhuma credencial de serviço ou segredo é armazenada no navegador.
 
 ---
 
-## 🎯 Regras de Negócio e Motor de Pontuação (KPIs)
+## 🎯 Regras de Negócio e KPIs de Pontuação
 
-O programa apura mensalmente uma pontuação máxima de **100 pontos** distribuídos em 6 indicadores:
+A pontuação mensal é apurada em uma escala máxima de **100 pontos** distribuídos em 6 indicadores:
 
 | Indicador | Escopo | Peso | Meta / Critérios de Pontuação |
 | :--- | :---: | :---: | :--- |
@@ -94,150 +80,80 @@ O programa apura mensalmente uma pontuação máxima de **100 pontos** distribu�
 
 ---
 
-## 🔒 Segurança, Governança e Clean Code
+## 🔒 Segurança da Informação (SI) e Governança
 
-- **Zero SQL Injection:** Todas as rotas e conectores utilizam consultas estritamente parametrizadas (`%s`), sem concatenação direta de dados de entrada. Scanner de segurança reporta **0 vulnerabilidades de padrão de código**.
-- **Proteção Inviolável do Moderador:** A conta do moderador Márcio (`72916` / `MODERADOR`) possui blindagem permanente contra exclusão ou inativação no código e é coberta por testes automatizados.
-- **Escopo Estrito de Supervisor por Base ATP:** Supervisores só possuem permissão para cadastrar ou gerenciar técnicos vinculados às suas próprias bases ATP autorizadas.
-- **Auditoria de Sessões & Inatividade:** Monitoramento de sessões ativas (`tb_sessao_acesso`) com expiração automática após 3 minutos sem heartbeat.
-- **Tratamento Estruturado de Erros:** Todas as rotas implementam tratamento padronizado com `HTTPException`, códigos HTTP semânticos (200, 400, 401, 403, 404, 500) e logging estruturado.
+- **Proteção Completa de Ingestão e Sincronização:** Todas as rotas de recálculo, sincronização com Databricks e upload de planilhas são protegidas por autenticação dual (`require_moderador_or_service_key`): exigem token JWT de `MODERADOR` ou cabeçalho `X-API-Key` válido para chamadas M2M.
+- **Diagnóstico Sanitizado e Restrito:** O endpoint `/api/v1/diagnostic` é restrito a moderadores e devolve apenas status resumido, sem expor usuários, senhas ou tokens internos.
+- **Frontend Seguro (Zero Segredos no Cliente):** Nenhuma chave de API ou credencial estática trafega para o navegador. O cliente web utiliza estritamente o token JWT do usuário logado.
+- **Parametrização contra SQL Injection:** 100% das consultas ao PostgreSQL utilizam queries parametrizadas com Psycopg 3.
 
 ---
 
-## 📁 Estrutura do Repositório
+## 📁 Estrutura do Repositório (Branch `ser-digitaltwin-positivo`)
 
 ```
 DigitalTwin/
 ├── .agents/                 # Protocolos, regras de arquitetura e skills de IA
-├── DataIngest/              # [Backend Render] Engine pesada (Databricks, Polars, FastAPI)
-│   ├── src/
-│   │   ├── api/             # Rotas de sincronização pesada e upload de planilhas
-│   │   ├── connectors/      # Conectores Databricks SQL e PostgreSQL (Psycopg 3)
-│   │   ├── services/        # Motor analítico Polars (calculo_pontuacao.py, etl_service.py)
-│   │   └── scheduler.py     # Agendamento de rotinas periódicas
-│   ├── Dockerfile
+├── backend/                 # Backend Unificado (FastAPI - Negócio + Ingestão)
+│   ├── core/                # Configurações de ambiente, banco e segurança RBAC
+│   ├── connectors/          # Conectores Databricks SQL e PostgreSQL (Psycopg 3)
+│   ├── routes/              # Rotas da API (auth, dashboard, campanhas, tecnicos, auditoria, ingest)
+│   ├── services/            # Serviços de negócio, Polars ETL e cálculo de pontuação
+│   ├── Dockerfile           # Imagem Docker do backend
 │   └── requirements.txt
-├── backend_python/          # [Backend Local :8080] Espelho de desenvolvimento da API de negócio
-│   ├── core/                # Conexão de banco (database.py) e segurança JWT (security.py)
-│   ├── routes/              # Rotas da API (auth, dashboard, campanhas, tecnicos, perfil, auditoria)
-│   │   └── dashboard_helpers.py # Funções auxiliares desacopladas do dashboard
-│   ├── main.py              # Ponto de entrada FastAPI com prefixos /api/v1
-│   ├── Dockerfile
-│   └── requirements.txt
-├── frontend_react/          # [Frontend Vercel] Aplicação Web SPA + PWA e API Serverless
-│   ├── api/                 # Backend serverless em produção na Vercel (espelho de backend_python)
-│   │   ├── core/            # Conexão com Supabase e segurança JWT
-│   │   ├── routes/          # Rotas serverless (auth, dashboard, campanhas, tecnicos, perfil, auditoria)
-│   │   └── index.py         # Entrypoint serverless Vercel (/api/v1)
+├── frontend_react/          # Frontend Web SPA (React 18 / Vite / TS / Tailwind)
 │   ├── src/
-│   │   ├── components/      # Bento grid, modais analíticos, layout e cards de métricas
-│   │   ├── screens/         # Dashboard, Ranking, Perfil, Configurações, Auditoria, Login
-│   │   ├── store/           # Estados globais Zustand (authStore, syncStore)
-│   │   └── services/        # Clientes HTTP (api.ts direciona rotas para Vercel / Render)
-│   ├── vercel.json          # Configuração de rewrites serverless da Vercel
-│   ├── vite.config.ts       # Configuração Vite e PWA
-│   └── tailwind.config.js
-├── database/
-│   └── migrations/          # Migrações versionadas (V78 a V81) para evolução do schema
+│   │   ├── components/      # Bento grid, modais analíticos, cards e navegação
+│   │   ├── screens/         # Dashboard, Ranking, Auditoria, Configurações, Login
+│   │   ├── store/           # Gerenciamento de estado Zustand (authStore, syncStore)
+│   │   └── services/        # Cliente HTTP centralizado (api.ts)
+│   ├── dockerfile           # Imagem Docker do frontend
+│   ├── vite.config.ts
+│   └── package.json
+├── database/                # Migrações versionadas do banco PostgreSQL
+├── docs/                    # Documentação técnica e especificações da arquitetura
 ├── tests/
-│   └── test_api.py          # Suíte unificada de testes automatizados (pytest)
-├── db_scripts/              # Views analíticas e DDLs complementares
-├── docs/ & Project_Docs/    # Documentação técnica e especificações de regras
-├── docker-compose.yml       # Orquestrador multi-container para produção
-├── docker-compose.dev.yml   # Orquestrador de desenvolvimento local com hot-reload
-└── render.yaml              # Blueprint de infraestrutura como código (Render)
+│   └── test_api.py          # Suíte de testes automatizados (pytest)
+├── docker-compose.yml       # Orquestrador multi-container de produção
+└── README.md
 ```
 
 ---
 
-## 🚀 Como Executar o Projeto
+## 🚀 Como Executar o Projeto com Docker
 
-### Pré-requisitos
-- [Python 3.12](https://www.python.org/)
-- [Node.js](https://nodejs.org/) (v18+)
-- [Docker](https://www.docker.com/) e Docker Compose *(opcional para execução em containers)*
+### 1. Clonar a branch oficial
+```bash
+git checkout ser-digitaltwin-positivo
+```
 
----
-
-### 1. Configuração de Variáveis de Ambiente
-
-Crie o arquivo `.env` na raiz clonando o modelo `.env.example`:
-
+### 2. Configurar o arquivo de variáveis de ambiente
+Crie o arquivo `.env` na raiz a partir do modelo:
 ```bash
 cp .env.example .env
 ```
+Preencha as variáveis corporativas (`POSTGRES_HOST`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `JWT_SECRET`, etc.).
 
-Principais variáveis:
-- `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`: Credenciais do banco PostgreSQL (Supabase / AWS Pooler).
-- `JWT_SECRET`: Chave para assinatura de tokens JWT.
-- `DATA_INGEST_URL`: URL do microserviço de ingestão (`http://localhost:8000` em dev, ou URL no Render).
-- `DATA_INGEST_API_KEY`: Token de autorização para comunicação entre backends.
-- `DATABRICKS_SERVER_HOSTNAME`, `DATABRICKS_HTTP_PATH`, `DATABRICKS_ACCESS_TOKEN`: Acesso ao Data Lake.
+### 3. Subir os serviços com Docker Compose
+```bash
+docker-compose up --build -d
+```
+
+### 4. Acessar os serviços
+- **Frontend Web:** `http://localhost:3000/brilha-mais/` (o Brilha+ é um módulo do Digital Twin e é servido em `/brilha-mais/`; a raiz redireciona para ele)
+- **Backend API & Swagger Docs:** `http://localhost:8080/docs`
+- **Healthcheck:** `http://localhost:8080/api/v1/health`
 
 ---
 
-### 2. Execução Local dos Serviços
+## 🧪 Testes e Validação de Qualidade
 
-#### A. Backend Leve (Python / FastAPI)
-```bash
-# Na raiz do projeto:
-python -m uvicorn backend_python.main:app --host 0.0.0.0 --port 8080 --reload
-```
-Acesse a documentação interativa em: `http://localhost:8080/docs`
-
-#### B. Engine de Ingestão (DataIngest)
-```bash
-# Na raiz do projeto:
-python -m uvicorn DataIngest.src.api.main:app --host 0.0.0.0 --port 8000 --reload
-```
-Acesse a documentação interativa em: `http://localhost:8000/docs`
-
-#### C. Frontend React (Vite / PWA)
-```bash
-cd frontend_react
-npm install
-npm run dev
-```
-Acesse a aplicação em: `http://localhost:3000`
-
----
-
-### 3. Execução via Docker Compose
-
-```bash
-# Modo desenvolvimento com Live Reload:
-docker-compose -f docker-compose.dev.yml up --build
-
-# Ou no Windows:
-iniciar-dev.bat
-```
-
----
-
-## 🧪 Testes e Validações de Qualidade
-
-### Executar Suíte de Testes Automatizados (pytest)
-A suíte em [tests/test_api.py](file:///c:/Users/marci/Documents/Positivo/Projetos/DigitalTwin/tests/test_api.py) valida autenticação, primeiro acesso, normalização de senhas, validação de duplicidade, auditoria de sessões e a proteção permanente da conta do moderador:
-
+### Executar Suíte de Testes (pytest)
 ```bash
 pytest tests/test_api.py -v
 ```
 
-### Validador de Boas Práticas de API
-```bash
-# Validar backend local:
-python .agents/skills/api-patterns/scripts/api_validator.py backend_python
-
-# Validar backend serverless da Vercel:
-python .agents/skills/api-patterns/scripts/api_validator.py frontend_react/api
-```
-
-### Scanner de Segurança e Vulnerabilidades
-```bash
-python .agents/skills/vulnerability-scanner/scripts/security_scan.py .
-```
-
-### Build de Produção do Frontend
+### Validar Build do Frontend
 ```bash
 cd frontend_react
 npm run build
@@ -245,7 +161,7 @@ npm run build
 
 ---
 
-## 📄 Licença e Governança
+## 📄 Governança e Autoria
 
 Este projeto é desenvolvido para a **Positivo Tecnologia — Operações e Assistência Técnica**.  
 Todos os direitos reservados.

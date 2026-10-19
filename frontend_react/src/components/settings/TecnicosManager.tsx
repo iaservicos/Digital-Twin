@@ -192,7 +192,7 @@ export default function TecnicosManager() {
 
   const handleDelete = async (id: number) => {
     const tecToDelete = tecnicos.find(t => t.idTecnico === id);
-    if (tecToDelete?.matricula === '72916' || tecToDelete?.role === 'MODERADOR') {
+    if (tecToDelete?.role === 'MODERADOR') {
       alert('Operação não permitida: contas com perfil de Moderador não podem ser excluídas.');
       return;
     }
@@ -669,7 +669,8 @@ export default function TecnicosManager() {
                   <td className="px-4 py-3.5 text-center">
                     <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider uppercase ${
                       t.role === 'MODERADOR' ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 
-                      t.role === 'ADMINISTRADOR' ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30' : 
+                      t.role === 'ADMINISTRADOR' ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30' :
+                      t.role === 'GERENTE' ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30' :
                       'bg-light-buttonBg dark:bg-buttonBg text-light-text-muted dark:text-text-muted border border-light-border dark:border-border'
                     }`}>
                       {t.role}
@@ -702,7 +703,7 @@ export default function TecnicosManager() {
                         {isModerador && (
                           <button 
                             onClick={() => handleDelete(t.idTecnico)} 
-                            disabled={t.matricula === '72916' || t.role === 'MODERADOR'}
+                            disabled={t.role === 'MODERADOR'}
                             className="p-1.5 rounded-xl bg-light-buttonBg dark:bg-buttonBg border border-light-border dark:border-white/10 text-light-text-muted dark:text-text-muted hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-400 transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed" 
                             title="Excluir Usuário"
                           >
@@ -824,7 +825,6 @@ export default function TecnicosManager() {
                   <label className="text-xs font-semibold text-light-text-muted dark:text-text-muted uppercase tracking-wider">Matrícula</label>
                   <input 
                     required
-                    disabled={selectedTecnico?.matricula === '72916'}
                     type="text" 
                     className="w-full glass-bento border border-light-border/60 dark:border-white/10 rounded-full px-5 py-2.5 text-sm font-mono text-light-text-main dark:text-text-main placeholder:text-light-text-muted dark:placeholder:text-text-muted/60 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner disabled:opacity-50 disabled:cursor-not-allowed"
                     value={matricula}
@@ -1237,6 +1237,7 @@ export default function TecnicosManager() {
                       <span className="font-medium">
                         {role === 'PADRAO' && 'Técnico Padrão'}
                         {role === 'ADMINISTRADOR' && 'Administrador / Supervisor'}
+                        {role === 'GERENTE' && 'Gerente (Visão da Operação)'}
                         {role === 'MODERADOR' && 'Moderador (Acesso Total)'}
                       </span>
                       <ChevronDown 
@@ -1252,6 +1253,7 @@ export default function TecnicosManager() {
                         {[
                           { value: 'PADRAO', label: 'Técnico Padrão', desc: 'Acesso padrão às metas e métricas' },
                           { value: 'ADMINISTRADOR', label: 'Administrador / Supervisor', desc: 'Gestão de usuários e supervisão' },
+                          { value: 'GERENTE', label: 'Gerente (Visão da Operação)', desc: 'Vê toda a operação, somente leitura' },
                           { value: 'MODERADOR', label: 'Moderador (Acesso Total)', desc: 'Acesso irrestrito a configurações e campanhas' }
                         ].map(opt => (
                           <button

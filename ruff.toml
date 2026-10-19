@@ -1,0 +1,11 @@
+# Configuração do lint do backend. Fixa as regras para o resultado não mudar quando o ruff mudar os padrões.
+target-version = "py312"
+line-length = 120
+extend-exclude = ["frontend_react", "docs", "Project_Docs", "db_scripts"]
+
+[lint]
+# Regras clássicas: erros de sintaxe e de importação (E4, E7, E9) e Pyflakes (F).
+select = ["E4", "E7", "E9", "F"]
+
+[format]
+quote-style = "double"

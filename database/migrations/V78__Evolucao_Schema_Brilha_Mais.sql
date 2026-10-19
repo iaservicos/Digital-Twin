@@ -4,10 +4,18 @@
 
 -- 1. Criação dos tipos enumerados para controle de acesso
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'enum_perfil_acesso') THEN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_type t 
+        JOIN pg_namespace n ON t.typnamespace = n.oid 
+        WHERE t.typname = 'enum_perfil_acesso' AND n.nspname = current_schema()
+    ) THEN
         CREATE TYPE enum_perfil_acesso AS ENUM ('PADRAO', 'ADMINISTRADOR', 'MODERADOR');
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'enum_nivel_organizacional') THEN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_type t 
+        JOIN pg_namespace n ON t.typnamespace = n.oid 
+        WHERE t.typname = 'enum_nivel_organizacional' AND n.nspname = current_schema()
+    ) THEN
         CREATE TYPE enum_nivel_organizacional AS ENUM ('TECNICO', 'SUPERVISOR', 'GERENTE', 'TI');
     END IF;
 END $$;
@@ -66,22 +74,16 @@ SELECT
     t.sobrenome,
     t.email,
     CASE 
-        WHEN t.matricula = '72916' THEN 'MODERADOR'::enum_perfil_acesso
         WHEN UPPER(COALESCE(t.role, '')) = 'MODERADOR' THEN 'MODERADOR'::enum_perfil_acesso
         WHEN UPPER(COALESCE(t.role, '')) = 'ADMINISTRADOR' THEN 'ADMINISTRADOR'::enum_perfil_acesso
         ELSE 'PADRAO'::enum_perfil_acesso
     END,
-    CASE 
-        WHEN t.matricula = '72916' THEN 'TI'::enum_nivel_organizacional
-        ELSE 'TECNICO'::enum_nivel_organizacional
-    END,
+    'TECNICO'::enum_nivel_organizacional,
     COALESCE(t.ativo, TRUE),
     COALESCE(t.is_primeiro_acesso, TRUE)
 FROM tb_tecnico t
 WHERE t.matricula IS NOT NULL AND TRIM(t.matricula) <> ''
-ON CONFLICT (matricula) DO UPDATE SET
-    perfil_acesso = CASE WHEN tb_usuario.matricula = '72916' THEN 'MODERADOR'::enum_perfil_acesso ELSE tb_usuario.perfil_acesso END,
-    nivel_organizacional = CASE WHEN tb_usuario.matricula = '72916' THEN 'TI'::enum_nivel_organizacional ELSE tb_usuario.nivel_organizacional END;
+ON CONFLICT (matricula) DO NOTHING;
 
 -- 4.3 Atualizar os vínculos de FK (id_usuario) em tb_tecnico e tb_supervisor
 UPDATE tb_tecnico t
@@ -93,14 +95,6 @@ UPDATE tb_supervisor s
 SET id_usuario = u.id_usuario
 FROM tb_usuario u
 WHERE s.matricula IS NOT NULL AND TRIM(s.matricula) = u.matricula AND (s.id_usuario IS NULL OR s.id_usuario <> u.id_usuario);
-
--- 4.4 Garantia estrita de proteção da conta do Márcio (72916)
-UPDATE tb_usuario
-SET perfil_acesso = 'MODERADOR',
-    nivel_organizacional = 'TI',
-    ativo = TRUE,
-    is_primeiro_acesso = FALSE
-WHERE matricula = '72916';
 
 -- 5. Exclusão definitiva de tabelas e views legadas/obsoletas
 DROP TABLE IF EXISTS tb_nps CASCADE;

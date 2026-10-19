@@ -1,4 +1,5 @@
 import { useAuthStore } from '../../store/authStore';
+import { ehGerente } from '../../utils/perfil';
 import { useThemeStore } from '../../store/themeStore';
 import { 
   Sun, 
@@ -14,6 +15,7 @@ import ModalAjuda from './ModalAjuda';
 import { toTitleCase } from '../../utils/stringFormatters';
 import { useCampanhaStore, Campanha } from '../../store/campanhaStore';
 
+import { asset } from '@/utils/caminhos';
 export default function TopBar() {
   const { user } = useAuthStore();
   const { theme, setTheme } = useThemeStore();
@@ -81,7 +83,7 @@ export default function TopBar() {
       {/* Esquerda: Logo */}
       <div className="flex items-center">
         <img 
-          src="/Logo/positivo_tecnologia.png" 
+          src={asset('Logo/positivo_tecnologia.png')} 
           alt="Positivo Tecnologia" 
           className="h-8 sm:h-12 md:h-16 w-auto max-w-[100px] sm:max-w-none object-contain dark:filter-none filter brightness-0 dark:brightness-100 transition-all duration-200" 
         />
@@ -90,7 +92,7 @@ export default function TopBar() {
       {/* Meio: Logo Brilha+ Centralizado */}
       <div 
         className="absolute left-1/2 -translate-x-1/2 flex items-baseline cursor-pointer hover:opacity-100 transition-all duration-300 select-none z-10 group"
-        onClick={() => navigate(isAdmin || isModerador || isSupervisor ? '/supervisao' : '/dashboard')}
+        onClick={() => navigate(isAdmin || isModerador || isSupervisor || ehGerente(user) ? '/supervisao' : '/dashboard')}
         style={{ fontFamily: "'Montserrat', 'Montserrat Black', sans-serif", fontWeight: 900, letterSpacing: "-0.05em" }}
         title="Voltar para o Início"
       >

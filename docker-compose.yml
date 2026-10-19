@@ -1,48 +1,44 @@
 services:
-  # --- 1. MICROSERVIÇO DE INGESTÃO DATABRICKS (PYTHON FASTAPI) ---
-  data_ingest:
-    build:
-      context: ./DataIngest
-      dockerfile: Dockerfile
-    container_name: digitaltwin_data_ingest
-    restart: always
-    ports:
-      - "8000:8000"
-    env_file:
-      - .env
-    networks:
-      digitaltwin_network:
-        aliases:
-          - data_ingest
-          - data-ingest
-
-  # --- 2. BACKEND DE NEGÓCIO (PYTHON FASTAPI) ---
+  # --- 1. BACKEND UNIFICADO (PYTHON FASTAPI - NEGÓCIO + INGESTÃO) ---
   backend:
     build:
-      context: ./backend_python
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     container_name: digitaltwin_backend
     restart: always
     ports:
       - "8080:8080"
     env_file:
       - .env
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - digitaltwin_network
 
-  # --- 3. FRONTEND WEB (REACT TYPESCRIPT VITE PWA) ---
+  # --- 2. FRONTEND WEB (REACT TYPESCRIPT VITE NGINX PROD) ---
   frontend:
     build:
       context: ./frontend_react
       dockerfile: dockerfile
     container_name: digitaltwin_frontend
+    restart: always
     environment:
       - BACKEND_PROXY_TARGET=http://backend:8080
     ports:
-      - "3000:3000"
+      - "3000:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
     depends_on:
-      - backend
-      - data_ingest
+      backend:
+        condition: service_healthy
     networks:
       - digitaltwin_network
 

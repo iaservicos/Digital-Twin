@@ -1,0 +1,78 @@
+@startuml 02-fluxos-criticos-digitaltwin
+title Digital Twin (Brilha+) — Fluxos críticos de negócio, interações, pontos de falha e SLAs
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+skinparam maxMessageSize 220
+autonumber
+
+actor "Usuário\n(Técnico, Supervisor\nou Moderador)" as U
+participant "Interface Web / PWA" as SPA
+participant "API FastAPI" as API
+database "PostgreSQL" as DB
+participant "Entra ID\n(alvo)" as IDP
+participant "Databricks\n(Data Lake)" as DL
+
+== Fluxo 1 — Autenticação e sessão (alvo: SSO Microsoft) ==
+U -> SPA : abre o aplicativo
+SPA -> IDP : Authorization Code + PKCE (MSAL.js)
+IDP --> SPA : token com o claim "roles"
+SPA -> API : requisição com Authorization: Bearer
+API -> API : valida assinatura (JWKS), emissor, audiência, expiração e perfil
+API -> DB : registra e atualiza a sessão de acesso (ping periódico)
+API --> SPA : resposta conforme o perfil
+note right of API
+  Pontos de falha: indisponibilidade do Entra ID impede novo login
+  (sessões válidas continuam até expirar); token expirado retorna 401.
+  SLA alvo: p95 < 500 ms na validação e na resposta.
+  Hoje (teste): login local por matrícula e senha, JWT HS384.
+end note
+
+== Fluxo 2 — Consulta de ranking e painel do técnico ==
+U -> SPA : abre ranking ou painel
+SPA -> API : GET /api/v1/dashboard/ranking (e /tecnico/{id}/...)
+API -> API : autoriza por perfil e escopo (técnico: o próprio; supervisor: suas bases)
+API -> DB : consulta parametrizada
+DB --> API : linhas
+API --> SPA : JSON
+note right of API
+  Pontos de falha: banco indisponível retorna 500 e a interface exibe erro;
+  consulta lenta degrada o painel.
+  SLA alvo: p95 < 500 ms; indisponibilidade de 1 hora é tolerável (Tier 2).
+end note
+
+== Fluxo 3 — Sincronização com o Data Lake e recálculo (Moderador) ==
+U -> SPA : aciona a sincronização
+SPA -> API : POST /api/v1/sync (Bearer de Moderador)
+API --> SPA : 200 aceito (processamento em segundo plano)
+API -> DL : consulta incremental, completa ou por período
+DL --> API : dados em lotes (Arrow)
+API -> DB : carga em lote (COPY e upsert)
+API -> DB : recálculo da apuração da campanha ativa
+loop acompanhamento
+  SPA -> API : GET /api/v1/sync/status
+  API -> DB : lê o status persistido (tb_sync_status)
+  API --> SPA : progresso e etapa
+end
+note right of API
+  Pontos de falha: Databricks indisponível ou token inválido (status "erro");
+  reinício do pod interrompe a carga em andamento (a rotina é repetível: upsert);
+  carga pesada compete com o atendimento no mesmo processo.
+  SLA: sob demanda, sem prazo de duração definido (a medir).
+end note
+
+== Fluxo 4 — Upload de planilha operacional (Moderador) ==
+U -> SPA : escolhe o tipo (BaseDL, Parts, Reincidencia, EncerradosRRC) e o arquivo
+SPA -> API : POST /api/v1/ingestion/upload?type=... (multipart)
+API --> SPA : task_id (processamento em segundo plano)
+API -> DB : grava nas tabelas de chamados, peças, reincidência e encerrados
+loop acompanhamento
+  SPA -> API : GET /api/v1/ingestion/progress/{task_id}
+  API --> SPA : progresso
+end
+note right of API
+  Pontos de falha: arquivo inválido ou fora do formato esperado;
+  o progresso fica em memória do processo (com mais de uma réplica pode
+  não ser encontrado: persistir no banco).
+  SLA: sob demanda, sem prazo definido (a medir).
+end note
+@enduml

@@ -10,7 +10,11 @@ const isDocker = fs.existsSync('/.dockerenv');
 const defaultBackend = isDocker ? 'http://backend:8080' : 'http://localhost:8080';
 const backendTarget = process.env.BACKEND_PROXY_TARGET || process.env.VITE_BACKEND_PROXY_TARGET || defaultBackend;
 
+// O Brilha+ é um módulo do Digital Twin e é servido em /brilha-mais/ (a API continua em /api na raiz do host).
+const BASE_DO_MODULO = '/brilha-mais/';
+
 export default defineConfig({
+  base: BASE_DO_MODULO,
   plugins: [
     tailwindcss(),
     react(),
@@ -25,14 +29,16 @@ export default defineConfig({
         background_color: '#f8fafc',
         display: 'standalone',
         orientation: 'portrait',
+        start_url: BASE_DO_MODULO,
+        scope: BASE_DO_MODULO,
         icons: [
           {
-            src: '/favicon.png',
+            src: 'favicon.png',
             sizes: '192x192',
             type: 'image/png'
           },
           {
-            src: '/icon.png',
+            src: 'icon.png',
             sizes: '512x512',
             type: 'image/png'
           }

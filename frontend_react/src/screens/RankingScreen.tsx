@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import { ehGerente } from '../utils/perfil';
 import { Navigate } from 'react-router-dom';
 import { 
   Trophy, 
@@ -25,7 +26,7 @@ export default function RankingScreen() {
   const isAdmin = user?.cargo === 'Administrador' || user?.cargo === 'Admin' || user?.cargo === 'Super Administrador' || ['ADMINISTRADOR', 'ADMIN'].includes((user?.role || '').toUpperCase());
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
   const isSupervisor = ['SUPERVISOR', 'ROLE_SUPERVISOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Supervisor' || user?.cargo === 'Supervisor de Campo';
-  const canViewRanking = isAdmin || isModerador || isSupervisor;
+  const canViewRanking = isAdmin || isModerador || isSupervisor || ehGerente(user);
   const canViewDetails = canViewRanking;
 
   // Se for técnico, redireciona imediatamente para o Dashboard pessoal

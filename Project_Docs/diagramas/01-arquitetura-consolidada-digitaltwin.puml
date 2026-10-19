@@ -1,0 +1,33 @@
+@startuml 01-arquitetura-consolidada-digitaltwin
+!include <C4/C4_Container>
+LAYOUT_WITH_LEGEND()
+
+title Digital Twin (Brilha+) — Arquitetura Consolidada (C4 híbrido: contexto e contêineres) — alvo QA/PRD
+footer Estado atual (teste): login local (JWT HS384), PostgreSQL no Supabase com dados fictícios e sem OpenTelemetry. Ver 00-excecoes.md e backlog_conformidade_qa.md.
+
+Person(tecnico, "Técnico de campo", "Consulta notas, ranking, chamados e histórico pelo PWA")
+Person(supervisor, "Supervisor / Gerente", "Acompanha as equipes das bases ATP sob sua responsabilidade")
+Person(moderador, "Moderador", "Administra campanhas, regras e técnicos; dispara sincronização; envia planilhas; audita sessões")
+
+System_Boundary(dt, "Digital Twin — repositório e namespace ser-digitaltwin") {
+    Container(spa, "Interface Web / PWA", "React 18, TypeScript, Vite, Tailwind, Zustand, Recharts; nginx (UBI)", "Dashboard, ranking, perfil, supervisão, configurações e auditoria")
+    Container(api, "API de negócio e ingestão", "Python 3.12, FastAPI, Uvicorn", "Rotas /api/v1: auth, dashboard, campanhas, tecnicos, perfil, auditoria, ingest. Serviços de ETL (Polars, PyArrow), de planilhas e de cálculo de pontuação")
+    ContainerDb(db, "PostgreSQL corporativo", "PostgreSQL 15+ (banco do Primeiro Deploy)", "Usuários, técnicos, chamados, peças, reincidências, campanhas, regras, apuração mensal, sessões de acesso")
+}
+
+System_Ext(entra, "Microsoft Entra ID (Azure AD)", "SSO OAuth2/OIDC com App Roles (alvo)")
+System_Ext(lake, "Data Lake Positivo", "Databricks SQL Warehouse, catálogo datalake_prod.indicadores_servicos")
+System_Ext(planilhas, "Planilhas operacionais", "BaseDL, Parts, Reincidência e EncerradosRRC (Excel/CSV)")
+System_Ext(otel, "Collector OpenTelemetry corporativo", "Tempo, Loki, Prometheus e Grafana (alvo)")
+
+Rel(tecnico, spa, "Usa", "HTTPS")
+Rel(supervisor, spa, "Usa", "HTTPS")
+Rel(moderador, spa, "Usa", "HTTPS")
+Rel(planilhas, spa, "Enviadas pelo moderador", "Upload Excel/CSV")
+Rel(spa, entra, "Autentica o usuário", "OAuth2 Authorization Code + PKCE (MSAL.js)")
+Rel(spa, api, "Consulta e comanda", "HTTPS/JSON, caminho /api/v1 no mesmo host")
+Rel(api, entra, "Valida o token (JWKS) e o claim roles", "HTTPS")
+Rel(api, db, "Lê e grava", "SQL, TCP 5432")
+Rel(api, lake, "Extrai chamados, reincidências e peças", "HTTPS, Databricks SQL")
+Rel(api, otel, "Envia traces, métricas e logs", "OTLP gRPC 4317")
+@enduml

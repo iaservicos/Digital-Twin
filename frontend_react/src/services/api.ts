@@ -1,6 +1,7 @@
 import axios from 'axios';
 import * as SecureStore from '../utils/secureStore';
 
+import { rota } from '@/utils/caminhos';
 // Detecta a URL base do backend de forma dinâmica e resiliente
 export const getBaseURL = () => {
   const envUrl = (import.meta.env.VITE_BACKEND_API_URL || import.meta.env.VITE_API_URL || '').trim();
@@ -67,7 +68,7 @@ api.interceptors.response.use(
         await SecureStore.deleteItemAsync('brilhamais_token');
         await SecureStore.deleteItemAsync('brilhamais_user');
       }
-      window.location.href = '/login';
+      window.location.href = rota('login');
     }
 
     return Promise.reject(error);
