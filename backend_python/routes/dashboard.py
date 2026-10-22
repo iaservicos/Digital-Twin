@@ -70,7 +70,7 @@ def get_ranking(
                    COALESCE((SELECT ARRAY_AGG(tb.ct_codigo) FROM tb_tecnico_base tb WHERE tb.id_tecnico = t.id_tecnico), '{}') AS ct_bases,
                    (SELECT fp.foto_base64 FROM tb_foto_perfil fp WHERE fp.id_tecnico = t.id_tecnico LIMIT 1) AS foto_perfil
             FROM tb_apuracao_mensal a
-            JOIN tb_tecnico t ON t.id_tecnico = a.id_tecnico AND t.fl_validado = true
+            JOIN tb_tecnico t ON t.id_tecnico = a.id_tecnico AND (t.ativo = true OR t.fl_validado = true)
             WHERE a.mes_ano = %s
             ORDER BY a.pontuacao_total DESC;
         """, (data_ref,))
@@ -234,7 +234,8 @@ def get_tecnico_pecas(id_tecnico: int, mesAno: Optional[str] = Query(None)):
                 p.ocorrencia_chamado,
                 p.texto_encerrado
             FROM tb_consumo_peca p
-            WHERE UPPER(COALESCE(p.acao, '')) NOT LIKE '%%SEM NECESSIDADE%%'
+            WHERE NOT (UPPER(COALESCE(p.equipamento, '')) LIKE '%%URNA%%' OR p.projeto IN ('H3-02956', 'H3-03509'))
+              AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%SEM NECESSIDADE%%'
               AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A009%%'
               AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%ORÇAMENTO%%'
               AND (
@@ -296,7 +297,8 @@ def get_tecnico_pecas(id_tecnico: int, mesAno: Optional[str] = Query(None)):
                     NULL AS ocorrencia_chamado,
                     NULL AS texto_encerrado
                 FROM pecas p
-                WHERE UPPER(COALESCE(p.acao, '')) NOT LIKE '%%SEM NECESSIDADE%%'
+                WHERE NOT (UPPER(COALESCE(p.tipo_equipamento, '')) LIKE '%%URNA%%')
+                  AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%SEM NECESSIDADE%%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A009%%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%ORÇAMENTO%%'
                   AND (
@@ -418,6 +420,7 @@ def get_tecnico_sla_perdidos(
         if has_chamados_sla:
             csla_conds = [
                 "ft >= %s AND ft <= %s",
+                "NOT (UPPER(COALESCE(b.equipamento, '')) LIKE '%%URNA%%' OR b.projeto IN ('H3-02956', 'H3-03509'))",
                 "UPPER(TRIM(sla_status)) NOT IN ('DENTRO', 'NO PRAZO')"
             ]
             csla_params: List[Any] = [d_ini, d_fim]
@@ -483,6 +486,7 @@ def get_tecnico_sla_perdidos(
         # Fallback legado para tb_chamado
         where_conds_c = [
             "UPPER(TRIM(c.sla_status)) = 'FORA'",
+            "NOT COALESCE(c.is_urna, false)",
             "c.chamado != 80015143798",
             "c.chamado != 60006488287",
             "(ch.gp_segmento IS NULL OR ch.gp_segmento != 'VAR')",
@@ -491,6 +495,7 @@ def get_tecnico_sla_perdidos(
         ]
         where_conds_ch = [
             "UPPER(TRIM(ch.sla_status)) = 'FORA'",
+            "NOT (UPPER(COALESCE(ch.tipo_equipamento, '')) LIKE '%%URNA%%' OR ch.projeto IN ('H3-02956', 'H3-03509'))",
             "ch.chamado != '80015143798'",
             "(ch.gp_segmento IS NULL OR ch.gp_segmento != 'VAR')",
             "(ch.tipo IS NULL OR ch.tipo NOT IN ('VISTORIA', 'VENDA DE SERVIÇOS', 'SOLICITAÇÃO DE ORÇAMENTO', 'ACOMPANHAMENTO GOV/CORP/TE'))",
@@ -744,7 +749,10 @@ def get_tecnico_sla_segmentos(
         has_chamados_sla = bool(row_csla and (row_csla.get("cnt") or 0) > 0)
 
         def _calc_segmentos_from_chamados_sla(ct_filter: Optional[List[str]], tec_filter: Optional[str]):
-            conds = ["ft >= %s AND ft <= %s"]
+            conds = [
+                "ft >= %s AND ft <= %s",
+                "NOT (UPPER(COALESCE(equipamento, '')) LIKE '%%URNA%%' OR projeto IN ('H3-02956', 'H3-03509'))"
+            ]
             p: List[Any] = [d_ini, d_fim]
             if ct_filter:
                 conds.append("ct_codigo = ANY(%s)")
@@ -796,6 +804,7 @@ def get_tecnico_sla_segmentos(
             conds_c = [
                 "c.sla_status IS NOT NULL",
                 "TRIM(c.sla_status) != ''",
+                "NOT COALESCE(c.is_urna, false)",
                 "(ch.gp_segmento IS NULL OR ch.gp_segmento != 'VAR')",
                 "(ch.tipo IS NULL OR ch.tipo NOT IN ('VISTORIA', 'VENDA DE SERVIÇOS', 'SOLICITAÇÃO DE ORÇAMENTO', 'ACOMPANHAMENTO GOV/CORP/TE'))",
                 "(c.texto_encerrado IS NULL OR c.texto_encerrado NOT ILIKE '%%CANCELAD%%')",
@@ -804,6 +813,7 @@ def get_tecnico_sla_segmentos(
             conds_ch = [
                 "ch.sla_status IS NOT NULL",
                 "TRIM(ch.sla_status) != ''",
+                "NOT (UPPER(COALESCE(ch.tipo_equipamento, '')) LIKE '%%URNA%%' OR ch.projeto IN ('H3-02956', 'H3-03509'))",
                 "(ch.gp_segmento IS NULL OR ch.gp_segmento != 'VAR')",
                 "(ch.tipo IS NULL OR ch.tipo NOT IN ('VISTORIA', 'VENDA DE SERVIÇOS', 'SOLICITAÇÃO DE ORÇAMENTO', 'ACOMPANHAMENTO GOV/CORP/TE'))",
                 "(ch.texto_encerrado IS NULL OR ch.texto_encerrado NOT ILIKE '%%CANCELAD%%')",
@@ -982,6 +992,7 @@ def get_tecnico_perdas(
 
         where_conds = [
             "c.classifica_chamado IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES')",
+            "NOT COALESCE(c.is_urna, false)",
             "c.ft >= %s",
             "c.ft <= %s"
         ]
@@ -1059,6 +1070,7 @@ def get_tecnico_perdas_semanais(
         
         where_conds = [
             "c.classifica_chamado IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES')",
+            "NOT COALESCE(c.is_urna, false)",
             "c.ft >= %s",
             "c.ft <= %s"
         ]
@@ -1121,7 +1133,8 @@ def get_tecnico_reincidentes_semanais(
 
         where_conds = [
             "r.ft_rrc >= %s",
-            "r.ft_rrc <= %s"
+            "r.ft_rrc <= %s",
+            "NOT (UPPER(COALESCE(r.projeto_rrc, '')) IN ('H3-02956', 'H3-03509') OR UPPER(COALESCE(r.projeto_anterior, '')) IN ('H3-02956', 'H3-03509') OR UPPER(COALESCE(r.equipamento, '')) LIKE '%%URNA%%')"
         ]
         params: List[Any] = [d_ini, d_fim]
 
@@ -1191,6 +1204,7 @@ def get_tecnico_pecas_distribuicao(
         pecas_conds = [
             "p.ft >= %s", 
             "p.ft <= %s",
+            "NOT (UPPER(COALESCE(p.equipamento, '')) LIKE '%%URNA%%' OR p.projeto IN ('H3-02956', 'H3-03509'))",
             "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%SEM NECESSIDADE%%'",
             "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A009%%'",
             "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%ORÇAMENTO%%'"
@@ -1258,6 +1272,7 @@ def get_tecnico_pecas_distribuicao(
             pecas_real_conds = [
                 "p.ft >= %s", 
                 "p.ft <= %s",
+                "NOT (UPPER(COALESCE(p.tipo_equipamento, '')) LIKE '%%URNA%%')",
                 "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%SEM NECESSIDADE%%'",
                 "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A009%%'",
                 "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%ORÇAMENTO%%'"
@@ -1340,7 +1355,11 @@ def get_tecnico_reincidentes(
         equipe_val = resolver_codigo_atp(cur, equipe)
         sup_id = safe_int(idSupervisor)
 
-        where_conds = ["r.ft_rrc >= %s", "r.ft_rrc <= %s"]
+        where_conds = [
+            "r.ft_rrc >= %s", 
+            "r.ft_rrc <= %s",
+            "NOT (UPPER(COALESCE(r.projeto_rrc, '')) IN ('H3-02956', 'H3-03509') OR UPPER(COALESCE(r.projeto_anterior, '')) IN ('H3-02956', 'H3-03509') OR UPPER(COALESCE(r.equipamento, '')) LIKE '%%URNA%%')"
+        ]
         params: List[Any] = [d_ini, d_fim]
 
         if segmento == 'Gov':
@@ -1605,7 +1624,8 @@ def get_tecnico_chamados(
                 END AS projeto,
                 c.sla_status,
                 c.classifica_chamado,
-                c.texto_encerrado
+                c.texto_encerrado,
+                COALESCE(c.is_urna, false) AS is_urna
             FROM tb_chamado c
             WHERE {tec_clause} {extra_clause}
             ORDER BY c.ft DESC NULLS LAST, c.chamado DESC
@@ -1624,7 +1644,8 @@ def get_tecnico_chamados(
                 "projeto": r.get("projeto"),
                 "slaStatus": (r.get("sla_status") or "").upper(),
                 "classificaChamado": r.get("classifica_chamado"),
-                "textoEncerrado": r.get("texto_encerrado")
+                "textoEncerrado": r.get("texto_encerrado"),
+                "isUrna": bool(r.get("is_urna"))
             }
             for r in rows
         ]

@@ -78,6 +78,7 @@ class CalculoPontuacaoService:
                 FROM chamados_sla
                 WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
                   AND ct_codigo IS NOT NULL
+                  AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'))
                 GROUP BY ct_codigo, atp_nome;
             """
             cur.execute(query)
@@ -129,12 +130,14 @@ class CalculoPontuacaoService:
             SELECT COUNT(*) AS total
             FROM tb_chamado
             WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
-              AND sla_status IS NOT NULL;
+              AND sla_status IS NOT NULL
+              AND NOT COALESCE(is_urna, false);
         """)
         row_sla = cur.fetchone()
         cnt_sla = row_sla["total"] if isinstance(row_sla, dict) else (row_sla[0] if row_sla else 0)
         has_tb_chamado_sla = bool(cnt_sla and cnt_sla > 0)
         table_sla = "tb_chamado" if has_tb_chamado_sla else "chamados"
+        filtro_sla_urna = "AND NOT COALESCE(c.is_urna, false)" if has_tb_chamado_sla else "AND NOT (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR c.projeto IN ('H3-02956', 'H3-03509'))"
 
         query = f"""
             SELECT 
@@ -152,6 +155,7 @@ class CalculoPontuacaoService:
                 FROM tb_base_atp
             ) b ON c.assistencia_centro_trabalho = b.ct_codigo
             WHERE TO_CHAR(c.ft, 'YYYY-MM') = '{ano_mes_str}'
+              {filtro_sla_urna}
             GROUP BY 
                 CASE 
                     WHEN b.uf IN ('PE', 'AL') THEN 'PE'
@@ -191,6 +195,7 @@ class CalculoPontuacaoService:
             FROM chamados_sla
             WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
               AND tecnico_nome IS NOT NULL AND TRIM(tecnico_nome) != ''
+              AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'))
             GROUP BY UPPER(TRIM(tecnico_nome));
         """)
         resultado = {}
@@ -219,12 +224,14 @@ class CalculoPontuacaoService:
         cur.execute(f"""
             SELECT COUNT(*) AS total
             FROM tb_chamado
-            WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}';
+            WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
+              AND NOT COALESCE(is_urna, false);
         """)
         row_p = cur.fetchone()
         has_tb_chamado_p = bool(row_p and (row_p["total"] or 0) > 0)
         table_p = "tb_chamado" if has_tb_chamado_p else "chamados"
         col_perda = "c.classifica_chamado" if has_tb_chamado_p else "c.ocorrencia_chamado"
+        filtro_perda_urna = "AND NOT COALESCE(c.is_urna, false)" if has_tb_chamado_p else "AND NOT (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR c.projeto IN ('H3-02956', 'H3-03509'))"
 
         query = f"""
             SELECT 
@@ -242,6 +249,7 @@ class CalculoPontuacaoService:
                 FROM tb_base_atp
             ) b ON c.assistencia_centro_trabalho = b.ct_codigo
             WHERE TO_CHAR(c.ft, 'YYYY-MM') = '{ano_mes_str}'
+              {filtro_perda_urna}
             GROUP BY 
                 CASE 
                     WHEN b.uf IN ('PE', 'AL') THEN 'PE'
@@ -277,12 +285,14 @@ class CalculoPontuacaoService:
           - TCBCT (Reincidencia): Total de chamados por Base CT na coluna ct_anterior (validado por encerramento_rrc)
           - TCAC (EncerradosRRC): Total de chamados por Base CT na coluna assistencia_codigo (validado por COALESCE(encerramento, ft))
         Meta: <= 7.0% -> 16.0 pts | <= 10.0% -> 11.0 pts | > 10.0% -> 0.0 pts.
+        Desconsidera chamados de Urna Eletrônica (TSE) no numerador e no denominador.
         """
         # 1. Obter TCAC (Denominador oficial de chamados por Base CT a partir de tb_encerrados_rrc)
         cur.execute(f"""
             SELECT COUNT(*) AS total
             FROM tb_encerrados_rrc
-            WHERE TO_CHAR(COALESCE(encerramento, ft), 'YYYY-MM') = '{ano_mes_str}';
+            WHERE TO_CHAR(COALESCE(encerramento, ft), 'YYYY-MM') = '{ano_mes_str}'
+              AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'));
         """)
         row_enc = cur.fetchone()
         has_encerrados = bool(row_enc and row_enc["total"] > 0)
@@ -305,12 +315,13 @@ class CalculoPontuacaoService:
                     FROM tb_base_atp
                 ) b ON e.assistencia_codigo = b.ct_codigo
                 WHERE TO_CHAR(COALESCE(e.encerramento, e.ft), 'YYYY-MM') = '{ano_mes_str}'
+                  AND NOT (UPPER(COALESCE(e.equipamento, '')) LIKE '%URNA%' OR e.projeto IN ('H3-02956', 'H3-03509'))
                 GROUP BY 1;
             """)
             tcac_dict = {r["base_atp"]: int(r["tcac"] or 0) for r in cur.fetchall()}
             fonte_rrc_denominador = "PLANILHA_BI"
         else:
-            # Fallback inteligente: utiliza a base chamados do Databricks com o filtro homologado
+            # Fallback inteligente: utiliza a base chamados do Databricks com o filtro homologado (excluindo urnas)
             cur.execute(f"""
                 SELECT 
                     CASE 
@@ -329,6 +340,7 @@ class CalculoPontuacaoService:
                   AND UPPER(COALESCE(c.gp_segmento, '')) IN ('PI-GOVERNO', 'PI-CORPORA')
                   AND TO_CHAR(COALESCE(c.encerramento, c.ft), 'YYYY-MM') = '{ano_mes_str}'
                   AND UPPER(COALESCE(c.ocorrencia_chamado, '')) <> 'NÃO DEFINIDO'
+                  AND NOT (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR c.projeto IN ('H3-02956', 'H3-03509'))
                 GROUP BY 1;
             """)
             tcac_db = {r["base_atp"]: int(r["tcac"] or 0) for r in cur.fetchall()}
@@ -355,6 +367,11 @@ class CalculoPontuacaoService:
                 FROM tb_base_atp
             ) b ON r.ct_anterior = b.ct_codigo
             WHERE TO_CHAR(r.encerramento_rrc, 'YYYY-MM') = '{ano_mes_str}'
+              AND NOT (
+                  UPPER(COALESCE(r.projeto_rrc, '')) IN ('H3-02956', 'H3-03509')
+                  OR UPPER(COALESCE(r.projeto_anterior, '')) IN ('H3-02956', 'H3-03509')
+                  OR UPPER(COALESCE(r.equipamento, '')) LIKE '%URNA%'
+              )
               AND NOT (
                   COALESCE(UPPER(TRIM(r.aplicado_peca_anterior)), 'NÃO') IN ('NÃO', 'NAO', 'N')
                   AND COALESCE(UPPER(TRIM(r.aplicado_peca_rrc)), 'NÃO') IN ('NÃO', 'NAO', 'N')
@@ -415,7 +432,7 @@ class CalculoPontuacaoService:
           - TCTNA (Reincidencia): Total de chamados por técnico em tecnico_nome_anterior (validado por encerramento_rrc)
           - TCAC (EncerradosRRC): Total de chamados por Base CT na coluna assistencia_codigo
         Meta: <= 7.0% -> 16.0 pts | <= 10.0% -> 11.0 pts | > 10.0% -> 0.0 pts.
-        Exclui reincidências sem peça com defeito não localizado/cancelamento/sem defeito.
+        Exclui reincidências sem peça com defeito não localizado/cancelamento/sem defeito e reincidências de Urnas.
         """
         query = f"""
             SELECT 
@@ -432,6 +449,11 @@ class CalculoPontuacaoService:
                 FROM tb_base_atp
             ) b ON r.ct_anterior = b.ct_codigo
             WHERE TO_CHAR(r.encerramento_rrc, 'YYYY-MM') = '{ano_mes_str}'
+              AND NOT (
+                  UPPER(COALESCE(r.projeto_rrc, '')) IN ('H3-02956', 'H3-03509')
+                  OR UPPER(COALESCE(r.projeto_anterior, '')) IN ('H3-02956', 'H3-03509')
+                  OR UPPER(COALESCE(r.equipamento, '')) LIKE '%URNA%'
+              )
               AND NOT (
                   COALESCE(UPPER(TRIM(r.aplicado_peca_anterior)), 'NÃO') IN ('NÃO', 'NAO', 'N')
                   AND COALESCE(UPPER(TRIM(r.aplicado_peca_rrc)), 'NÃO') IN ('NÃO', 'NAO', 'N')
@@ -500,6 +522,7 @@ class CalculoPontuacaoService:
                     COUNT(*) AS total_pecas_consumidas
                 FROM tb_consumo_peca p
                 WHERE TO_CHAR(p.ft, 'YYYY-MM') = '{ano_mes_str}'
+                  AND NOT (UPPER(COALESCE(p.equipamento, '')) LIKE '%URNA%' OR p.projeto IN ('H3-02956', 'H3-03509'))
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%SEM NECESSIDADE%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%A009%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORÇAMENTO%'
@@ -519,13 +542,14 @@ class CalculoPontuacaoService:
                 GROUP BY UPPER(TRIM(p.tecnico_nome));
             """
         else:
-            # Fallback de resiliência: tabela legada pecas
+            # Fallback de resiliência: tabela legada pecas (excluindo peças de urnas)
             query = f"""
                 SELECT 
                     UPPER(TRIM(p.tecnico_nome)) AS tecnico_nome,
                     COUNT(*) AS total_pecas_consumidas
                 FROM pecas p
                 WHERE TO_CHAR(p.ft, 'YYYY-MM') = '{ano_mes_str}'
+                  AND NOT (UPPER(COALESCE(p.tipo_equipamento, '')) LIKE '%URNA%')
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%SEM NECESSIDADE%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%A009%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORÇAMENTO%'
@@ -576,6 +600,7 @@ class CalculoPontuacaoService:
         """
         Orquestra a apuração mensal executando cada módulo de KPI de forma isolada
         e realizando o upsert em lote na tabela tb_apuracao_mensal.
+        Não contabiliza chamados de Urnas Eletrônicas na pontuação da campanha.
         """
         start_time = time.time()
         ano_mes_str = f"{ano:04d}-{mes:02d}"
@@ -586,7 +611,7 @@ class CalculoPontuacaoService:
 
         conn = self.pg_client._get_connection()
         with conn.cursor(row_factory=dict_row) as cur:
-            # 1. Total de Chamados por Técnico (alimentado com prioridade por chamados_sla)
+            # 1. Total de Chamados por Técnico (alimentado com prioridade por chamados_sla, excluindo urnas)
             cur.execute(f"""
                 SELECT 
                     UPPER(TRIM(tecnico_nome)) AS tecnico_nome,
@@ -595,6 +620,7 @@ class CalculoPontuacaoService:
                 FROM chamados_sla
                 WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
                   AND tecnico_nome IS NOT NULL AND TRIM(tecnico_nome) != ''
+                  AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'))
                 GROUP BY UPPER(TRIM(tecnico_nome));
             """)
             tec_chamados = {}
@@ -609,7 +635,7 @@ class CalculoPontuacaoService:
                 tec_chamados_comp[t_name] = cnt_comp
                 tec_chamados_comp[t_norm] = cnt_comp
 
-            # Complementa com tb_chamado caso haja registros adicionais
+            # Complementa com tb_chamado caso haja registros adicionais (excluindo urnas da campanha)
             cur.execute(f"""
                 SELECT 
                     UPPER(TRIM(tecnico_nome)) AS tecnico_nome,
@@ -618,6 +644,7 @@ class CalculoPontuacaoService:
                 FROM tb_chamado
                 WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
                   AND tecnico_nome IS NOT NULL AND TRIM(tecnico_nome) != ''
+                  AND NOT COALESCE(is_urna, false)
                 GROUP BY UPPER(TRIM(tecnico_nome));
             """)
             for r in cur.fetchall():
@@ -632,7 +659,7 @@ class CalculoPontuacaoService:
                     tec_chamados_comp[t_name] = cnt_comp
                     tec_chamados_comp[t_norm] = cnt_comp
 
-            # Fallback para chamados (Databricks) caso necessário
+            # Fallback para chamados (Databricks) caso necessário (excluindo urnas)
             if not tec_chamados:
                 cur.execute(f"""
                     SELECT 
@@ -642,6 +669,7 @@ class CalculoPontuacaoService:
                     FROM chamados
                     WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
                       AND tecnico_nome IS NOT NULL AND TRIM(tecnico_nome) != ''
+                      AND NOT (UPPER(COALESCE(tipo_equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'))
                     GROUP BY UPPER(TRIM(tecnico_nome));
                 """)
                 for r in cur.fetchall():
@@ -654,7 +682,7 @@ class CalculoPontuacaoService:
                     tec_chamados_comp[tec_name] = cnt_comp
                     tec_chamados_comp[tec_norm] = cnt_comp
 
-            # Complementa chamados com tb_encerrados_rrc se houver registros
+            # Complementa chamados com tb_encerrados_rrc se houver registros (excluindo urnas)
             cur.execute(f"""
                 SELECT 
                     UPPER(TRIM(tecnico_nome)) AS tecnico_nome,
@@ -662,6 +690,7 @@ class CalculoPontuacaoService:
                 FROM tb_encerrados_rrc
                 WHERE TO_CHAR(COALESCE(encerramento, ft), 'YYYY-MM') = '{ano_mes_str}'
                   AND tecnico_nome IS NOT NULL AND TRIM(tecnico_nome) != ''
+                  AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'))
                 GROUP BY UPPER(TRIM(tecnico_nome));
             """)
             for r in cur.fetchall():

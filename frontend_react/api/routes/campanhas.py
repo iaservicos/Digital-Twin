@@ -61,7 +61,7 @@ def get_campanha_ativa():
                 cur.execute("""
                     SELECT count(DISTINCT t.id_tecnico) as total 
                     FROM tb_tecnico t 
-                    WHERE t.fl_validado = true AND t.matricula != '72916';
+                    WHERE (t.ativo = true OR t.fl_validado = true) AND t.matricula != '72916';
                 """)
                 r_total = cur.fetchone()
                 if r_total and r_total["total"]:
@@ -73,7 +73,7 @@ def get_campanha_ativa():
                     JOIN tb_tecnico t ON t.id_tecnico = a.id_tecnico
                     WHERE a.mes_ano BETWEEN %s AND %s 
                       AND a.total_chamados > 0 
-                      AND t.fl_validado = true 
+                      AND (t.ativo = true OR t.fl_validado = true) 
                       AND t.matricula != '72916';
                 """, (d_ini, d_fim))
                 r_ativos = cur.fetchone()

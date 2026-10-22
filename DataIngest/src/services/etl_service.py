@@ -133,7 +133,8 @@ class ETLService:
                 material_descricao,
                 texto_encerrado,
                 assistencia_nome,
-                tecnico_nome
+                tecnico_nome,
+                is_urna
             )
             SELECT DISTINCT ON (c.chamado::bigint)
                 c.chamado::bigint,
@@ -146,7 +147,8 @@ class ETLService:
                 c.descricao_material,
                 c.texto_encerrado,
                 c.assistencia_razao_social,
-                t.nome_completo
+                t.nome_completo,
+                (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR UPPER(COALESCE(c.projeto, '')) IN ('H3-02956', 'H3-03509'))
             FROM chamados c
             JOIN tb_tecnico t ON UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(t.nome_completo))
             WHERE c.chamado ~ '^[0-9]+$'
@@ -161,7 +163,8 @@ class ETLService:
                 material_descricao = EXCLUDED.material_descricao,
                 texto_encerrado = EXCLUDED.texto_encerrado,
                 assistencia_nome = EXCLUDED.assistencia_nome,
-                tecnico_nome = EXCLUDED.tecnico_nome;
+                tecnico_nome = EXCLUDED.tecnico_nome,
+                is_urna = EXCLUDED.is_urna;
         """
         logger.info("Executando sincronização de chamados para tb_chamado...")
         with self.postgres._get_connection() as conn:
@@ -176,6 +179,7 @@ class ETLService:
         """
         Transfere os chamados de encerramento da tabela bruta 'chamados' (Databricks)
         para a tabela 'tb_encerrados_rrc', alimentando o denominador oficial do RRC.
+        Desconsidera chamados de Urna Eletrônica (TSE).
         """
         where_periodo = ""
         if data_inicio and data_fim:
@@ -213,6 +217,7 @@ class ETLService:
               AND UPPER(COALESCE(c.gp_segmento, '')) IN ('PI-GOVERNO', 'PI-CORPORA')
               AND c.encerramento IS NOT NULL
               AND UPPER(COALESCE(c.ocorrencia_chamado, '')) <> 'NÃO DEFINIDO'
+              AND NOT (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR c.projeto IN ('H3-02956', 'H3-03509'))
               {where_periodo}
             ORDER BY c.chamado, c.encerramento DESC NULLS LAST
             ON CONFLICT (chamado) DO UPDATE SET

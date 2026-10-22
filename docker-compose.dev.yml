@@ -1,15 +1,17 @@
+name: digitaltwin-vercel
+
 services:
   # --- 1. MICROSERVIÇO DE INGESTÃO DATABRICKS (MODO DEV) ---
   data_ingest:
     build:
       context: ./DataIngest
       dockerfile: Dockerfile
-    container_name: digitaltwin_data_ingest_dev
+    container_name: digitaltwin-vercel-data-ingest
     dns:
       - 8.8.8.8
       - 1.1.1.1
     ports:
-      - "8000:8000"
+      - "8001:8000"
     volumes:
       - ./DataIngest:/app
     env_file:
@@ -22,13 +24,13 @@ services:
     build:
       context: ./backend_python
       dockerfile: Dockerfile.dev
-    container_name: digitaltwin_backend_dev
+    container_name: digitaltwin-vercel-backend
     restart: on-failure
     dns:
       - 8.8.8.8
       - 1.1.1.1
     ports:
-      - "8080:8080"
+      - "8081:8080"
     volumes:
       - ./backend_python:/app/backend_python
     env_file:
@@ -47,11 +49,15 @@ services:
     build:
       context: ./frontend_react
       dockerfile: dockerfile
-    container_name: digitaltwin_frontend_dev
+    container_name: digitaltwin-vercel-frontend
+    env_file:
+      - .env
     environment:
       - BACKEND_PROXY_TARGET=http://backend:8080
+      - VITE_DATA_INGEST_URL=https://digitaltwin-dataingest.onrender.com
+      - VITE_DATA_INGEST_API_KEY=pos-data-token-2026
     ports:
-      - "3000:3000"
+      - "3001:3000"
     volumes:
       - ./frontend_react:/app
       - /app/node_modules
@@ -64,4 +70,5 @@ services:
 networks:
   digitaltwin_network:
     driver: bridge
+
 

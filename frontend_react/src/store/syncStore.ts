@@ -55,17 +55,14 @@ export const getStatusApiUrl = () => {
   return '';
 };
 
-// URL para acoes pesadas de ingestao do Moderador: direciona para o DataIngest no Render
+// URL para acoes pesadas de ingestao do Moderador: direciona para o DataIngest (Render ou Local)
 export const getDataIngestApiUrl = () => {
   const envUrl = (import.meta.env.VITE_DATA_INGEST_URL || '').trim();
-  if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('127.0.0.1')) {
+  if (envUrl) {
     return envUrl.replace(/\/+$/, '');
   }
-  // Em produção (domínio web oficial), caso a variável não tenha sido embutida no build da Vercel:
-  if (typeof window !== 'undefined' && window.location.hostname && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1')) {
-    return 'https://digitaltwin-dataingest.onrender.com';
-  }
-  return '';
+  // Fallback padrão: direciona para o DataIngest oficial no Render
+  return 'https://digitaltwin-dataingest.onrender.com';
 };
 
 // Compatibilidade retroativa

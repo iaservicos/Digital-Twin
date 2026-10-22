@@ -198,7 +198,7 @@ def list_tecnicos(
             params.extend([codigoBaseAtp, codigoBaseAtp])
             
         if apenasValidados:
-            conditions.append("t.fl_validado = true")
+            conditions.append("(t.fl_validado = true OR t.ativo = true)")
         
         if conditions:
             sql += " WHERE " + " AND ".join(conditions)
@@ -344,9 +344,9 @@ def create_tecnico(request: TecnicoCreateRequest, current_user: Dict[str, Any] =
                 INSERT INTO tb_tecnico (
                     matricula, nome_completo, primeiro_nome, sobrenome, cargo, id_supervisor, role, 
                     cpf, email, celular_corporativo, senha, ativo, status_colaborador, centro_custo, codigo_base_atp,
-                    id_supervisor_emprestimo, codigo_base_atp_emprestimo, is_primeiro_acesso, id_usuario
+                    id_supervisor_emprestimo, codigo_base_atp_emprestimo, is_primeiro_acesso, id_usuario, fl_validado
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, true, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, true, %s, true)
                 RETURNING id_tecnico;
             """, (
                 mat, nome_completo, primeiro_nome, sobrenome, request.cargo or "Tecnico de Campo", id_sup, role_to_set, 
