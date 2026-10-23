@@ -66,11 +66,11 @@ def get_ranking(
 
         # 2. Busca apuração do mês de referência
         cur.execute("""
-            SELECT a.*, t.id_tecnico, t.nome_completo, t.matricula, t.cargo, t.role,
-                   COALESCE((SELECT ARRAY_AGG(tb.ct_codigo) FROM tb_tecnico_base tb WHERE tb.id_tecnico = t.id_tecnico), '{}') AS ct_bases,
-                   (SELECT fp.foto_base64 FROM tb_foto_perfil fp WHERE fp.id_tecnico = t.id_tecnico LIMIT 1) AS foto_perfil
+            SELECT a.*, c.id_colaborador AS id_tecnico, c.nome_completo, c.matricula, c.cargo, c.role, c.ct_codigo_base,
+                   COALESCE((SELECT ARRAY_AGG(cb.ct_codigo) FROM tb_colaborador_base cb WHERE cb.id_colaborador = c.id_colaborador), '{}') AS ct_bases,
+                   (SELECT fp.foto_base64 FROM tb_foto_perfil fp WHERE fp.id_tecnico = c.id_colaborador LIMIT 1) AS foto_perfil
             FROM tb_apuracao_mensal a
-            JOIN tb_tecnico t ON t.id_tecnico = a.id_tecnico AND (t.ativo = true OR t.fl_validado = true)
+            JOIN tb_colaborador c ON c.id_colaborador = a.id_tecnico AND c.status_colaborador IN ('Ativo', 'Emprestado')
             WHERE a.mes_ano = %s
             ORDER BY a.pontuacao_total DESC;
         """, (data_ref,))

@@ -296,7 +296,7 @@ def create_tecnico(request: TecnicoCreateRequest, current_user: Dict[str, Any] =
 
             ativo_val = True if request.ativo is None else request.ativo
             status_colab = normalizar_status(request.statusColaborador or ("Ativo" if ativo_val else "Inativo"))
-            if status_colab in ("Ativo", "Férias", "Emprestado"):
+            if status_colab in ("Ativo", "Emprestado"):
                 ativo_val = True
             else:
                 ativo_val = False
@@ -358,10 +358,22 @@ def create_tecnico(request: TecnicoCreateRequest, current_user: Dict[str, Any] =
             ))
             novo = cur.fetchone()
             id_tec = novo["id_tecnico"]
+            base_principal = request.codigoBaseAtp.strip() if request.codigoBaseAtp else None
+            if base_principal:
+                cur.execute("""
+                    INSERT INTO tb_colaborador_base (id_colaborador, ct_codigo, tipo_vinculo)
+                    VALUES (%s, %s, 'PRINCIPAL')
+                    ON CONFLICT (id_colaborador, ct_codigo) DO NOTHING;
+                """, (id_tec, base_principal))
 
             if request.ctBases:
                 for ct in request.ctBases:
-                    cur.execute("INSERT INTO tb_tecnico_base (id_tecnico, ct_codigo) VALUES (%s, %s);", (id_tec, ct))
+                    if ct and ct != base_principal:
+                        cur.execute("""
+                            INSERT INTO tb_colaborador_base (id_colaborador, ct_codigo, tipo_vinculo)
+                            VALUES (%s, %s, 'SECUNDARIO')
+                            ON CONFLICT (id_colaborador, ct_codigo) DO NOTHING;
+                        """, (id_tec, ct))
 
             return {"idTecnico": id_tec, "message": "Colaborador cadastrado com sucesso."}
     except HTTPException:
@@ -438,7 +450,7 @@ def update_tecnico(id_tecnico: int, request: TecnicoUpdateRequest, current_user:
             updates.append("status_colaborador = %s")
             params.append(s_colab)
             
-            is_ativo = s_colab in ("Ativo", "Férias", "Emprestado")
+            is_ativo = s_colab in ("Ativo", "Emprestado")
             updates.append("ativo = %s")
             params.append(is_ativo)
 
@@ -498,10 +510,37 @@ def update_tecnico(id_tecnico: int, request: TecnicoUpdateRequest, current_user:
             params.append(id_tecnico)
             cur.execute(sql, tuple(params))
 
+        # Preserva e sincroniza a base principal de lotação em tb_colaborador_base
+        base_principal = None
+        if not is_sup and request.codigoBaseAtp is not None:
+            base_principal = request.codigoBaseAtp.strip() if request.codigoBaseAtp else None
+        else:
+            cur.execute("SELECT codigo_base_atp FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
+            b_row = cur.fetchone()
+            if b_row and b_row.get("codigo_base_atp"):
+                base_principal = b_row["codigo_base_atp"]
+
         if request.ctBases is not None:
-            cur.execute("DELETE FROM tb_tecnico_base WHERE id_tecnico = %s;", (id_tecnico,))
+            cur.execute("DELETE FROM tb_colaborador_base WHERE id_colaborador = %s;", (id_tecnico,))
+            if base_principal:
+                cur.execute("""
+                    INSERT INTO tb_colaborador_base (id_colaborador, ct_codigo, tipo_vinculo)
+                    VALUES (%s, %s, 'PRINCIPAL')
+                    ON CONFLICT (id_colaborador, ct_codigo) DO NOTHING;
+                """, (id_tecnico, base_principal))
             for ct in request.ctBases:
-                cur.execute("INSERT INTO tb_tecnico_base (id_tecnico, ct_codigo) VALUES (%s, %s);", (id_tecnico, ct))
+                if ct and ct != base_principal:
+                    cur.execute("""
+                        INSERT INTO tb_colaborador_base (id_colaborador, ct_codigo, tipo_vinculo)
+                        VALUES (%s, %s, 'SECUNDARIO')
+                        ON CONFLICT (id_colaborador, ct_codigo) DO NOTHING;
+                    """, (id_tecnico, ct))
+        elif base_principal:
+            cur.execute("""
+                INSERT INTO tb_colaborador_base (id_colaborador, ct_codigo, tipo_vinculo)
+                VALUES (%s, %s, 'PRINCIPAL')
+                ON CONFLICT (id_colaborador, ct_codigo) DO NOTHING;
+            """, (id_tecnico, base_principal))
 
         return {"message": "Técnico atualizado com sucesso."}
 

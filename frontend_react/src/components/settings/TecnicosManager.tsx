@@ -242,8 +242,13 @@ export default function TecnicosManager() {
     const pNome = parts[0] || '';
     const sNome = parts.slice(1).join(' ') || '';
 
-    const cleanCtBases = ctBasesList.map(b => b.trim()).filter(b => b.length > 0);
-    const isAtivoVal = ['Ativo', 'Férias', 'Emprestado'].includes(statusColaborador);
+    const isAtivoVal = ['Ativo', 'Emprestado'].includes(statusColaborador);
+    const basePrincipal = codigoBaseAtp.trim();
+    const rawCleanCtBases = ctBasesList.map(b => b.trim()).filter(b => b.length > 0);
+    const cleanCtBases = Array.from(new Set([
+      ...(basePrincipal ? [basePrincipal] : []),
+      ...rawCleanCtBases
+    ]));
 
     const payload = {
       primeiroNome: pNome,

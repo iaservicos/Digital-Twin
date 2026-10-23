@@ -252,29 +252,26 @@ export default function AdminDashboardScreen() {
   const tecnicosVisiveis = useMemo(() => {
     let lista = todosTecnicos.filter(t => {
       const r = (t.role || '').toUpperCase();
-      const isValidado = t.flValidado === true || Boolean(t.centroCusto || t.codigoBaseAtp);
-      return (r.includes('PADRAO') || r.includes('TECNICO') || r === '') && isValidado;
+      return r.includes('PADRAO') || r.includes('TECNICO') || r === '';
     });
     
-    // Filtra pelas bases permitidas
+    // Filtra pelas bases permitidas (base principal ou polos adicionais autorizados)
     if (selectedEquipe !== 'all') {
-      lista = lista.filter(t => t.ctBases && t.ctBases.includes(selectedEquipe));
+      lista = lista.filter(t => t.codigoBaseAtp === selectedEquipe || (t.ctBases && t.ctBases.includes(selectedEquipe)));
     }
     
-    // Filtra por supervisor
+    // Filtra por supervisor (titular ou empréstimo)
     if (supervisorEfetivoId !== 'all') {
-      lista = lista.filter(t => t.idSupervisor === supervisorEfetivoId);
+      lista = lista.filter(t => t.idSupervisor === supervisorEfetivoId || t.idSupervisorEmprestimo === supervisorEfetivoId);
     }
     return lista.sort((a, b) => (a.nomeCompleto || '').localeCompare(b.nomeCompleto || ''));
   }, [todosTecnicos, selectedEquipe, supervisorEfetivoId]);
 
-  // 3.1 Técnicos Participantes Ativos da Campanha (exclui desligados, férias ou inativos)
+  // 3.1 Colaboradores Participantes Elegíveis da Campanha (Regra Estrita: Ativo e Emprestado pontuam)
   const tecnicosParticipantesAtivos = useMemo(() => {
     return tecnicosVisiveis.filter(t => {
-      const isAtivo = t.ativo !== false;
-      const status = (t.statusColaborador || 'ATIVO').toUpperCase().trim();
-      const isNaoAfastado = !t.afastado && !status.includes('DESLIG') && !status.includes('FERIAS') && !status.includes('INATIVO');
-      return isAtivo && isNaoAfastado;
+      const status = (t.statusColaborador || 'Ativo').trim();
+      return status === 'Ativo' || status === 'Emprestado';
     });
   }, [tecnicosVisiveis]);
 

@@ -713,39 +713,19 @@ class CalculoPontuacaoService:
             row_reinc = cur.fetchone()
             fonte_reincidencia = "DATABRICKS_REINCIDENTES" if (row_reinc and row_reinc["total"] > 0) else "PLANILHA_BI"
 
-            # 3. Lista de Técnicos Ativos e suas Bases Oficiais (com resolução por atendimentos no mês)
-            cur.execute(f"""
+            # 3. Lista de Técnicos Elegíveis (Ativo e Emprestado) e suas Bases Oficiais Canônicas
+            cur.execute("""
                 SELECT 
-                    t.id_tecnico,
-                    t.nome_completo,
-                    t.matricula,
-                    COALESCE(cs.ct_codigo, b.ct_codigo) as ct_codigo,
-                    COALESCE(cs.atp_nome, b.atp_resumidas, b.uf) as atp_resumidas,
-                    COALESCE(cs.atp_nome, b.uf) as uf
-                FROM tb_tecnico t
-                LEFT JOIN (
-                    SELECT DISTINCT ON (UPPER(TRIM(tecnico_nome)))
-                        UPPER(TRIM(tecnico_nome)) as tec_nome,
-                        ct_codigo,
-                        atp_nome
-                    FROM chamados_sla
-                    WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
-                      AND ct_codigo IS NOT NULL
-                    GROUP BY UPPER(TRIM(tecnico_nome)), ct_codigo, atp_nome
-                    ORDER BY UPPER(TRIM(tecnico_nome)), COUNT(*) DESC
-                ) cs ON UPPER(TRIM(t.nome_completo)) = cs.tec_nome
-                LEFT JOIN (
-                    SELECT DISTINCT ON (tb.id_tecnico) 
-                        tb.id_tecnico, 
-                        b.uf,
-                        b.atp_resumidas,
-                        b.ct_codigo
-                    FROM tb_tecnico_base tb
-                    JOIN tb_base_atp b ON tb.ct_codigo = b.ct_codigo
-                    ORDER BY tb.id_tecnico, b.uf
-                ) b ON t.id_tecnico = b.id_tecnico
-                WHERE t.ativo = true
-                ORDER BY t.nome_completo;
+                    c.id_colaborador AS id_tecnico,
+                    c.nome_completo,
+                    c.matricula,
+                    c.ct_codigo_base as ct_codigo,
+                    COALESCE(b.atp_resumidas, b.uf, b.cidade) as atp_resumidas,
+                    b.uf
+                FROM tb_colaborador c
+                LEFT JOIN tb_base_atp b ON c.ct_codigo_base = b.ct_codigo
+                WHERE c.status_colaborador IN ('Ativo', 'Emprestado')
+                ORDER BY c.nome_completo;
             """)
             tecnicos = cur.fetchall()
 
@@ -812,6 +792,15 @@ class CalculoPontuacaoService:
                 ))
 
             # 5. Persistência em Lote
+            # Limpa apurações de colaboradores não elegíveis (status diferente de Ativo e Emprestado)
+            cur.execute("""
+                DELETE FROM tb_apuracao_mensal 
+                WHERE mes_ano = %s 
+                  AND id_tecnico IN (
+                      SELECT id_colaborador FROM tb_colaborador WHERE status_colaborador NOT IN ('Ativo', 'Emprestado')
+                  );
+            """, (mes_ano_ref,))
+
             if records_to_insert:
                 cur.executemany("""
                     INSERT INTO tb_apuracao_mensal (
@@ -921,9 +910,11 @@ class CalculoPontuacaoService:
                     AVG(pontos_pecas) AS media_pontos_pecas,
                     AVG(pontuacao_total) AS media_pontuacao_total,
                     SUM(total_chamados) AS total_chamados_campanha
-                FROM tb_apuracao_mensal
-                WHERE mes_ano = ANY(%s)
-                GROUP BY id_tecnico;
+                FROM tb_apuracao_mensal a
+                JOIN tb_colaborador c ON a.id_tecnico = c.id_colaborador
+                WHERE a.mes_ano = ANY(%s)
+                  AND c.status_colaborador IN ('Ativo', 'Emprestado')
+                GROUP BY a.id_tecnico;
             """, (meses_com_dados,))
             medias = cur.fetchall()
 
@@ -957,6 +948,14 @@ class CalculoPontuacaoService:
                     round(float(m["media_rrc_eq"] or 0.0), 4),
                     round(float(m["media_pontos_rrc_eq"] or 0.0), 2)
                 ))
+
+            cur.execute("""
+                DELETE FROM tb_apuracao_mensal 
+                WHERE mes_ano = %s 
+                  AND id_tecnico IN (
+                      SELECT id_colaborador FROM tb_colaborador WHERE status_colaborador NOT IN ('Ativo', 'Emprestado')
+                  );
+            """, (dt_fim,))
 
             cur.executemany("""
                 INSERT INTO tb_apuracao_mensal (
