@@ -3,13 +3,31 @@ import re
 from typing import Optional, List, Dict, Any, Tuple
 from datetime import date, datetime
 from fastapi import APIRouter, Query, HTTPException, Request
-from backend_python.core.database import get_db_cursor
-from backend_python.core.security import decode_access_token
-from backend_python.routes.dashboard_helpers import (
-    MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
-    carregar_lookup_bases, resolver_intervalo_datas, safe_int,
-    resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas
-)
+try:
+    from core.database import get_db_cursor
+    from core.security import decode_access_token
+    from routes.dashboard_helpers import (
+        MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
+        carregar_lookup_bases, resolver_intervalo_datas, safe_int,
+        resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas
+    )
+except ImportError:
+    try:
+        from api.core.database import get_db_cursor
+        from api.core.security import decode_access_token
+        from api.routes.dashboard_helpers import (
+            MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
+            carregar_lookup_bases, resolver_intervalo_datas, safe_int,
+            resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas
+        )
+    except ImportError:
+        from backend_python.core.database import get_db_cursor
+        from backend_python.core.security import decode_access_token
+        from backend_python.routes.dashboard_helpers import (
+            MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
+            carregar_lookup_bases, resolver_intervalo_datas, safe_int,
+            resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas
+        )
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Dashboard & KPIs"])
