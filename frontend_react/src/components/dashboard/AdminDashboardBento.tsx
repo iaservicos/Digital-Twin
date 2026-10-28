@@ -211,8 +211,8 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
         <ReincidenciasCard
           percentualReincidencia={percentualReincidencia}
           reincidenciaQtd={selectedSegmento !== 'Total' ? reincidenciasChartData.reduce((acc, c) => acc + (c.value || 0), 0) : teamSummary.reincidenciaQtd}
-          pontosReincidencia={percentualReincidencia <= 7.0 ? 16.0 : percentualReincidencia <= 10.0 ? 11.0 : 0.0}
-          pontosReincidenciaEquipe={percentualReincidencia <= 7.0 ? 16.0 : percentualReincidencia <= 10.0 ? 11.0 : 0.0}
+          pontosReincidencia={percentualReincidencia <= 7.0 ? 16.0 : 0.0}
+          pontosReincidenciaEquipe={percentualReincidencia <= 7.0 ? 16.0 : 0.0}
           chartData={reincidenciasChartData}
           onOpenReincidentesModal={onOpenReincidentesModal}
         />

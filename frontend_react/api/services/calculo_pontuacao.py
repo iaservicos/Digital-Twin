@@ -33,13 +33,13 @@ def _get_dict_cursor(conn):
 
 
 try:
-    from connectors.postgres_client import PostgreSQLClient
+    from backend_python.connectors.postgres_client import PostgreSQLClient
 except ImportError:
     try:
-        from api.connectors.postgres_client import PostgreSQLClient
+        from connectors.postgres_client import PostgreSQLClient
     except ImportError:
         try:
-            from backend_python.connectors.postgres_client import PostgreSQLClient
+            from api.connectors.postgres_client import PostgreSQLClient
         except ImportError:
             from src.connectors.postgres_client import PostgreSQLClient
 
@@ -67,7 +67,7 @@ class CalculoPontuacaoService:
         if val is None:
             return 0.0
         try:
-            f = float(val) / 100.0 if float(val) > 1.0 else float(val)
+            f = float(val) / 100.0
             return round(min(1.0, max(0.0, f)), 4)
         except Exception:
             return 0.0
@@ -114,7 +114,6 @@ class CalculoPontuacaoService:
                 FROM chamados_sla
                 WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
                   AND ct_codigo IS NOT NULL
-                  AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'))
                 GROUP BY ct_codigo, atp_nome;
             """
             cur.execute(query)
@@ -166,14 +165,13 @@ class CalculoPontuacaoService:
             SELECT COUNT(*) AS total
             FROM tb_chamado
             WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
-              AND sla_status IS NOT NULL
-              AND NOT COALESCE(is_urna, false);
+              AND sla_status IS NOT NULL;
         """)
         row_sla = cur.fetchone()
         cnt_sla = row_sla["total"] if isinstance(row_sla, dict) else (row_sla[0] if row_sla else 0)
         has_tb_chamado_sla = bool(cnt_sla and cnt_sla > 0)
         table_sla = "tb_chamado" if has_tb_chamado_sla else "chamados"
-        filtro_sla_urna = "AND NOT COALESCE(c.is_urna, false)" if has_tb_chamado_sla else "AND NOT (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR c.projeto IN ('H3-02956', 'H3-03509'))"
+        filtro_sla_urna = ""
 
         query = f"""
             SELECT 
@@ -260,33 +258,33 @@ class CalculoPontuacaoService:
         cur.execute(f"""
             SELECT COUNT(*) AS total
             FROM tb_chamado
-            WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
-              AND NOT COALESCE(is_urna, false);
+            WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}';
         """)
         row_p = cur.fetchone()
         has_tb_chamado_p = bool(row_p and (row_p["total"] or 0) > 0)
         table_p = "tb_chamado" if has_tb_chamado_p else "chamados"
         col_perda = "c.classifica_chamado" if has_tb_chamado_p else "c.ocorrencia_chamado"
-        filtro_perda_urna = "AND NOT COALESCE(c.is_urna, false)" if has_tb_chamado_p else "AND NOT (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR c.projeto IN ('H3-02956', 'H3-03509'))"
+        filtro_perda_urna = ""
 
         query = f"""
             SELECT 
+                c.assistencia_centro_trabalho AS ct_codigo,
                 CASE 
                     WHEN b.uf IN ('PE', 'AL') THEN 'PE'
                     WHEN b.uf IN ('RO', 'AC') THEN 'RO'
                     ELSE COALESCE(b.atp_resumidas, b.uf)
                 END AS base_atp,
                 COUNT(*) AS total_chamados_base,
-                COUNT(*) FILTER (WHERE UPPER({col_perda}) IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES')) AS chamados_perda,
-                ROUND((COUNT(*) FILTER (WHERE UPPER({col_perda}) IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES'))::numeric / NULLIF(COUNT(*), 0)::numeric) * 100, 2) AS perc_perdas
+                COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE({col_perda}, ''))) IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES')) AS chamados_perda,
+                ROUND((COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE({col_perda}, ''))) IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES'))::numeric / NULLIF(COUNT(*), 0)::numeric) * 100, 2) AS perc_perdas
             FROM {table_p} c
-            JOIN (
+            LEFT JOIN (
                 SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf 
                 FROM tb_base_atp
             ) b ON c.assistencia_centro_trabalho = b.ct_codigo
             WHERE TO_CHAR(c.ft, 'YYYY-MM') = '{ano_mes_str}'
-              {filtro_perda_urna}
             GROUP BY 
+                c.assistencia_centro_trabalho,
                 CASE 
                     WHEN b.uf IN ('PE', 'AL') THEN 'PE'
                     WHEN b.uf IN ('RO', 'AC') THEN 'RO'
@@ -297,6 +295,7 @@ class CalculoPontuacaoService:
         resultado = {}
         for row in cur.fetchall():
             base = row["base_atp"]
+            ct = str(row.get("ct_codigo") or "").strip()
             perc = float(row["perc_perdas"] or 0.0)
             if perc <= 1.0:
                 pontos = 21.0
@@ -304,11 +303,40 @@ class CalculoPontuacaoService:
                 pontos = 16.0
             else:
                 pontos = 0.0
-            resultado[base] = {
+            dados_perda = {
                 "perc_perdas": perc,
                 "pontos_perdas": pontos,
                 "total_perdas": int(row["chamados_perda"] or 0)
             }
+            if base:
+                resultado[base] = dados_perda
+            if ct:
+                resultado[ct] = dados_perda
+
+        aliases_ct = {
+            "2791040": ["SP"],
+            "2791005": ["PR"],
+            "2791006": ["MG"],
+            "8788160": ["BA"],
+            "89001630": ["RJ"],
+            "89009670": ["SC"],
+            "7812231": ["RS"],
+            "89007090": ["PE"],
+            "7004722": ["DF"],
+            "8788601": ["GO"],
+            "89009100": ["PB"],
+            "89009160": ["RN"],
+            "89009511": ["MT"],
+            "89000940": ["CE"],
+            "89001910": ["RO"],
+            "89000650": ["AM"],
+            "89009120": ["TO"]
+        }
+        for ct_key, alias_list in aliases_ct.items():
+            if ct_key in resultado:
+                for al in alias_list:
+                    if al not in resultado:
+                        resultado[al] = resultado[ct_key]
         return resultado
 
     # =========================================================================
@@ -373,7 +401,11 @@ class CalculoPontuacaoService:
                 ) b ON c.assistencia_centro_trabalho = b.ct_codigo
                 WHERE UPPER(COALESCE(c.encdesc, '')) = 'ENCERRAMENTO'
                   AND UPPER(COALESCE(c.tipo, '')) = 'ATENDIMENTO ON SITE'
-                  AND UPPER(COALESCE(c.gp_segmento, '')) IN ('PI-GOVERNO', 'PI-CORPORA')
+                  AND (
+                      UPPER(COALESCE(c.gp_segmento, '')) IN ('GOV', 'CORP', 'PI-GOVERNO', 'PI-CORPORA') 
+                      OR UPPER(COALESCE(c.gp_desc, '')) LIKE '%GOVERNO%' 
+                      OR UPPER(COALESCE(c.gp_desc, '')) LIKE '%CORPORA%'
+                  )
                   AND TO_CHAR(COALESCE(c.encerramento, c.ft), 'YYYY-MM') = '{ano_mes_str}'
                   AND UPPER(COALESCE(c.ocorrencia_chamado, '')) <> 'NÃO DEFINIDO'
                   AND NOT (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR c.projeto IN ('H3-02956', 'H3-03509'))
@@ -438,8 +470,6 @@ class CalculoPontuacaoService:
                 pontos = 0.0
             elif perc <= 7.0:
                 pontos = 16.0
-            elif perc <= 10.0:
-                pontos = 11.0
             else:
                 pontos = 0.0
 
@@ -513,16 +543,14 @@ class CalculoPontuacaoService:
             base = row["base_atp"]
             total_reinc = int(row["total_reinc_tec"] or 0)
             
-            # Se houver tcac_dict da Base CT oficial, usa TCAC. Caso contrário, usa chamados do técnico
-            tcac = tcac_dict.get(base, 0) if tcac_dict else tec_chamados_dict.get(tec, 0)
-            perc = round((total_reinc / tcac * 100), 2) if tcac > 0 else 0.0
+            # Denominador oficial da Reincidência Individual: chamados atendidos do próprio técnico
+            ch_tec = tec_chamados_dict.get(tec, 0) or tec_chamados_dict.get(self._norm_name(tec), 0)
+            perc = round((total_reinc / ch_tec * 100), 2) if ch_tec > 0 else 0.0
 
-            if tcac == 0:
+            if ch_tec == 0:
                 pontos = 0.0
             elif perc <= 7.0:
                 pontos = 16.0
-            elif perc <= 10.0:
-                pontos = 11.0
             else:
                 pontos = 0.0
 
@@ -530,7 +558,7 @@ class CalculoPontuacaoService:
                 "perc_reinc_indiv": perc,
                 "pontos_reinc_indiv": pontos,
                 "total_reinc_tec": total_reinc,
-                "tcac": tcac,
+                "tcac": ch_tec,
                 "base": base
             }
         return resultado
@@ -557,53 +585,108 @@ class CalculoPontuacaoService:
                     UPPER(TRIM(p.tecnico_nome)) AS tecnico_nome,
                     COUNT(*) AS total_pecas_consumidas
                 FROM tb_consumo_peca p
+                JOIN chamados ch ON p.chamado = ch.chamado
+                LEFT JOIN tb_chamado c ON p.chamado = c.chamado::text
                 WHERE TO_CHAR(p.ft, 'YYYY-MM') = '{ano_mes_str}'
-                  AND NOT (UPPER(COALESCE(p.equipamento, '')) LIKE '%URNA%' OR p.projeto IN ('H3-02956', 'H3-03509'))
+                  AND UPPER(COALESCE(ch.tipo, p.tipo, '')) = 'ATENDIMENTO ON SITE'
+                  AND NOT (
+                      COALESCE(c.is_urna, false) = true
+                      OR UPPER(COALESCE(p.equipamento, '')) LIKE '%URNA%'
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%URNA%'
+                      OR UPPER(COALESCE(p.subgrupo, '')) LIKE '%URNA%'
+                      OR UPPER(COALESCE(p.codigo_aplicado_desc, '')) LIKE '%UE20%'
+                      OR UPPER(COALESCE(p.codigo_aplicado_desc, '')) LIKE '%URNA%'
+                      OR UPPER(COALESCE(p.codigo_solicitado_desc, '')) LIKE '%UE20%'
+                      OR UPPER(COALESCE(p.codigo_solicitado_desc, '')) LIKE '%URNA%'
+                      OR p.projeto IN ('H3-02956', 'H3-03509')
+                  )
+                  AND NOT (
+                      UPPER(COALESCE(p.equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO')
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) IN ('PLM TERM PGTO PROD', 'TERM PGTO 1 CHIP', 'TERM PGTO 2 CHIP - CIELO')
+                      OR (UPPER(COALESCE(p.grupo_mercadoria_desc, '')) = 'COMP. SMART/MESSENG' AND p.equipamento NOT IN ('SMART2CHIP', 'MESG2CHIP', 'TABLET'))
+                  )
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%SEM NECESSIDADE%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%A009%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORÇAMENTO%'
+                  AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%RMDF%'
+                  AND UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'DIVERSOS')
                   AND (
-                      UPPER(COALESCE(p.subgrupo, '')) IN ('PLACA MÃE', 'PLACA MAE', 'PLM', 'SSD', 'HD', 'HDD', 'TAMPA FRONTAL/LCD', 'PAINEL LCD', 'LCD', 'LCD ALFANUM')
-                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%PLACA MAE%'
-                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%PLM%'
-                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%SSD%'
-                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%HARD DISK%'
-                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%LCD%'
-                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%TELA%'
-                      OR UPPER(COALESCE(p.codigo_aplicado_desc, '')) LIKE '%PLM%'
-                      OR UPPER(COALESCE(p.codigo_aplicado_desc, '')) LIKE '%SSD%'
-                      OR UPPER(COALESCE(p.codigo_aplicado_desc, '')) LIKE '%HDD%'
-                      OR UPPER(COALESCE(p.codigo_aplicado_desc, '')) LIKE '%LCD%'
+                      -- 1. Placa Mãe
+                      p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA', 'PLM DE TABLET')
+                      OR (p.grupo_mercadoria_desc = 'PLM SMARTPHN P I' AND p.equipamento IN ('SMART2CHIP', 'MESG2CHIP'))
+                      OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                      OR (p.codigo_aplicado_desc ILIKE 'PLM %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                      -- 2. SSD
+                      OR p.grupo_mercadoria_desc = 'SSD'
+                      OR p.subgrupo = 'SSD'
+                      OR (p.codigo_aplicado_desc ILIKE 'SSD %' AND p.codigo_aplicado_desc NOT ILIKE 'SUPORTE%')
+                      -- 3. HD
+                      OR p.grupo_mercadoria_desc = 'HARD DISK'
+                      OR (p.subgrupo IN ('HD', 'HDD') AND p.codigo_aplicado_desc NOT ILIKE '%LCD%' AND p.codigo_aplicado_desc NOT ILIKE '%DISPLAY%')
+                      OR p.codigo_aplicado_desc ILIKE 'HDD %'
+                      -- 4. Tela LCD
+                      OR p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
+                      OR (p.grupo_mercadoria_desc = 'COMPONENTES TABLET' AND (p.codigo_aplicado_desc ILIKE '%FRONTAL%' OR p.codigo_aplicado_desc ILIKE '%LCD%' OR p.codigo_aplicado_desc ILIKE '%TOUCH%'))
+                      OR (p.equipamento IN ('SMART2CHIP', 'MESG2CHIP') AND (p.codigo_aplicado_desc ILIKE '%FRONTAL%' OR p.codigo_aplicado_desc ILIKE '%LCD%'))
+                      OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%')
+                      OR (p.codigo_aplicado_desc ILIKE 'LCD %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%')
+                      OR (p.codigo_aplicado_desc ILIKE 'DISPLAY %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
                   )
                 GROUP BY UPPER(TRIM(p.tecnico_nome));
             """
         else:
-            # Fallback de resiliência: tabela legada pecas (excluindo peças de urnas)
+            # Fallback de resiliência: tabela legada pecas (excluindo peças de urnas e terminais Cielo/POS)
             query = f"""
                 SELECT 
                     UPPER(TRIM(p.tecnico_nome)) AS tecnico_nome,
                     COUNT(*) AS total_pecas_consumidas
                 FROM pecas p
+                JOIN chamados ch ON p.chamado::text = ch.chamado::text
+                LEFT JOIN tb_chamado c ON p.chamado = c.chamado::text
                 WHERE TO_CHAR(p.ft, 'YYYY-MM') = '{ano_mes_str}'
-                  AND NOT (UPPER(COALESCE(p.tipo_equipamento, '')) LIKE '%URNA%')
+                  AND UPPER(COALESCE(ch.tipo, '')) = 'ATENDIMENTO ON SITE'
+                  AND NOT (
+                      COALESCE(c.is_urna, false) = true
+                      OR UPPER(COALESCE(p.tipo_equipamento, '')) LIKE '%URNA%'
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%URNA%'
+                      OR UPPER(COALESCE(p.subgrupo, '')) LIKE '%URNA%'
+                      OR UPPER(COALESCE(p.cod_aplic_desc, '')) LIKE '%UE20%'
+                      OR UPPER(COALESCE(p.cod_aplic_desc, '')) LIKE '%URNA%'
+                      OR UPPER(COALESCE(p.cod_solic_desc, '')) LIKE '%UE20%'
+                      OR UPPER(COALESCE(p.cod_solic_desc, '')) LIKE '%URNA%'
+                  )
+                  AND NOT (
+                      UPPER(COALESCE(p.tipo_equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO')
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) IN ('PLM TERM PGTO PROD', 'TERM PGTO 1 CHIP', 'TERM PGTO 2 CHIP - CIELO')
+                      OR (UPPER(COALESCE(p.grupo_mercadoria_desc, '')) = 'COMP. SMART/MESSENG' AND p.tipo_equipamento NOT IN ('SMART2CHIP', 'MESG2CHIP', 'TABLET'))
+                  )
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%SEM NECESSIDADE%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%A009%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORÇAMENTO%'
+                  AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%RMDF%'
+                  AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'DIVERSOS')
                   AND (
-                      UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%PLACA%' OR
-                      UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%LCD%' OR
-                      UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%TELA%' OR
-                      UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%SSD%' OR
-                      UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%HARD DISK%' OR
-                      UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%DISCO%' OR
-                      UPPER(COALESCE(p.cod_aplic_desc, '')) LIKE '%PLM%' OR
-                      UPPER(COALESCE(p.cod_aplic_desc, '')) LIKE '%PLACA%' OR
-                      UPPER(COALESCE(p.cod_aplic_desc, '')) LIKE '%LCD%' OR
-                      UPPER(COALESCE(p.cod_aplic_desc, '')) LIKE '%TELA%' OR
-                      UPPER(COALESCE(p.cod_aplic_desc, '')) LIKE '%SSD%' OR
-                      UPPER(COALESCE(p.cod_aplic_desc, '')) LIKE '%HD%'
+                      -- 1. Placa Mãe
+                      p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA', 'PLM DE TABLET')
+                      OR (p.grupo_mercadoria_desc = 'PLM SMARTPHN P I' AND p.tipo_equipamento IN ('SMART2CHIP', 'MESG2CHIP'))
+                      OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                      OR (p.cod_aplic_desc ILIKE 'PLM %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                      -- 2. SSD
+                      OR p.grupo_mercadoria_desc = 'SSD'
+                      OR p.subgrupo = 'SSD'
+                      OR (p.cod_aplic_desc ILIKE 'SSD %' AND p.cod_aplic_desc NOT ILIKE 'SUPORTE%')
+                      -- 3. HD
+                      OR p.grupo_mercadoria_desc = 'HARD DISK'
+                      OR (p.subgrupo IN ('HD', 'HDD') AND p.cod_aplic_desc NOT ILIKE '%LCD%' AND p.cod_aplic_desc NOT ILIKE '%DISPLAY%')
+                      OR p.cod_aplic_desc ILIKE 'HDD %'
+                      -- 4. Tela LCD
+                      OR p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
+                      OR (p.grupo_mercadoria_desc = 'COMPONENTES TABLET' AND (p.cod_aplic_desc ILIKE '%FRONTAL%' OR p.cod_aplic_desc ILIKE '%LCD%' OR p.cod_aplic_desc ILIKE '%TOUCH%'))
+                      OR (p.tipo_equipamento IN ('SMART2CHIP', 'MESG2CHIP') AND (p.cod_aplic_desc ILIKE '%FRONTAL%' OR p.cod_aplic_desc ILIKE '%LCD%'))
+                      OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
+                      OR (p.cod_aplic_desc ILIKE 'LCD %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
+                      OR (p.cod_aplic_desc ILIKE 'DISPLAY %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
                   )
-                  AND UPPER(COALESCE(p.grupo_mercadoria_desc, '')) NOT IN ('ACESSÓRIOS', 'TECLADO', 'MOUSE', 'CABO', 'ADAPTADOR AC', 'CARTÃO MEMÓRIA')
                 GROUP BY UPPER(TRIM(p.tecnico_nome));
             """
 
@@ -656,6 +739,7 @@ class CalculoPontuacaoService:
                 FROM chamados_sla
                 WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
                   AND tecnico_nome IS NOT NULL AND TRIM(tecnico_nome) != ''
+                  AND UPPER(COALESCE(tipo, '')) = 'ATENDIMENTO ON SITE'
                   AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'))
                 GROUP BY UPPER(TRIM(tecnico_nome));
             """)
@@ -705,6 +789,7 @@ class CalculoPontuacaoService:
                     FROM chamados
                     WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
                       AND tecnico_nome IS NOT NULL AND TRIM(tecnico_nome) != ''
+                      AND UPPER(COALESCE(tipo, '')) = 'ATENDIMENTO ON SITE'
                       AND NOT (UPPER(COALESCE(tipo_equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'))
                     GROUP BY UPPER(TRIM(tecnico_nome));
                 """)
@@ -750,39 +835,19 @@ class CalculoPontuacaoService:
             row_reinc = cur.fetchone()
             fonte_reincidencia = "DATABRICKS_REINCIDENTES" if (row_reinc and row_reinc["total"] > 0) else "PLANILHA_BI"
 
-            # 3. Lista de Técnicos Ativos e suas Bases Oficiais (com resolução por atendimentos no mês)
-            cur.execute(f"""
+            # 3. Lista de Técnicos Elegíveis (Ativo e Emprestado) e suas Bases Oficiais Canônicas
+            cur.execute("""
                 SELECT 
-                    t.id_tecnico,
-                    t.nome_completo,
-                    t.matricula,
-                    COALESCE(cs.ct_codigo, b.ct_codigo) as ct_codigo,
-                    COALESCE(cs.atp_nome, b.atp_resumidas, b.uf) as atp_resumidas,
-                    COALESCE(cs.atp_nome, b.uf) as uf
-                FROM tb_tecnico t
-                LEFT JOIN (
-                    SELECT DISTINCT ON (UPPER(TRIM(tecnico_nome)))
-                        UPPER(TRIM(tecnico_nome)) as tec_nome,
-                        ct_codigo,
-                        atp_nome
-                    FROM chamados_sla
-                    WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
-                      AND ct_codigo IS NOT NULL
-                    GROUP BY UPPER(TRIM(tecnico_nome)), ct_codigo, atp_nome
-                    ORDER BY UPPER(TRIM(tecnico_nome)), COUNT(*) DESC
-                ) cs ON UPPER(TRIM(t.nome_completo)) = cs.tec_nome
-                LEFT JOIN (
-                    SELECT DISTINCT ON (tb.id_tecnico) 
-                        tb.id_tecnico, 
-                        b.uf,
-                        b.atp_resumidas,
-                        b.ct_codigo
-                    FROM tb_tecnico_base tb
-                    JOIN tb_base_atp b ON tb.ct_codigo = b.ct_codigo
-                    ORDER BY tb.id_tecnico, b.uf
-                ) b ON t.id_tecnico = b.id_tecnico
-                WHERE t.ativo = true
-                ORDER BY t.nome_completo;
+                    c.id_colaborador AS id_tecnico,
+                    c.nome_completo,
+                    c.matricula,
+                    c.ct_codigo_base as ct_codigo,
+                    COALESCE(b.atp_resumidas, b.uf, b.cidade) as atp_resumidas,
+                    b.uf
+                FROM tb_colaborador c
+                LEFT JOIN tb_base_atp b ON c.ct_codigo_base = b.ct_codigo
+                WHERE c.status_colaborador IN ('Ativo', 'Emprestado')
+                ORDER BY c.nome_completo;
             """)
             tecnicos = cur.fetchall()
 
@@ -796,8 +861,8 @@ class CalculoPontuacaoService:
 
                 # Valores de Equipe (busca primária por base_norm da operação consolidada, depois por ct_cod)
                 kpi_sla = sla_data.get(base_norm) or sla_data.get(ct_cod, {"perc_sla": 0.0, "pontos_sla": 0.0})
-                kpi_perd = perdas_data.get(base_norm, {"perc_perdas": 0.0, "pontos_perdas": 21.0})
-                kpi_rrc_eq = reinc_eq_data.get(base_norm, {"perc_reinc_equipe": 0.0, "pontos_reinc_equipe": 16.0})
+                kpi_perd = perdas_data.get(base_norm) or perdas_data.get(ct_cod, {"perc_perdas": 0.0, "pontos_perdas": 21.0})
+                kpi_rrc_eq = reinc_eq_data.get(base_norm) or reinc_eq_data.get(ct_cod, {"perc_reinc_equipe": 0.0, "pontos_reinc_equipe": 16.0})
 
                 # Valores Individuais
                 kpi_rrc_ind = reinc_ind_data.get(nome_norm, {"perc_reinc_indiv": 0.0, "pontos_reinc_indiv": 0.0})
@@ -849,6 +914,15 @@ class CalculoPontuacaoService:
                 ))
 
             # 5. Persistência em Lote
+            # Limpa apurações de colaboradores não elegíveis (status diferente de Ativo e Emprestado)
+            cur.execute("""
+                DELETE FROM tb_apuracao_mensal 
+                WHERE mes_ano = %s 
+                  AND id_tecnico IN (
+                      SELECT id_colaborador FROM tb_colaborador WHERE status_colaborador NOT IN ('Ativo', 'Emprestado')
+                  );
+            """, (mes_ano_ref,))
+
             if records_to_insert:
                 cur.executemany("""
                     INSERT INTO tb_apuracao_mensal (
@@ -958,9 +1032,11 @@ class CalculoPontuacaoService:
                     AVG(pontos_pecas) AS media_pontos_pecas,
                     AVG(pontuacao_total) AS media_pontuacao_total,
                     SUM(total_chamados) AS total_chamados_campanha
-                FROM tb_apuracao_mensal
-                WHERE mes_ano = ANY(%s)
-                GROUP BY id_tecnico;
+                FROM tb_apuracao_mensal a
+                JOIN tb_colaborador c ON a.id_tecnico = c.id_colaborador
+                WHERE a.mes_ano = ANY(%s)
+                  AND c.status_colaborador IN ('Ativo', 'Emprestado')
+                GROUP BY a.id_tecnico;
             """, (meses_com_dados,))
             medias = cur.fetchall()
 
@@ -994,6 +1070,14 @@ class CalculoPontuacaoService:
                     round(float(m["media_rrc_eq"] or 0.0), 4),
                     round(float(m["media_pontos_rrc_eq"] or 0.0), 2)
                 ))
+
+            cur.execute("""
+                DELETE FROM tb_apuracao_mensal 
+                WHERE mes_ano = %s 
+                  AND id_tecnico IN (
+                      SELECT id_colaborador FROM tb_colaborador WHERE status_colaborador NOT IN ('Ativo', 'Emprestado')
+                  );
+            """, (dt_fim,))
 
             cur.executemany("""
                 INSERT INTO tb_apuracao_mensal (

@@ -150,6 +150,13 @@ class PostgreSQLClient:
                         f"ON CONFLICT ({conflict_column}) DO UPDATE SET", update_stmt, ";"
                     ])
                     cur.execute(upsert_sql)
+                elif table_name == "pecas":
+                    insert_sel_sql = " ".join([
+                        "INSERT INTO", target_table_escaped, f"({cols_str})",
+                        "SELECT", cols_str, "FROM", staging_table_escaped,
+                        "ON CONFLICT (chamado, cod_aplic_desc, acao, ft) DO NOTHING;"
+                    ])
+                    cur.execute(insert_sel_sql)
                 else:
                     insert_sel_sql = " ".join([
                         "INSERT INTO", target_table_escaped, f"({cols_str})",

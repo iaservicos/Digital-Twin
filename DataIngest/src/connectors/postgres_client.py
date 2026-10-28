@@ -75,6 +75,11 @@ class PostgreSQLClient:
         if conflict_column and conflict_column in formatted_df.columns:
             formatted_df = formatted_df.unique(subset=[conflict_column], keep="first")
             rows_count = len(formatted_df)
+        elif table_name == "pecas":
+            pecas_unique_cols = [c for c in ["chamado", "cod_aplic_desc", "acao", "ft"] if c in formatted_df.columns]
+            if pecas_unique_cols:
+                formatted_df = formatted_df.unique(subset=pecas_unique_cols, keep="first")
+                rows_count = len(formatted_df)
 
         columns_list = [f'"{c}"' for c in formatted_df.columns]
         columns_formatted = ", ".join(columns_list)
@@ -119,7 +124,27 @@ class PostgreSQLClient:
                 formatted_df.write_csv(buffer)
                 buffer.seek(0)
 
-                if not conflict_column:
+                if table_name == "pecas":
+                    # Staging seguro para pecas para respeitar o índice único idx_pecas_unique_chamado_peca_acao_ft
+                    temp_table = f"temp_staging_{table_name}"
+                    cur.execute(f"CREATE TEMP TABLE IF NOT EXISTS {temp_table} (LIKE {target_table} INCLUDING DEFAULTS);")
+                    cur.execute(f"TRUNCATE TABLE {temp_table};")
+
+                    copy_query = f"COPY {temp_table} ({columns_formatted}) FROM STDIN WITH (FORMAT csv, HEADER true, NULL '')"
+                    with cur.copy(copy_query) as copy:
+                        while data := buffer.read(65536):
+                            copy.write(data)
+
+                    merge_sql = f"""
+                        INSERT INTO {target_table} ({columns_formatted})
+                        SELECT DISTINCT ON ("chamado", "cod_aplic_desc", "acao", "ft") {columns_formatted} 
+                        FROM {temp_table}
+                        ORDER BY "chamado", "cod_aplic_desc", "acao", "ft"
+                        ON CONFLICT ("chamado", "cod_aplic_desc", "acao", "ft") DO NOTHING;
+                    """
+                    cur.execute(merge_sql)
+                    conn.commit()
+                elif not conflict_column:
                     # Carregamento direto ultra-rápido via COPY sem necessidade de tabela temporária
                     copy_query = f"COPY {target_table} ({columns_formatted}) FROM STDIN WITH (FORMAT csv, HEADER true, NULL '')"
                     with cur.copy(copy_query) as copy:

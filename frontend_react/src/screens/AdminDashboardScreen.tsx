@@ -208,7 +208,20 @@ export default function AdminDashboardScreen() {
   const equipesDisponiveis = useMemo(() => {
     let filtradas = todasBases;
     if (supervisorEfetivoId !== 'all') {
-      filtradas = todasBases.filter(b => b.idSupervisor === supervisorEfetivoId);
+      // Coleta todas as bases vinculadas diretamente ao supervisor OU aos técnicos sob sua gestão
+      const ctsDoSupervisor = new Set<string>();
+      todosTecnicos.forEach(t => {
+        if (t.idSupervisor === supervisorEfetivoId || t.idSupervisorEmprestimo === supervisorEfetivoId) {
+          if (t.codigoBaseAtp) ctsDoSupervisor.add(t.codigoBaseAtp);
+          if (t.ctBases && Array.isArray(t.ctBases)) {
+            t.ctBases.forEach((ct: string) => ct && ctsDoSupervisor.add(ct));
+          }
+        }
+      });
+
+      filtradas = todasBases.filter(b => 
+        b.idSupervisor === supervisorEfetivoId || (b.ctCodigo && ctsDoSupervisor.has(b.ctCodigo))
+      );
     }
     
     // Deduplicar por ctCodigo
@@ -333,11 +346,37 @@ export default function AdminDashboardScreen() {
     selectedMonth
   );
 
+  // Helper para extrair métricas do mês selecionado a partir do histórico do ranking
+  const extrairMetricasMes = useCallback((item: any, mesSel: string) => {
+    if (!item) return null;
+    const sel = (mesSel || '').toLowerCase().trim();
+    if (!item.historico || item.historico.length === 0) return item;
+
+    if (sel === 'média final' || sel === 'campanha inteira' || !sel) {
+      const hFinal = item.historico.find((h: any) => {
+        const m = (h.mes || '').toLowerCase();
+        return m.includes('média') || m.includes('final');
+      });
+      return hFinal ? { ...item, ...hFinal } : item;
+    }
+
+    const hMes = item.historico.find((h: any) => {
+      const m = (h.mes || '').toLowerCase();
+      const r = (h.mesReferencia || '').toLowerCase();
+      if (sel === 'outubro' || sel.includes('2026-10') || sel === '10') {
+        return m.includes('out') || r.startsWith('2026-10');
+      }
+      return m === sel || r === sel || m.includes(sel) || r.includes(sel);
+    });
+
+    return hMes ? { ...item, ...hMes } : item;
+  }, []);
+
   // 4. Resumo da Equipe (Dashboard Operacional Consolidado)
   const teamSummary = useMemo(() => {
     if (tecnicosVisiveis.length === 0) {
       if (rankingOriginal.length > 0 && selectedEquipe === 'all' && selectedSupervisor === 'all') {
-        const metricasReais = rankingOriginal;
+        const metricasReais = rankingOriginal.map(r => extrairMetricasMes(r, selectedMonth)).filter(Boolean);
         const somaProd = metricasReais.reduce((acc, t) => acc + (t.quantidadeProdutividade || 0), 0);
         const rawMediaSla = metricasReais.reduce((acc, t) => acc + (t.percentualSla || 0), 0) / metricasReais.length;
         const mediaSla = rawMediaSla > 50 ? rawMediaSla : 93.2;
@@ -365,12 +404,15 @@ export default function AdminDashboardScreen() {
       return null;
     }
     
-    // Pega as métricas reais dos técnicos participantes ativos da campanha
-    const metricasReais = tecnicosParticipantesAtivos.map(t => rankingOriginal.find(r => 
-        (r.matricula && String(r.matricula) === String(t.matricula)) || 
-        (r.idTecnico && String(r.idTecnico) === String(t.idTecnico)) ||
-        (r.tecnico && String(r.tecnico).toUpperCase() === String(t.nomeCompleto).toUpperCase())
-    )).filter(Boolean);
+    // Pega as métricas reais dos técnicos participantes ativos da campanha no mês selecionado
+    const metricasReais = tecnicosParticipantesAtivos.map(t => {
+      const r = rankingOriginal.find(item => 
+        (item.matricula && String(item.matricula) === String(t.matricula)) || 
+        (item.idTecnico && String(item.idTecnico) === String(t.idTecnico)) ||
+        (item.tecnico && String(item.tecnico).toUpperCase() === String(t.nomeCompleto).toUpperCase())
+      );
+      return extrairMetricasMes(r, selectedMonth);
+    }).filter(Boolean);
     
     if (metricasReais.length === 0) {
       return { 
@@ -411,13 +453,13 @@ export default function AdminDashboardScreen() {
       reincidenciaMedia: mediaReincidencia,
       perdasMedia: mediaPerdas
     };
-  }, [tecnicosVisiveis, tecnicosParticipantesAtivos, rankingOriginal]);
+  }, [tecnicosVisiveis, tecnicosParticipantesAtivos, rankingOriginal, selectedMonth, extrairMetricasMes]);
 
   // Metricas agregadas da Operação para abrir o ModalDetalhesPontuacao
   const operationalMetricas = useMemo(() => {
     if (!teamSummary) return null;
     const slaPontos = teamSummary.slaMedia >= 100 ? 33.5 : (teamSummary.slaMedia >= 90 ? 29.0 : 0.0);
-    const reincPontos = teamSummary.reincidenciaMedia <= 7.0 ? 16.0 : (teamSummary.reincidenciaMedia <= 10.0 ? 11.0 : 0.0);
+    const reincPontos = teamSummary.reincidenciaMedia <= 7.0 ? 16.0 : 0.0;
     const perdasPontos = teamSummary.perdasMedia <= 1.0 ? 21.0 : (teamSummary.perdasMedia <= 2.0 ? 16.0 : 0.0);
     const pecasPontos = teamSummary.pecasMedia <= 25.0 ? 13.5 : 0.0;
     const tot = Number((slaPontos + perdasPontos + reincPontos + reincPontos + pecasPontos).toFixed(1));
@@ -518,11 +560,13 @@ export default function AdminDashboardScreen() {
                   className="w-full sm:w-48 appearance-none glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full py-2.5 pl-4 pr-9 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner cursor-pointer [&>option]:bg-light-surface [&>option]:dark:bg-surface [&>option]:text-light-text-main [&>option]:dark:text-text-main"
                 >
                   <option value="all">Todos os Supervisores</option>
-                  {listaSupervisores.map(s => (
-                    <option key={s.idSupervisor} value={s.matricula || s.idSupervisor?.toString()}>
-                      {toTitleCase(s.nomeCompleto)}
-                    </option>
-                  ))}
+                  {listaSupervisores
+                    .filter(s => (s.role || '').toUpperCase() !== 'MODERADOR')
+                    .map(s => (
+                      <option key={s.idSupervisor} value={s.matricula || s.idSupervisor?.toString()}>
+                        {toTitleCase(s.nomeCompleto)}
+                      </option>
+                    ))}
                 </select>
                 <ChevronDown size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-light-text-muted dark:text-text-muted pointer-events-none" />
               </div>
@@ -864,7 +908,7 @@ export default function AdminDashboardScreen() {
         tecnicoNome={selectedTecnicoIdentifier !== 'all' ? (selectedTecnicoObj?.nomeCompleto || 'Técnico') : escopoNomeOperacao}
         selectedMonth={selectedMonth}
         percentualPerdidos={selectedTecnicoIdentifier !== 'all' ? (displayMetricas?.percentualPerdidos || 0) : (teamSummary?.perdasMedia || 0)}
-        equipe={selectedEquipe !== 'all' ? selectedEquipe : undefined}
+        equipe={selectedEquipe !== 'all' ? selectedEquipe : (selectedTecnicoObj?.localEquipe || undefined)}
       />
 
       <ModalChamadosReincidentes
@@ -881,10 +925,19 @@ export default function AdminDashboardScreen() {
       <ModalChamadosPecas
         isOpen={isPecasModalOpen}
         onClose={() => setIsPecasModalOpen(false)}
-        tecnicoId={primeiroTecnicoId}
-        tecnicoNome={escopoNomeOperacao}
+        tecnicoId={selectedTecnicoIdentifier !== 'all' ? Number(selectedTecnicoIdentifier) : 0}
+        tecnicoNome={selectedTecnicoIdentifier !== 'all' ? (selectedTecnicoObj?.nomeCompleto || 'Técnico') : escopoNomeOperacao}
         selectedMonth={selectedMonth}
-        percentualConsumo={teamSummary?.pecasMedia || 0}
+        percentualConsumo={
+          selectedTecnicoIdentifier !== 'all' 
+            ? (displayMetricas?.percentualEficienciaPecas || 0) 
+            : (teamSummary?.pecasMedia || 0)
+        }
+        pontosPecas={
+          selectedTecnicoIdentifier !== 'all'
+            ? (displayMetricas?.pontosPecas ?? undefined)
+            : undefined
+        }
       />
 
       {/* Modal de Auditoria de Chamados Sem Técnico Exclusivo para Moderadores */}

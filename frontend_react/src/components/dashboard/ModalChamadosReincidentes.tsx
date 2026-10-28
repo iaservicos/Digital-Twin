@@ -464,14 +464,14 @@ export default function ModalChamadosReincidentes({
                     <div className="flex items-center gap-2 flex-wrap">
                       <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-input-bg px-3 py-1 rounded-lg border border-light-borderStrong/60 dark:border-border/60">
                         <span className="text-[10px] text-light-text-muted dark:text-text-muted uppercase font-bold">1º Atendimento:</span>
-                        <strong className="text-xs font-mono font-bold text-light-text-main dark:text-text-main">#{item.chamadoAnterior || 'N/D'}</strong>
+                        <strong className="text-xs font-mono font-bold text-light-text-main dark:text-text-main">{item.chamadoAnterior || 'N/D'}</strong>
                       </div>
 
                       <ArrowRight size={14} className="text-light-text-muted dark:text-text-muted hidden sm:block" />
 
                       <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-input-bg px-3 py-1 rounded-lg border border-light-borderStrong/60 dark:border-border/60">
                         <span className="text-[10px] text-light-text-muted dark:text-text-muted uppercase font-bold">Reincidência:</span>
-                        <strong className="text-xs font-mono font-bold text-light-text-main dark:text-text-main">#{item.chamadoRrc || 'N/D'}</strong>
+                        <strong className="text-xs font-mono font-bold text-light-text-main dark:text-text-main">{item.chamadoRrc || 'N/D'}</strong>
                       </div>
                     </div>
 
@@ -489,90 +489,165 @@ export default function ModalChamadosReincidentes({
                     </div>
                   </div>
 
-                  {/* GRID COMPARATIVO: PRIMEIRO ATENDIMENTO vs REINCIDÊNCIA */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  {/* CONTAINER COMPARATIVO SINCRONIZADO: LINHA-A-LINHA */}
+                  <div className="rounded-xl border border-light-borderStrong/60 dark:border-border/60 overflow-hidden bg-slate-50/40 dark:bg-input-bg/30 divide-y divide-light-borderStrong/40 dark:divide-border/40 text-xs shadow-xs">
                     
-                    {/* COLUNA 1: PRIMEIRO ATENDIMENTO */}
-                    <div className="bg-slate-50 dark:bg-input-bg p-3.5 rounded-xl border border-light-borderStrong/60 dark:border-border/50 space-y-2.5 flex flex-col justify-between">
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between text-[11px] text-light-text-muted dark:text-text-muted border-b border-light-borderStrong/40 dark:border-border/40 pb-2">
-                          <span className="flex items-center gap-1 font-bold text-light-text-main dark:text-text-main">
-                            <Calendar size={13} className="text-light-text-muted dark:text-text-muted" />
-                            Primeiro Atendimento: {formatDateTime(item.ftAnterior)}
+                    {/* LINHA 1: CABEÇALHOS (DATA/HORA E BASE) */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-light-borderStrong/40 dark:divide-border/40 bg-slate-100/70 dark:bg-surface-elevated/40">
+                      {/* 1º Atendimento Header */}
+                      <div className="p-3 flex items-center justify-between text-[11px] text-light-text-muted dark:text-text-muted">
+                        <span className="flex items-center gap-1.5 font-bold text-light-text-main dark:text-text-main">
+                          <Calendar size={13} className="text-primary shrink-0" />
+                          1º Atendimento: {formatDateTime(item.ftAnterior)}
+                        </span>
+                        {item.ctAnterior && (
+                          <span 
+                            className="font-semibold text-light-text-muted dark:text-text-muted flex items-center gap-1 text-[10px]"
+                            title={`Centro de Trabalho / Base: ${item.ctAnterior}`}
+                          >
+                            <Building2 size={11} className="text-light-text-muted dark:text-text-muted shrink-0" />
+                            <span className="truncate max-w-[130px] sm:max-w-[200px]">
+                              {formatCidadeBase(item.ctAnterior, item.ctAnterior)}
+                            </span>
                           </span>
-                          {item.ctAnterior && (
-                            <span 
-                              className="font-semibold text-light-text-muted dark:text-text-muted flex items-center gap-1 text-[10px]"
-                              title={`Centro de Trabalho / Base: ${item.ctAnterior}`}
-                            >
-                              <Building2 size={11} className="text-light-text-muted dark:text-text-muted shrink-0" />
-                              <span className="truncate max-w-[130px] sm:max-w-[200px]">
-                                {formatCidadeBase(item.ctAnterior, item.ctAnterior)}
-                              </span>
-                            </span>
-                          )}
-                        </div>
+                        )}
+                      </div>
 
-                        {/* TÉCNICO DO 1º ATENDIMENTO */}
-                        <div>
-                          <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Técnico (1º Atendimento)</span>
-                          <span className="text-light-text-main dark:text-text-main font-semibold flex items-center gap-1 mt-0.5">
-                            <User size={13} className="text-light-text-muted dark:text-text-muted shrink-0" />
-                            <span className="truncate">{item.tecnicoNomeAnterior || 'Não informado'}</span>
+                      {/* Reincidência Header */}
+                      <div className="p-3 flex items-center justify-between text-[11px] text-light-text-muted dark:text-text-muted">
+                        <span className="flex items-center gap-1.5 font-bold text-light-text-main dark:text-text-main">
+                          <Calendar size={13} className="text-rose-500 shrink-0" />
+                          Reincidência: {formatDateTime(item.ftRrc)}
+                        </span>
+                        {item.ctRrc && (
+                          <span 
+                            className="font-semibold text-light-text-muted dark:text-text-muted flex items-center gap-1 text-[10px]"
+                            title={`Centro de Trabalho / Base: ${item.ctRrc}`}
+                          >
+                            <Building2 size={11} className="text-light-text-muted dark:text-text-muted shrink-0" />
+                            <span className="truncate max-w-[130px] sm:max-w-[200px]">
+                              {formatCidadeBase(item.ctRrc, item.ctRrc)}
+                            </span>
                           </span>
-                        </div>
+                        )}
+                      </div>
+                    </div>
 
-                        {/* SEGMENTO */}
-                        <div>
-                          <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Segmento</span>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <Layers size={13} className="text-light-text-muted shrink-0" />
-                            <span className={`text-xs font-bold px-2 py-0.5 rounded-md border ${
-                              segAnterior === 'Governo'
-                                ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30'
-                                : 'bg-primary/10 text-primary border border-primary/30'
-                            }`}>
-                              {segAnterior}
+                    {/* LINHA 2: TÉCNICO RESPONSÁVEL */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-light-borderStrong/40 dark:divide-border/40">
+                      <div className="p-3 flex flex-col justify-center">
+                        <span className="text-light-text-muted dark:text-text-muted font-medium text-[10px] uppercase">Técnico (1º Atendimento)</span>
+                        <span className="text-light-text-main dark:text-text-main font-semibold flex items-center gap-1.5 mt-0.5">
+                          <User size={13} className="text-light-text-muted dark:text-text-muted shrink-0" />
+                          <span className="truncate">{item.tecnicoNomeAnterior || 'Não informado'}</span>
+                        </span>
+                      </div>
+                      <div className="p-3 flex flex-col justify-center">
+                        <span className="text-light-text-muted dark:text-text-muted font-medium text-[10px] uppercase">Técnico (Reincidência)</span>
+                        <span className="font-semibold text-light-text-main dark:text-text-main flex items-center gap-1.5 mt-0.5">
+                          <UserCheck size={13} className="text-light-text-muted dark:text-text-muted shrink-0" />
+                          <span className="truncate">{item.tecnicoNomeRrc || 'Não informado'}</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* LINHA 3: SEGMENTO E PROJETO */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-light-borderStrong/40 dark:divide-border/40">
+                      <div className="p-3 flex flex-col justify-center">
+                        <span className="text-light-text-muted dark:text-text-muted font-medium text-[10px] uppercase">Segmento</span>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <Layers size={13} className="text-light-text-muted shrink-0" />
+                          <span className={`text-xs font-bold px-2 py-0.5 rounded-md border ${
+                            segAnterior === 'Governo'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30'
+                              : 'bg-primary/10 text-primary border border-primary/30'
+                          }`}>
+                            {segAnterior}
+                          </span>
+                          {item.projetoAnterior && (
+                            <span className="text-[10px] text-light-text-muted dark:text-text-muted font-mono">
+                              ({item.projetoAnterior})
                             </span>
-                            {item.projetoAnterior && (
-                              <span className="text-[10px] text-light-text-muted dark:text-text-muted font-mono">
-                                ({item.projetoAnterior})
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* DEFEITO E OCORRÊNCIA APONTADA */}
-                        <div>
-                          <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Falha / Defeito Apontado</span>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <AlertTriangle size={13} className="text-amber-500 shrink-0" />
-                            <span className="font-semibold text-light-text-main dark:text-text-main">
-                              {item.defeitoAnterior || item.ocorrenciaChamadoAnterior || 'Defeito não detalhado'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* ENCERRAMENTO (1º ATENDIMENTO) COM BARRA DE ROLAGEM */}
-                        <div>
-                          <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Encerramento (1º Atendimento)</span>
-                          {item.textoEncerradoAnterior ? (
-                            <div className="text-[11px] text-light-text-secondary dark:text-text-main bg-light-surface-elevated/80 dark:bg-background/80 p-2.5 rounded-lg border border-light-borderStrong/60 dark:border-border mt-1 max-h-28 overflow-y-auto scrollbar-hide pr-1.5 leading-relaxed font-mono select-text">
-                              {item.textoEncerradoAnterior}
-                            </div>
-                          ) : (
-                            <div className="text-[11px] text-light-text-muted dark:text-text-muted italic bg-light-surface-elevated/50 dark:bg-background/40 p-2 rounded-lg border border-light-borderStrong/40 dark:border-border/40 mt-1">
-                              Texto de encerramento não registrado.
-                            </div>
                           )}
                         </div>
                       </div>
+                      <div className="p-3 flex flex-col justify-center">
+                        <span className="text-light-text-muted dark:text-text-muted font-medium text-[10px] uppercase">Segmento</span>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <Layers size={13} className="text-light-text-muted shrink-0" />
+                          <span className={`text-xs font-bold px-2 py-0.5 rounded-md border ${
+                            segRrc === 'Governo'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30'
+                              : 'bg-primary/10 text-primary border border-primary/30'
+                          }`}>
+                            {segRrc}
+                          </span>
+                          {item.projetoRrc && item.projetoRrc !== item.projetoAnterior && (
+                            <span className="text-[10px] text-light-text-muted dark:text-text-muted font-mono">
+                              ({item.projetoRrc})
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
 
-                      {/* PEÇA APLICADA (1º ATENDIMENTO) */}
-                      {(() => {
-                        const temPecaAnt = Boolean(item.subgrupoAnterior || item.pecaNomeAnterior || item.aplicadoPecaAnterior === 'Sim');
-                        return (
-                          <div className="flex items-start gap-1.5 text-[11px] pt-2.5 border-t border-light-borderStrong/40 dark:border-border/40">
+                    {/* LINHA 4: FALHA / DEFEITO APONTADO */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-light-borderStrong/40 dark:divide-border/40">
+                      <div className="p-3 flex flex-col justify-start">
+                        <span className="text-light-text-muted dark:text-text-muted font-medium text-[10px] uppercase">Falha / Defeito Apontado</span>
+                        <div className="flex items-start gap-1.5 mt-1">
+                          <AlertTriangle size={13} className="text-amber-500 shrink-0 mt-0.5" />
+                          <span className="font-semibold text-light-text-main dark:text-text-main leading-relaxed">
+                            {item.defeitoAnterior || item.ocorrenciaChamadoAnterior || 'Defeito não detalhado'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="p-3 flex flex-col justify-start">
+                        <span className="text-light-text-muted dark:text-text-muted font-medium text-[10px] uppercase">Falha / Defeito Apontado (Reincidência)</span>
+                        <div className="flex items-start gap-1.5 mt-1">
+                          <AlertTriangle size={13} className="text-amber-500 shrink-0 mt-0.5" />
+                          <span className="font-semibold text-light-text-main dark:text-text-main leading-relaxed">
+                            {item.defeitoRrc || item.ocorrenciaChamadoRrc || 'Defeito não detalhado'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* LINHA 5: ENCERRAMENTO (COM ALTURA SINCRONIZADA E SCROLL) */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-light-borderStrong/40 dark:divide-border/40">
+                      <div className="p-3 flex flex-col justify-start">
+                        <span className="text-light-text-muted dark:text-text-muted font-medium text-[10px] uppercase">Encerramento (1º Atendimento)</span>
+                        {item.textoEncerradoAnterior ? (
+                          <div className="text-[11px] text-light-text-secondary dark:text-text-main bg-light-surface-elevated/80 dark:bg-background/80 p-2.5 rounded-lg border border-light-borderStrong/60 dark:border-border mt-1 h-24 overflow-y-auto scrollbar-hide pr-1.5 leading-relaxed font-mono select-text">
+                            {item.textoEncerradoAnterior}
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-light-text-muted dark:text-text-muted italic bg-light-surface-elevated/50 dark:bg-background/40 p-2.5 rounded-lg border border-light-borderStrong/40 dark:border-border/40 mt-1 h-24 flex items-center">
+                            Texto de encerramento não registrado.
+                          </div>
+                        )}
+                      </div>
+                      <div className="p-3 flex flex-col justify-start">
+                        <span className="text-light-text-muted dark:text-text-muted font-medium text-[10px] uppercase">Encerramento (Reincidência)</span>
+                        {item.textoEncerradoRrc ? (
+                          <div className="text-[11px] text-light-text-secondary dark:text-text-main bg-light-surface-elevated/80 dark:bg-background/80 p-2.5 rounded-lg border border-light-borderStrong/60 dark:border-border mt-1 h-24 overflow-y-auto scrollbar-hide pr-1.5 leading-relaxed font-mono select-text">
+                            {item.textoEncerradoRrc}
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-light-text-muted dark:text-text-muted italic bg-light-surface-elevated/50 dark:bg-background/40 p-2.5 rounded-lg border border-light-borderStrong/40 dark:border-border/40 mt-1 h-24 flex items-center">
+                            Texto de encerramento não registrado.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* LINHA 6: PEÇA APLICADA */}
+                    {(() => {
+                      const temPecaAnt = Boolean(item.subgrupoAnterior || item.pecaNomeAnterior || item.aplicadoPecaAnterior === 'Sim');
+                      const temPecaRrc = Boolean(item.subgrupoRrc || item.pecaNomeRrc || item.aplicadoPecaRrc === 'Sim');
+                      return (
+                        <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-light-borderStrong/40 dark:divide-border/40 bg-white/40 dark:bg-surface-elevated/20">
+                          <div className="p-3 flex items-start gap-1.5 text-[11px]">
                             <Cpu size={14} className={temPecaAnt ? "text-primary mt-0.5 shrink-0" : "text-light-text-muted dark:text-text-muted mt-0.5 shrink-0"} />
                             <div className="flex flex-col gap-1 w-full">
                               <span className="text-light-text-muted dark:text-text-muted text-[10px] uppercase font-bold">Peça Aplicada (1º Atendimento):</span>
@@ -588,93 +663,8 @@ export default function ModalChamadosReincidentes({
                               </strong>
                             </div>
                           </div>
-                        );
-                      })()}
-                    </div>
 
-                    {/* COLUNA 2: REINCIDÊNCIA */}
-                    <div className="bg-light-surface-elevated/50 dark:bg-input-bg p-3.5 rounded-xl border border-light-borderStrong/60 dark:border-border/50 space-y-2.5 flex flex-col justify-between">
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between text-[11px] text-light-text-muted dark:text-text-muted border-b border-light-borderStrong/40 dark:border-border/40 pb-2">
-                          <span className="flex items-center gap-1 font-bold text-light-text-main dark:text-text-main">
-                            <Calendar size={13} className="text-light-text-muted dark:text-text-muted" />
-                            Reincidência: {formatDateTime(item.ftRrc)}
-                          </span>
-                          {item.ctRrc && (
-                            <span 
-                              className="font-semibold text-light-text-muted dark:text-text-muted flex items-center gap-1 text-[10px]"
-                              title={`Centro de Trabalho / Base: ${item.ctRrc}`}
-                            >
-                              <Building2 size={11} className="text-light-text-muted dark:text-text-muted shrink-0" />
-                              <span className="truncate max-w-[130px] sm:max-w-[200px]">
-                                {formatCidadeBase(item.ctRrc, item.ctRrc)}
-                              </span>
-                            </span>
-                          )}
-                        </div>
-
-                        {/* TÉCNICO DA REINCIDÊNCIA */}
-                        <div>
-                          <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Técnico (Reincidência)</span>
-                          <div className="flex items-center gap-1 mt-0.5">
-                            <UserCheck size={13} className="text-light-text-muted dark:text-text-muted shrink-0" />
-                            <span className="font-semibold text-light-text-main dark:text-text-main">
-                              {item.tecnicoNomeRrc || 'Não informado'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* SEGMENTO */}
-                        <div>
-                          <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Segmento</span>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <Layers size={13} className="text-light-text-muted shrink-0" />
-                            <span className={`text-xs font-bold px-2 py-0.5 rounded-md border ${
-                              segRrc === 'Governo'
-                                ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30'
-                                : 'bg-primary/10 text-primary border border-primary/30'
-                            }`}>
-                              {segRrc}
-                            </span>
-                            {item.projetoRrc && item.projetoRrc !== item.projetoAnterior && (
-                              <span className="text-[10px] text-light-text-muted dark:text-text-muted font-mono">
-                                ({item.projetoRrc})
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* FALHA / DEFEITO APONTADO NA REINCIDÊNCIA */}
-                        <div>
-                          <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Falha / Defeito Apontado (Reincidência)</span>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <AlertTriangle size={13} className="text-amber-500 shrink-0" />
-                            <span className="font-semibold text-light-text-main dark:text-text-main">
-                              {item.defeitoRrc || item.ocorrenciaChamadoRrc || 'Defeito não detalhado'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* ENCERRAMENTO (REINCIDÊNCIA) COM BARRA DE ROLAGEM */}
-                        <div>
-                          <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Encerramento (Reincidência)</span>
-                          {item.textoEncerradoRrc ? (
-                            <div className="text-[11px] text-light-text-secondary dark:text-text-main bg-light-surface-elevated/80 dark:bg-background/80 p-2.5 rounded-lg border border-light-borderStrong/60 dark:border-border mt-1 max-h-28 overflow-y-auto scrollbar-hide pr-1.5 leading-relaxed font-mono select-text">
-                              {item.textoEncerradoRrc}
-                            </div>
-                          ) : (
-                            <div className="text-[11px] text-light-text-muted dark:text-text-muted italic bg-light-surface-elevated/50 dark:bg-background/40 p-2 rounded-lg border border-light-borderStrong/40 dark:border-border/40 mt-1">
-                              Texto de encerramento não registrado.
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* PEÇA APLICADA NA REINCIDÊNCIA */}
-                      {(() => {
-                        const temPecaRrc = Boolean(item.subgrupoRrc || item.pecaNomeRrc || item.aplicadoPecaRrc === 'Sim');
-                        return (
-                          <div className="flex items-start gap-1.5 text-[11px] pt-2.5 border-t border-light-borderStrong/40 dark:border-border/40">
+                          <div className="p-3 flex items-start gap-1.5 text-[11px]">
                             <Cpu size={14} className={temPecaRrc ? "text-primary mt-0.5 shrink-0" : "text-light-text-muted dark:text-text-muted mt-0.5 shrink-0"} />
                             <div className="flex flex-col gap-1 w-full">
                               <span className="text-light-text-muted dark:text-text-muted text-[10px] uppercase font-bold">Peça Aplicada (Reincidência):</span>
@@ -690,15 +680,15 @@ export default function ModalChamadosReincidentes({
                               </strong>
                             </div>
                           </div>
-                        );
-                      })()}
-                    </div>
+                        </div>
+                      );
+                    })()}
 
-                    {/* BOX DE ANÁLISE DE REINCIDÊNCIA */}
-                    <div className="bg-amber-500/10 border border-amber-500/20 p-3 rounded-xl text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed mt-2 md:col-span-2 shadow-xs">
-                      💡 <strong className="text-light-text-main dark:text-text-main">Análise de Reincidência:</strong> Falha reincidente dentro do intervalo de 30 dias. Revisar diagnósticos e conferência de testes pós-reparo para assegurar a resolução definitiva na primeira visita.
-                    </div>
+                  </div>
 
+                  {/* BOX DE ANÁLISE DE REINCIDÊNCIA */}
+                  <div className="bg-amber-500/10 border border-amber-500/20 p-3 rounded-xl text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed shadow-xs">
+                    💡 <strong className="text-light-text-main dark:text-text-main">Análise de Reincidência:</strong> Falha reincidente dentro do intervalo de 30 dias. Revisar diagnósticos e conferência de testes pós-reparo para assegurar a resolução definitiva na primeira visita.
                   </div>
                 </div>
               );

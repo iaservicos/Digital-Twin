@@ -39,12 +39,12 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
     <BentoCard
       hoverable
       className={`min-h-[19.5rem] sm:min-h-[22.5rem] 2xl:min-h-[25rem] flex flex-col justify-between ${className}`}
-      title="Detalhamento de consumo de peças da campanha (Tela LCD, SSD, HD e PLM — Máx: 13,5 pts)"
+      title="Detalhamento de consumo de peças da campanha em atendimentos on-site (Tela LCD, SSD, HD e PLM — Máx: 13,5 pts)"
     >
       <div className="flex items-center justify-between gap-[0.375rem] flex-wrap sm:flex-nowrap">
         <div className="flex items-center gap-[0.375rem]">
           <div className="inline-flex items-center px-[0.625rem] py-[0.1875rem] rounded-full bg-light-surface-elevated/90 dark:bg-surface-elevated/80 border border-light-border dark:border-white/10 text-[0.6875rem] sm:text-[0.75rem] font-bold text-light-text-main dark:text-text-main shadow-xs">
-            Consumo de peças
+            Consumo de peças on-site
           </div>
           {/* Badge de Pontuação Oficial */}
           <div className="inline-flex items-center gap-[0.25rem] px-[0.5rem] py-[0.1875rem] rounded-full bg-primary/10 border border-primary/25 text-primary text-[0.6875rem] sm:text-[0.75rem] font-black shadow-xs">
@@ -86,7 +86,10 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
               <span className="text-[0.625rem] sm:text-[0.6875rem] font-black text-light-text-main dark:text-text-main group-hover:text-primary transition-colors truncate">
                 {peca.qtd}
               </span>
-              <span className="text-[0.5rem] sm:text-[0.5625rem] text-light-text-muted dark:text-text-muted font-bold mb-[0.1875rem]">
+              <span 
+                className="text-[0.5rem] sm:text-[0.5625rem] text-light-text-muted dark:text-text-muted font-bold mb-[0.1875rem]"
+                title={`Mix de distribuição: ${peca.pct}% do total de peças (${peca.qtd}/${totalPecasElegiveis})`}
+              >
                 {peca.pct}%
               </span>
 

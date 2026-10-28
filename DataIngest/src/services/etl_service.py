@@ -122,6 +122,15 @@ class ETLService:
         Garante que todos os chamados recentes reflitam na base operacional.
         """
         query_sync = """
+            WITH pecas_solic AS (
+                SELECT DISTINCT chamado::text as ch
+                FROM pecas
+                WHERE UPPER(acao) LIKE '%SOLICITADA%' 
+                   OR UPPER(acao) LIKE '%PEDIDO DE PE%'
+                   OR UPPER(acao) LIKE '%ORAMENTO%'
+                   OR UPPER(acao) LIKE '%ORÇAMENTO%'
+                   OR UPPER(acao) LIKE '%RMDF - PP%'
+            )
             INSERT INTO tb_chamado (
                 chamado,
                 id_tecnico,
@@ -134,7 +143,8 @@ class ETLService:
                 texto_encerrado,
                 assistencia_nome,
                 tecnico_nome,
-                is_urna
+                is_urna,
+                classifica_chamado
             )
             SELECT DISTINCT ON (c.chamado::bigint)
                 c.chamado::bigint,
@@ -147,11 +157,27 @@ class ETLService:
                 c.descricao_material,
                 c.texto_encerrado,
                 c.assistencia_razao_social,
-                t.nome_completo,
-                (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR UPPER(COALESCE(c.projeto, '')) IN ('H3-02956', 'H3-03509'))
+                COALESCE(t.nome_completo, c.tecnico_nome),
+                (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR UPPER(COALESCE(c.projeto, '')) IN ('H3-02956', 'H3-03509')),
+                CASE 
+                    WHEN UPPER(COALESCE(c.sla_status, '')) = 'DENTRO' THEN 'DENTRO DO SLA'
+                    WHEN UPPER(COALESCE(c.ocorrencia_chamado, '')) ILIKE '%TRANSFERENCIA%' THEN 'TRANSFERENCIA ENTRE BASES'
+                    WHEN ps.ch IS NOT NULL THEN 'PEDIDO DE PEÇA'
+                    WHEN UPPER(COALESCE(c.ocorrencia_chamado, '')) IN ('BACKUP EM TRANSPORTE', 'EQUIVALENCIA NAO CADASTRADA', 'ATUALIZACAO DE INFORMACOES PELA ENGENHARIA') THEN 'PP PAGO COM BACKUP'
+                    WHEN UPPER(COALESCE(c.sla_status, '')) = 'FORA' THEN 'PERFORMANCE FALHA GESTAO'
+                    ELSE 'DENTRO DO SLA'
+                END AS classifica_chamado
             FROM chamados c
-            JOIN tb_tecnico t ON UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(t.nome_completo))
+            LEFT JOIN tb_tecnico t ON UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(t.nome_completo))
+            LEFT JOIN pecas_solic ps ON c.chamado::text = ps.ch
             WHERE c.chamado ~ '^[0-9]+$'
+              AND UPPER(COALESCE(c.tipo, '')) = 'ATENDIMENTO ON SITE'
+              AND (c.encdesc IS NULL OR UPPER(TRIM(c.encdesc)) IN ('', 'ENCERRAMENTO', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA', 'ENCERRAMENTO COM NEGOCIAÇÃO'))
+              AND UPPER(COALESCE(c.encdesc, '')) NOT IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
+              AND (c.texto_encerrado IS NULL OR (
+                  c.texto_encerrado NOT ILIKE '%CANCELAD%' 
+                  AND c.texto_encerrado NOT ILIKE '%IMPRODUTIV%'
+              ))
             ORDER BY c.chamado::bigint, c.ft DESC NULLS LAST
             ON CONFLICT (chamado) DO UPDATE SET
                 id_tecnico = EXCLUDED.id_tecnico,
@@ -164,11 +190,29 @@ class ETLService:
                 texto_encerrado = EXCLUDED.texto_encerrado,
                 assistencia_nome = EXCLUDED.assistencia_nome,
                 tecnico_nome = EXCLUDED.tecnico_nome,
-                is_urna = EXCLUDED.is_urna;
+                is_urna = EXCLUDED.is_urna,
+                classifica_chamado = EXCLUDED.classifica_chamado;
         """
-        logger.info("Executando sincronização de chamados para tb_chamado...")
+        logger.info("Executando sincronização de chamados para tb_chamado (expurgando improdutivos e orçamentos)...")
         with self.postgres._get_connection() as conn:
             with conn.cursor() as cur:
+                # 1. Expurgar de tb_chamado qualquer chamado improdutivo, cancelado ou orçamento
+                query_clean = """
+                    DELETE FROM tb_chamado
+                    WHERE chamado::text IN (
+                        SELECT c.chamado::text
+                        FROM chamados c
+                        WHERE UPPER(COALESCE(c.encdesc, '')) IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
+                           OR UPPER(COALESCE(c.texto_encerrado, '')) ILIKE '%CANCELAD%'
+                           OR UPPER(COALESCE(c.texto_encerrado, '')) ILIKE '%IMPRODUTIV%'
+                    );
+                """
+                cur.execute(query_clean)
+                cleaned = cur.rowcount
+                if cleaned > 0:
+                    logger.info(f"Expurgados {cleaned} chamados improdutivos/cancelados de tb_chamado.")
+                
+                # 2. Inserir e atualizar chamados válidos
                 cur.execute(query_sync)
                 affected = cur.rowcount
             conn.commit()
@@ -214,7 +258,11 @@ class ETLService:
             FROM chamados c
             WHERE UPPER(COALESCE(c.encdesc, '')) = 'ENCERRAMENTO'
               AND UPPER(COALESCE(c.tipo, '')) = 'ATENDIMENTO ON SITE'
-              AND UPPER(COALESCE(c.gp_segmento, '')) IN ('PI-GOVERNO', 'PI-CORPORA')
+              AND (
+                  UPPER(COALESCE(c.gp_segmento, '')) IN ('GOV', 'CORP', 'PI-GOVERNO', 'PI-CORPORA') 
+                  OR UPPER(COALESCE(c.gp_desc, '')) LIKE '%GOVERNO%' 
+                  OR UPPER(COALESCE(c.gp_desc, '')) LIKE '%CORPORA%'
+              )
               AND c.encerramento IS NOT NULL
               AND UPPER(COALESCE(c.ocorrencia_chamado, '')) <> 'NÃO DEFINIDO'
               AND NOT (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR c.projeto IN ('H3-02956', 'H3-03509'))

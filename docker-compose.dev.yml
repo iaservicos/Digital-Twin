@@ -54,7 +54,7 @@ services:
       - .env
     environment:
       - BACKEND_PROXY_TARGET=http://backend:8080
-      - VITE_DATA_INGEST_URL=https://digitaltwin-dataingest.onrender.com
+      - VITE_DATA_INGEST_URL=http://localhost:8001
       - VITE_DATA_INGEST_API_KEY=pos-data-token-2026
     ports:
       - "3001:3000"

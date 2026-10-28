@@ -152,6 +152,27 @@ class PostgreSQLClient:
                 return rows_count
             finally:
                 conn.close()
+        elif table_name == "pecas":
+            conn = self._get_connection()
+            try:
+                with conn.cursor() as cur:
+                    chunk_size = 500
+                    single_row_ph = f"({placeholders})"
+                    for i in range(0, len(rows), chunk_size):
+                        chunk = rows[i:i + chunk_size]
+                        chunk_ph = ", ".join([single_row_ph] * len(chunk))
+                        flat_params = [val for r in chunk for val in r]
+                        chunk_sql = f"""
+                            INSERT INTO {target_table_escaped} ({cols_str})
+                            VALUES {chunk_ph}
+                            ON CONFLICT (chamado, cod_aplic_desc, acao, ft) DO NOTHING;
+                        """
+                        cur.execute(chunk_sql, flat_params)
+                if hasattr(conn, 'commit') and not getattr(conn, 'autocommit', False):
+                    conn.commit()
+                return rows_count
+            finally:
+                conn.close()
         else:
             conn = self._get_connection()
             try:

@@ -163,7 +163,11 @@ export function useDashboardCardsData({
       const slaPromise = api.get(`/dashboard/tecnico/${tecId}/sla-segmentos`, { params }).catch(() => null);
 
       // 2. Perdas Semanais
-      const perdasPromise = api.get(`/dashboard/tecnico/${tecId}/perdas-semanais`, { params }).catch(() => null);
+      const perdasParams = { ...params };
+      if (!perdasParams.equipe && userLocalEquipe) {
+        perdasParams.equipe = userLocalEquipe;
+      }
+      const perdasPromise = api.get(`/dashboard/tecnico/${tecId}/perdas-semanais`, { params: perdasParams }).catch(() => null);
 
       // 3. Reincidências Semanais
       let reincEndpoint = `/dashboard/tecnico/${tecId}/reincidentes-semanais`;

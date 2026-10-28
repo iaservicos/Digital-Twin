@@ -611,7 +611,7 @@ def list_supervisores():
         cur.execute("""
             SELECT id_supervisor, matricula, nome_completo, email, celular_corporativo, ativo, role, cpf, id_coordenador
             FROM tb_supervisor
-            WHERE ativo = true
+            WHERE ativo = true AND UPPER(COALESCE(role, '')) NOT IN ('MODERADOR', 'ROLE_MODERADOR')
             ORDER BY nome_completo ASC;
         """)
         rows = cur.fetchall()
@@ -646,8 +646,16 @@ def list_bases(idSupervisor: Optional[int] = Query(None), current_user: Dict[str
             else:
                 sql += " WHERE 1=0"
         elif idSupervisor:
-            sql += " WHERE b.id_supervisor = %s"
-            params.append(idSupervisor)
+            sql += """
+                WHERE (b.id_supervisor = %s 
+                   OR b.ct_codigo IN (
+                       SELECT DISTINCT codigo_base_atp 
+                       FROM tb_tecnico 
+                       WHERE (id_supervisor = %s OR id_supervisor_emprestimo = %s) 
+                         AND codigo_base_atp IS NOT NULL
+                   ))
+            """
+            params.extend([idSupervisor, idSupervisor, idSupervisor])
         sql += " ORDER BY b.cidade ASC, b.nome_atp ASC;"
         cur.execute(sql, tuple(params))
         rows = cur.fetchall()

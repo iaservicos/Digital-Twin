@@ -613,7 +613,7 @@ class SpreadsheetIngestService:
                                 chamado, ft, tecnico_nome, cod_aplic_desc, tipo_equipamento, acao,
                                 cod_solic_desc, grupo_mercadoria, grupo_mercadoria_desc
                             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                            ON CONFLICT DO NOTHING
+                            ON CONFLICT (chamado, cod_aplic_desc, acao, ft) DO NOTHING
                         """
                         for i in range(0, len(pecas_mirror_insert), 1000):
                             cur.executemany(mirror_sql, pecas_mirror_insert[i:i + 1000])

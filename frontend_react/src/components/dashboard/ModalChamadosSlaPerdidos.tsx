@@ -485,7 +485,7 @@ export const ModalChamadosSlaPerdidos: React.FC<ModalChamadosSlaPerdidosProps> =
                     <div className="mt-1 bg-slate-50 dark:bg-input-bg border border-light-borderStrong/60 dark:border-border/60 rounded-lg p-3">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-light-text-main dark:text-text-main mb-1.5">
                         <FileText size={13} className="text-light-text-muted dark:text-text-muted" />
-                        <span>Laudo Técnico & Detalhes de Encerramento:</span>
+                        <span>Texto de Encerramento:</span>
                       </div>
                       <p className="text-xs text-light-text-secondary dark:text-text-main whitespace-pre-line leading-relaxed font-mono bg-slate-100/80 dark:bg-background/80 p-2.5 rounded border border-light-borderStrong/60 dark:border-border max-h-36 overflow-y-auto scrollbar-hide select-text">
                         {item.textoEncerramento}

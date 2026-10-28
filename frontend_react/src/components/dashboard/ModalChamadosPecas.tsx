@@ -12,7 +12,8 @@ import {
   Filter, 
   Clock,
   Wrench,
-  FileText
+  FileText,
+  AlertTriangle
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
@@ -68,7 +69,32 @@ const formatMesAno = (mesAnoStr?: string | null): string => {
   if (str === '2026-07' || str.toLowerCase().includes('jul')) return 'Julho / 2026';
   if (str === '2026-08' || str.toLowerCase().includes('ago')) return 'Agosto / 2026';
   if (str === '2026-09' || str.toLowerCase().includes('set')) return 'Setembro / 2026';
+  if (str === '2026-10' || str.toLowerCase().includes('out')) return 'Outubro / 2026';
   return str;
+};
+
+// Helper de classificação de segmento de projeto: Governo ou Corporativo
+const formatProjeto = (proj?: string | null, chamado?: string | null): 'Governo' | 'Corporativo' => {
+  const p = (proj || '').toUpperCase().trim();
+  const ch = (chamado || '').trim();
+  if (
+    p.includes('GOV') || 
+    p.startsWith('H3-') || 
+    p.includes('EDUC') || 
+    ch.startsWith('7001') || 
+    ch.startsWith('8001') || 
+    ch.startsWith('2149') || 
+    ch.startsWith('2150') || 
+    ch.startsWith('2132') || 
+    ch.startsWith('2146') || 
+    ch.startsWith('2147') || 
+    ch.startsWith('2140') || 
+    ch.startsWith('2141') || 
+    ch.startsWith('2144')
+  ) {
+    return 'Governo';
+  }
+  return 'Corporativo';
 };
 
 // Helper de segmentação por grupo de peça elegível da campanha
@@ -76,11 +102,46 @@ const categorizarPeca = (item: PecaAplicadaDTO): string => {
   const sub = (item.subgrupo || '').toUpperCase();
   const desc = (item.codAplicDesc || item.codSolicDesc || '').toUpperCase();
   const grupo = (item.grupoMercadoriaDesc || '').toUpperCase();
+  const equip = (item.tipoEquipamento || '').toUpperCase();
 
-  if (sub.includes('LCD') || sub.includes('TELA') || desc.includes('LCD') || desc.includes('TELA') || grupo.includes('LCD') || grupo.includes('TELA')) return 'TELA';
+  // 1. Placa Mãe
+  if (
+    ['PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA', 'PLM DE TABLET'].includes(grupo) ||
+    (grupo === 'PLM SMARTPHN P I' && ['SMART2CHIP', 'MESG2CHIP'].includes(equip)) ||
+    (['PLACA MÃE', 'PLACA MAE', 'PLM'].includes(sub) && !['TRM1CIELO', 'TRM2CIELO', 'URNA'].includes(equip)) ||
+    (desc.startsWith('PLM ') && !['TRM1CIELO', 'TRM2CIELO', 'URNA'].includes(equip))
+  ) return 'PLM';
+
+  // 2. SSD
+  if (
+    grupo === 'SSD' ||
+    sub === 'SSD' ||
+    (desc.startsWith('SSD ') && !desc.startsWith('SUPORTE'))
+  ) return 'SSD';
+
+  // 3. HD
+  if (
+    grupo === 'HARD DISK' ||
+    ((sub === 'HD' || sub === 'HDD') && !desc.includes('LCD') && !desc.includes('DISPLAY')) ||
+    desc.startsWith('HDD ')
+  ) return 'HD';
+
+  // 4. Tela LCD
+  if (
+    ['LCD DE NOTEBOOK', 'PAINEL LCD'].includes(grupo) ||
+    (grupo === 'COMPONENTES TABLET' && (desc.includes('FRONTAL') || desc.includes('LCD') || desc.includes('TOUCH'))) ||
+    (['SMART2CHIP', 'MESG2CHIP'].includes(equip) && (desc.includes('FRONTAL') || desc.includes('LCD'))) ||
+    ((sub.includes('TELA') || sub.includes('LCD')) && !['TRM1CIELO', 'TRM2CIELO', 'URNA'].includes(equip) && !desc.startsWith('CABO') && !desc.startsWith('ADES')) ||
+    (desc.startsWith('LCD ') && !['TRM1CIELO', 'TRM2CIELO', 'URNA'].includes(equip) && !desc.startsWith('CABO') && !desc.startsWith('ADES')) ||
+    (desc.startsWith('DISPLAY ') && !['TRM1CIELO', 'TRM2CIELO', 'URNA'].includes(equip))
+  ) return 'TELA';
+
+  // Fallbacks de consistência
   if (sub.includes('SSD') || desc.includes('SSD') || grupo.includes('SSD')) return 'SSD';
-  if (sub.includes('HD') || desc.includes('HD') || desc.includes('HARD DISK') || grupo.includes('HARD DISK')) return 'HD';
-  if (sub.includes('PLACA') || sub.includes('PLM') || desc.includes('PLM') || desc.includes('PLACA') || grupo.includes('PLACA')) return 'PLM';
+  if (grupo.includes('HARD DISK') || sub.includes('HD') || desc.startsWith('HD ')) return 'HD';
+  if (grupo.includes('PLACA') || sub.includes('PLACA') || desc.includes('PLACA') || desc.includes('PLM')) return 'PLM';
+  if (grupo.includes('LCD') || sub.includes('LCD') || desc.includes('LCD') || desc.includes('FRONTAL') || desc.includes('TELA')) return 'TELA';
+
   return 'OUTROS';
 };
 
@@ -91,7 +152,7 @@ export default function ModalChamadosPecas({
   tecnicoNome = 'Técnico',
   selectedMonth,
   percentualConsumo = 0,
-  pontosPecas = 12.5
+  pontosPecas = 13.5
 }: ModalChamadosPecasProps) {
   const user = useAuthStore(state => state.user);
   const role = (user?.role || '').toUpperCase();
@@ -102,7 +163,9 @@ export default function ModalChamadosPecas({
   const [searchTerm, setSearchTerm] = useState('');
   const [categoriaFiltro, setCategoriaFiltro] = useState<'TODAS' | 'TELA' | 'SSD' | 'HD' | 'PLM'>('TODAS');
 
-  const targetId = tecnicoId || (user as any)?.idTecnico || (user as any)?.id || (user as any)?.tecnicoId;
+  const targetId = (tecnicoId !== undefined && tecnicoId !== null)
+    ? tecnicoId
+    : ((user as any)?.idTecnico || (user as any)?.id || (user as any)?.tecnicoId || 0);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -115,7 +178,7 @@ export default function ModalChamadosPecas({
           params.mesAno = selectedMonth;
         }
 
-        const idParaBuscar = targetId || 0;
+        const idParaBuscar = targetId ?? 0;
         const res = await api.get(`/dashboard/tecnico/${idParaBuscar}/pecas`, { params });
         if (Array.isArray(res.data)) {
           setPecas(res.data);
@@ -148,6 +211,14 @@ export default function ModalChamadosPecas({
   // Total de chamados únicos com aplicação de peça
   const totalChamadosUnicos = useMemo(() => {
     return new Set(pecas.map(p => p.chamado)).size;
+  }, [pecas]);
+
+  // Total de eventos de RMDF (defeito de fabricação)
+  const totalRmdf = useMemo(() => {
+    return pecas.filter(p => {
+      const acao = (p.acao || '').toUpperCase();
+      return acao.includes('RMDF') || acao.includes('A028') || acao.includes('A027');
+    }).length;
   }, [pecas]);
 
   // Filtragem
@@ -212,17 +283,25 @@ export default function ModalChamadosPecas({
         </div>
 
         {/* BANNER INFORMATIVO DE ELEGIBILIDADE DA CAMPANHA */}
-        <div className="bg-primary/10 border-b border-primary/20 px-6 py-2.5 flex items-center gap-2 text-xs text-primary-dark dark:text-primary-light">
-          <Layers size={15} className="text-primary shrink-0" />
-          <span>
-            <strong>Peças Elegíveis da Campanha:</strong> Exibindo exclusivamente chamados com aplicação de <strong>Placa Mãe</strong>, <strong>SSD</strong>, <strong>HD/HDD</strong> e <strong>Tela LCD</strong> (meta: ≤ 25.0%).
-          </span>
+        <div className="bg-primary/10 border-b border-primary/20 px-6 py-2.5 flex items-center justify-between flex-wrap gap-2 text-xs text-primary-dark dark:text-primary-light">
+          <div className="flex items-center gap-2">
+            <Layers size={15} className="text-primary shrink-0" />
+            <span>
+              <strong>Peças Elegíveis On-Site:</strong> Exibindo exclusivamente chamados de Atendimento On-Site com aplicação de <strong>Placa Mãe</strong>, <strong>SSD</strong>, <strong>HD/HDD</strong> e <strong>Tela LCD</strong> (meta: ≤ 25.0%).
+            </span>
+          </div>
+          {totalRmdf > 0 && (
+            <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-400 font-bold text-[11px]">
+              <AlertTriangle size={12} className="shrink-0" />
+              <span>{totalRmdf} evento{totalRmdf > 1 ? 's' : ''} RMDF identificado{totalRmdf > 1 ? 's' : ''} (não penalizam a meta)</span>
+            </div>
+          )}
         </div>
 
         {/* CARDS DE RESUMO KPI */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 sm:p-6 bg-light-background/60 dark:bg-surface-elevated/40 border-b border-light-borderStrong/60 dark:border-border/60">
           <div className="bg-light-surface dark:bg-surface-elevated border border-light-borderStrong/60 dark:border-border p-3.5 rounded-xl shadow-xs">
-            <span className="text-light-text-muted dark:text-text-muted font-medium uppercase text-[10px] block">Taxa de Consumo</span>
+            <span className="text-light-text-muted dark:text-text-muted font-medium uppercase text-[10px] block">Taxa Consumo On-Site</span>
             <div className="flex items-baseline gap-2 mt-1">
               <span className={`text-xl font-black ${percentualConsumo <= 25.0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
                 {percentualConsumo.toFixed(1)}%
@@ -237,7 +316,9 @@ export default function ModalChamadosPecas({
               <span className="text-xl font-black text-light-text-main dark:text-text-main">
                 {pecas.length}
               </span>
-              <span className="text-[10px] text-light-text-muted dark:text-text-muted font-semibold">peças aplicadas</span>
+              <span className="text-[10px] text-light-text-muted dark:text-text-muted font-semibold">
+                {totalRmdf > 0 ? `(${pecas.length - totalRmdf} efetivas + ${totalRmdf} RMDF)` : 'peças aplicadas'}
+              </span>
             </div>
           </div>
 
@@ -257,7 +338,7 @@ export default function ModalChamadosPecas({
               <span className="text-xl font-black text-light-text-main dark:text-text-main">
                 {pontosPecas.toFixed(1)}
               </span>
-              <span className="text-[10px] text-light-text-muted dark:text-text-muted font-semibold">pts (peso 12.5%)</span>
+              <span className="text-[10px] text-light-text-muted dark:text-text-muted font-semibold">pts (peso 13.5 pts)</span>
             </div>
           </div>
         </div>
@@ -268,7 +349,7 @@ export default function ModalChamadosPecas({
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-light-text-muted dark:text-text-muted" size={15} />
             <input
               type="text"
-              placeholder="Buscar por chamado, peça ou laudo..."
+              placeholder="Buscar por chamado, peça ou texto de encerramento..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full glass-bento border border-light-border/60 dark:border-white/10 rounded-full pl-10 pr-4 py-2.5 text-xs text-light-text-main dark:text-text-main placeholder:text-light-text-muted dark:placeholder:text-text-muted focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner"
@@ -353,17 +434,24 @@ export default function ModalChamadosPecas({
             </div>
           ) : (
             filteredPecas.map((item, idx) => {
+              const acaoUpper = (item.acao || '').toUpperCase();
+              const isRmdf = acaoUpper.includes('RMDF') || acaoUpper.includes('A028') || acaoUpper.includes('A027');
+
               return (
                 <div 
-                  key={`${item.chamado}-${idx}`}
-                  className="bg-light-surface dark:bg-surface-elevated/50 border border-light-borderStrong/70 dark:border-border/70 hover:border-light-borderStrong dark:hover:border-border rounded-xl p-4 sm:p-5 transition-all shadow-xs flex flex-col gap-3 group"
+                  key={`${item.chamado}-${item.codAplicDesc || 'peca'}-${item.acao || 'acao'}-${item.ft || idx}`}
+                  className={`bg-light-surface dark:bg-surface-elevated/50 border ${
+                    isRmdf 
+                      ? 'border-amber-500/50 dark:border-amber-500/40 bg-amber-500/[0.02]' 
+                      : 'border-light-borderStrong/70 dark:border-border/70 hover:border-light-borderStrong dark:hover:border-border'
+                  } rounded-xl p-4 sm:p-5 transition-all shadow-xs flex flex-col gap-3 group`}
                 >
                   {/* CABEÇALHO DO ITEM: OS, DATA, AÇÃO E GRUPO */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-light-borderStrong/40 dark:border-border/50 pb-3">
                     <div className="flex items-center gap-2 flex-wrap">
                       <div className="flex items-center gap-1.5 bg-light-border/40 dark:bg-input-bg px-3 py-1 rounded-lg border border-light-borderStrong/60 dark:border-border/60">
-                        <span className="text-[10px] text-light-text-muted dark:text-text-muted uppercase font-bold">OS:</span>
-                        <strong className="text-xs font-mono font-bold text-light-text-main dark:text-text-main">#{item.chamado || 'N/D'}</strong>
+                        <span className="text-[10px] text-light-text-muted dark:text-text-muted uppercase font-bold">Chamado:</span>
+                        <strong className="text-xs font-mono font-bold text-light-text-main dark:text-text-main">{item.chamado || 'N/D'}</strong>
                       </div>
 
                       <div className="text-xs text-light-text-muted dark:text-text-muted flex items-center gap-1.5">
@@ -379,9 +467,16 @@ export default function ModalChamadosPecas({
                         </span>
                       )}
                       {item.acao && (
-                        <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                          {item.acao}
-                        </span>
+                        isRmdf ? (
+                          <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 flex items-center gap-1">
+                            <AlertTriangle size={11} className="shrink-0" />
+                            {item.acao} • RMDF (Defeito de Fabricação)
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                            {item.acao}
+                          </span>
+                        )
                       )}
                     </div>
                   </div>
@@ -400,17 +495,16 @@ export default function ModalChamadosPecas({
                         </div>
 
                         <div>
-                          <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Descrição da Peça Aplicada</span>
-                          {item.subgrupo && (
-                            <div className="mt-1 mb-1">
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-primary/10 text-primary border border-primary/20 inline-block">
-                                Subgrupo: {item.subgrupo}
-                              </span>
-                            </div>
-                          )}
-                          <strong className="text-primary-dark dark:text-primary-light font-semibold text-xs block mt-0.5">
+                          <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Peça Aplicada:</span>
+                          <strong className="text-primary-dark dark:text-primary-light font-bold text-xs block mt-1">
                             {item.codAplicDesc || 'Peça aplicada não especificada'}
                           </strong>
+                          {isRmdf && (
+                            <div className="mt-2 text-[11px] font-medium text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2 flex items-center gap-1.5">
+                              <AlertTriangle size={13} className="shrink-0 text-amber-600 dark:text-amber-400" />
+                              <span>Peça com defeito de fabricação (RMDF) substituída no mesmo chamado. Não penaliza o cálculo de consumo.</span>
+                            </div>
+                          )}
                         </div>
 
                         {item.codSolicDesc && item.codSolicDesc !== item.codAplicDesc && (
@@ -461,23 +555,32 @@ export default function ModalChamadosPecas({
 
                           <div>
                             <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Projeto</span>
-                            <span className="text-light-text-main dark:text-text-main font-semibold flex items-center gap-1 mt-0.5">
-                              <Layers size={12} className="text-light-text-muted dark:text-text-muted shrink-0" />
-                              <span className="truncate">{item.projeto || 'Corporativo'}</span>
-                            </span>
+                            <div className="mt-0.5">
+                              {formatProjeto(item.projeto, item.chamado) === 'Governo' ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-500/20">
+                                  <Layers size={11} className="shrink-0" />
+                                  Governo
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-500/20">
+                                  <Layers size={11} className="shrink-0" />
+                                  Corporativo
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
 
-                        {/* LAUDO TÉCNICO */}
+                        {/* TEXTO DE ENCERRAMENTO */}
                         <div>
-                          <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Laudo Técnico / Encerramento</span>
+                          <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Texto de encerramento:</span>
                           {item.textoEncerrado ? (
-                            <div className="text-[11px] text-light-text-secondary dark:text-text-main bg-light-border/40 dark:bg-background/80 p-2.5 rounded-lg border border-light-borderStrong/60 dark:border-border mt-1 max-h-24 overflow-y-auto scrollbar-hide pr-1.5 leading-relaxed font-mono select-text">
+                            <div className="text-[11px] text-light-text-secondary dark:text-text-main bg-light-border/40 dark:bg-background/80 p-2.5 rounded-lg border border-light-borderStrong/60 dark:border-border mt-1 max-h-28 overflow-y-auto scrollbar-hide pr-1.5 leading-relaxed font-mono select-text whitespace-pre-line">
                               {item.textoEncerrado}
                             </div>
                           ) : (
                             <div className="text-[11px] text-light-text-muted dark:text-text-muted italic bg-light-border/20 dark:bg-background/40 p-2 rounded-lg border border-light-borderStrong/40 dark:border-border/40 mt-1">
-                              Texto de encerramento não registrado.
+                              Texto de encerramento não informado no registro.
                             </div>
                           )}
                         </div>

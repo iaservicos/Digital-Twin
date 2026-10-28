@@ -55,9 +55,14 @@ export const getStatusApiUrl = () => {
   return '';
 };
 
-// URL para acoes pesadas de ingestao do Moderador: direciona para o DataIngest (Render ou Local)
 export const getDataIngestApiUrl = () => {
   const envUrl = (import.meta.env.VITE_DATA_INGEST_URL || '').trim();
+  // Se estiver acessando via localhost no navegador e a URL apontar para Render (ou estiver vazia), prioriza o container local
+  if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    if (!envUrl || envUrl.includes('render.com')) {
+      return 'http://localhost:8001';
+    }
+  }
   if (envUrl) {
     return envUrl.replace(/\/+$/, '');
   }
@@ -158,7 +163,7 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
           }
         }
       });
-      const resChamados = await axios.post(`${pythonApiUrl}/api/v1/sync/step/chamados`, payload, { headers, timeout: 60000 });
+      const resChamados = await axios.post(`${pythonApiUrl}/api/v1/sync/step/chamados`, payload, { headers, timeout: 180000 });
       const rowsChamados = resChamados.data?.summary?.total_rows || 0;
       const secChamados = resChamados.data?.summary?.elapsed_seconds || 8;
       set({
@@ -186,7 +191,7 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
           }
         }
       });
-      const resReinc = await axios.post(`${pythonApiUrl}/api/v1/sync/step/reincidentes`, payload, { headers, timeout: 60000 });
+      const resReinc = await axios.post(`${pythonApiUrl}/api/v1/sync/step/reincidentes`, payload, { headers, timeout: 180000 });
       const rowsReinc = resReinc.data?.summary?.total_rows || 0;
       const secReinc = resReinc.data?.summary?.elapsed_seconds || 4;
       set({
@@ -214,7 +219,7 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
           }
         }
       });
-      const resPecas = await axios.post(`${pythonApiUrl}/api/v1/sync/step/pecas`, payload, { headers, timeout: 60000 });
+      const resPecas = await axios.post(`${pythonApiUrl}/api/v1/sync/step/pecas`, payload, { headers, timeout: 180000 });
       const rowsPecas = resPecas.data?.summary?.total_rows || 0;
       const secPecas = resPecas.data?.summary?.elapsed_seconds || 10;
       set({
@@ -238,7 +243,7 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
           estimated_seconds_remaining: 5
         }
       });
-      await axios.post(`${pythonApiUrl}/api/v1/sync/step/consolidar`, payload, { headers, timeout: 60000 });
+      await axios.post(`${pythonApiUrl}/api/v1/sync/step/consolidar`, payload, { headers, timeout: 180000 });
 
       // Sucesso Total!
       const totalRowsAll = rowsChamados + rowsReinc + rowsPecas;

@@ -29,7 +29,7 @@ export const ReincidenciasCard: React.FC<ReincidenciasCardProps> = ({
   className = ''
 }) => {
   // Pontuação oficial conforme a regra:
-  // Meta: <= 7.0% -> 16.0 pts | 7.1% a 10.0% -> 11.0 pts | > 10.0% -> 0.0 pts
+  // Meta: <= 7.0% -> 16.0 pts | > 7.0% -> 0.0 pts
   const pontosAtivos = useMemo(() => {
     if (reincidenciaMode === 'equipe') {
       if (pontosReincidenciaEquipe !== undefined && pontosReincidenciaEquipe !== null) {
@@ -41,7 +41,6 @@ export const ReincidenciasCard: React.FC<ReincidenciasCardProps> = ({
       }
     }
     if (percentualReincidencia <= 7.0) return 16.0;
-    if (percentualReincidencia <= 10.0) return 11.0;
     return 0.0;
   }, [reincidenciaMode, pontosReincidencia, pontosReincidenciaEquipe, percentualReincidencia]);
 
@@ -120,8 +119,8 @@ export const ReincidenciasCard: React.FC<ReincidenciasCardProps> = ({
         </div>
         <p className="text-[0.625rem] sm:text-[0.6875rem] text-light-text-muted dark:text-text-muted font-medium mt-[0.25rem] leading-snug">
           {reincidenciaMode === 'equipe'
-            ? 'Reincidência da Equipe (Meta: ≤ 7.0% • Gatilho ≤ 10.0%)'
-            : 'Taxa de Reincidência Individual (Meta: ≤ 7.0%)'}
+            ? 'Reincidência da Equipe (Meta: ≤ 7,0%)'
+            : 'Taxa de Reincidência Individual (Meta: ≤ 7,0%)'}
         </p>
       </div>
 
@@ -147,18 +146,12 @@ export const ReincidenciasCard: React.FC<ReincidenciasCardProps> = ({
             className={`font-semibold truncate ${
               percentualReincidencia <= 7.0
                 ? 'text-emerald-500 dark:text-emerald-400'
-                : percentualReincidencia <= 10.0
-                ? 'text-amber-500 dark:text-amber-400'
                 : 'text-rose-500 dark:text-rose-400'
             }`}
           >
             {percentualReincidencia <= 7.0
               ? 'Meta Atingida (≤ 7,0%)'
-              : percentualReincidencia <= 10.0
-              ? 'Faixa Tolerada (≤ 10,0%)'
-              : reincidenciaMode === 'equipe'
-              ? 'Gatilho Violado (> 10,0%)'
-              : 'Acima da Tolerância (> 10,0%)'}
+              : 'Acima da Meta (> 7,0%)'}
           </span>
         </div>
         <span

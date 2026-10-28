@@ -138,6 +138,7 @@ export default function ModalChamadosPerdas({
   equipe
 }: ModalChamadosPerdasProps) {
   const [chamados, setChamados] = useState<ChamadoPerda[]>([]);
+  const [taxaPerdasApi, setTaxaPerdasApi] = useState<number | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -175,7 +176,12 @@ export default function ModalChamadosPerdas({
           params.equipe = equipe;
         }
         const res = await api.get(`/dashboard/tecnico/${tecnicoId}/perdas`, { params });
-        setChamados(res.data || []);
+        const dados = res.data;
+        const listaChamados = Array.isArray(dados) ? dados : (dados?.chamados || []);
+        setChamados(listaChamados);
+        if (dados && !Array.isArray(dados) && typeof dados.taxaPerdas === 'number') {
+          setTaxaPerdasApi(dados.taxaPerdas);
+        }
       } catch (err: any) {
         console.error('Erro ao buscar chamados de perdas:', err);
         setError('Não foi possível carregar o detalhamento de perdas.');
@@ -187,12 +193,20 @@ export default function ModalChamadosPerdas({
     fetchChamadosPerdas();
   }, [isOpen, tecnicoId, selectedMonth, equipe]);
 
+  // Taxa de perdas dinâmica: prioriza o cálculo oficial da base retornado pela API ou repassado pelas props
+  const taxaEfetiva = useMemo(() => {
+    if (taxaPerdasApi !== null && taxaPerdasApi > 0) return taxaPerdasApi;
+    if (percentualPerdidos > 0) return percentualPerdidos;
+    if (taxaPerdasApi !== null) return taxaPerdasApi;
+    return 0;
+  }, [taxaPerdasApi, percentualPerdidos]);
+
   // Se a visão for individual, filtra somente pelo nome do técnico atual
   const chamadosEscopo = useMemo(() => {
     if (tecnicoId === 0 || visaoFiltro === 'BASE') {
       return chamados;
     }
-    if (!isSupervisorOrAdmin || visaoFiltro === 'INDIVIDUAL') {
+    if (visaoFiltro === 'INDIVIDUAL') {
       const nomeAlvo = (tecnicoNome || user?.nomeCompleto || '').trim().toLowerCase();
       if (!nomeAlvo || nomeAlvo.includes('operação') || nomeAlvo.includes('supervisão') || nomeAlvo === 'todas as bases') {
         return chamados;
@@ -203,7 +217,7 @@ export default function ModalChamadosPerdas({
       });
     }
     return chamados;
-  }, [chamados, isSupervisorOrAdmin, visaoFiltro, tecnicoNome, user, tecnicoId]);
+  }, [chamados, visaoFiltro, tecnicoNome, user, tecnicoId]);
 
   // Contadores por classificação do escopo atual
   const stats = useMemo(() => {
@@ -263,7 +277,7 @@ export default function ModalChamadosPerdas({
           </div>
 
           <div className="flex items-center gap-2">
-            {isSupervisorOrAdmin && (
+            {(isSupervisorOrAdmin || (tecnicoId !== undefined && tecnicoId !== 0)) && (
               <div className="flex items-center bg-light-surface-elevated/80 dark:bg-surface-elevated/80 p-1 rounded-xl border border-light-border dark:border-border">
                 <button
                   onClick={() => setVisaoFiltro('INDIVIDUAL')}
@@ -304,19 +318,33 @@ export default function ModalChamadosPerdas({
 
         {/* MINI DASHBOARD DE MÉTRICAS NO TOPO */}
         <div className="px-6 py-4 bg-light-background/60 dark:bg-surface-elevated/40 border-b border-light-borderStrong/60 dark:border-border/60 grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {/* CARD 1: TAXA DE PERDAS (SEM REDUNDÂNCIA) */}
           <div className="bg-light-surface dark:bg-surface-elevated border border-light-borderStrong/60 dark:border-border rounded-xl p-3 flex flex-col shadow-xs">
-            <span className="text-[10px] font-bold text-light-text-muted dark:text-text-muted uppercase tracking-wider flex items-center justify-between">
-              Taxa de Perdas (Equipe)
-              <span className="text-[9px] text-light-text-secondary bg-light-surface-elevated dark:bg-input-bg dark:text-text-muted px-1.5 py-0.5 rounded font-semibold border border-light-borderStrong/40 dark:border-border/40">Meta ≤ 1%</span>
+            <span className="text-[10px] font-bold text-light-text-muted dark:text-text-muted uppercase tracking-wider">
+              Taxa de Perdas
             </span>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className={`text-2xl font-black ${percentualPerdidos <= 1.0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                {percentualPerdidos < 1 && percentualPerdidos > 0 
-                  ? percentualPerdidos.toFixed(2) 
-                  : percentualPerdidos.toFixed(1)}%
+              <span className={`text-2xl font-black ${
+                taxaEfetiva <= 1.0 
+                  ? 'text-emerald-600 dark:text-emerald-400' 
+                  : taxaEfetiva <= 2.0 
+                  ? 'text-amber-500 dark:text-amber-400' 
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}>
+                {taxaEfetiva.toFixed(2)}%
               </span>
-              <span className="text-[11px] text-light-text-muted dark:text-text-muted font-medium">
-                {percentualPerdidos <= 1.0 ? '✓ Dentro da Meta' : '⚠ Acima da Meta'}
+              <span className={`text-[11px] font-semibold ${
+                taxaEfetiva <= 1.0 
+                  ? 'text-emerald-600 dark:text-emerald-400' 
+                  : taxaEfetiva <= 2.0 
+                  ? 'text-amber-600 dark:text-amber-400' 
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}>
+                {taxaEfetiva <= 1.0 
+                  ? '✓ Meta ≤ 2.0% (21.0 pts)' 
+                  : taxaEfetiva <= 2.0 
+                  ? '✓ Meta ≤ 2.0% (16.0 pts)' 
+                  : '✕ Acima da Meta > 2.0% (0.0 pts)'}
               </span>
             </div>
           </div>
@@ -364,7 +392,7 @@ export default function ModalChamadosPerdas({
             }`}
           >
             <span className="text-[10px] font-bold text-light-text-muted dark:text-text-muted uppercase tracking-wider">
-              Total de Ocorrências
+              Total de Perdas
             </span>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="text-2xl font-black text-light-text-main dark:text-text-main">{stats.total}</span>
@@ -459,7 +487,7 @@ export default function ModalChamadosPerdas({
                   )}
                 </p>
                 <p className="text-xs text-light-text-muted dark:text-text-muted leading-relaxed">
-                  Com <strong>0,0% de perdas</strong> (muito abaixo do teto limite de 1,0%), você assegura a <strong>pontuação máxima de 20,0 pontos</strong> neste indicador oficial do Programa Brilha+. Continue com essa dedicação exemplar!
+                  Com <strong>0,0% de perdas</strong> (dentro da meta de excelência de ≤ 1,0%), você assegura a <strong>pontuação máxima de 21,0 pontos</strong> neste indicador oficial do Programa Brilha+. Continue com essa dedicação exemplar!
                 </p>
               </div>
 
@@ -467,13 +495,13 @@ export default function ModalChamadosPerdas({
               <div className="grid grid-cols-2 gap-3 mt-6 max-w-md w-full">
                 <div className="bg-emerald-500/5 dark:bg-emerald-950/20 border border-emerald-500/20 rounded-xl p-3 flex flex-col items-center">
                   <span className="text-[10px] uppercase font-bold text-light-text-muted dark:text-text-muted">Pontuação do KPI</span>
-                  <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">20.0 / 20.0 pts</span>
+                  <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">21.0 / 21.0 pts</span>
                   <span className="text-[10px] text-light-text-muted dark:text-text-muted">Nota Máxima</span>
                 </div>
                 <div className="bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-xl p-3 flex flex-col items-center">
                   <span className="text-[10px] uppercase font-bold text-light-text-muted dark:text-text-muted">Taxa de Perdas</span>
                   <span className="text-xl font-black text-primary mt-0.5">0.0%</span>
-                  <span className="text-[10px] text-light-text-muted dark:text-text-muted">Meta: ≤ 1.0%</span>
+                  <span className="text-[10px] text-light-text-muted dark:text-text-muted">Meta: ≤ 2.0%</span>
                 </div>
               </div>
             </div>
@@ -514,7 +542,7 @@ export default function ModalChamadosPerdas({
                       <div>
                         <div className="flex flex-wrap items-center gap-2 mb-1">
                           <span className="text-sm font-black text-light-text-main dark:text-text-main">
-                            OS #{item.chamado}
+                            Chamado: {item.chamado}
                           </span>
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                             isFalhaGestao
@@ -523,19 +551,26 @@ export default function ModalChamadosPerdas({
                           }`}>
                             {item.causaPerda}
                           </span>
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border text-light-text-secondary dark:text-text-muted">
+                            {formatProjeto(item.projeto)}
+                          </span>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-1 text-xs text-light-text-muted dark:text-text-muted">
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-x-4 gap-y-1 text-xs text-light-text-muted dark:text-text-muted">
                           <span className="flex items-center gap-1.5">
-                            <User size={13} className="text-light-text-muted dark:text-text-muted" />
-                            <strong className="text-light-text-main dark:text-text-main">Técnico:</strong> {item.tecnicoNome || 'N/A'}
+                            <User size={13} className="text-light-text-muted dark:text-text-muted shrink-0" />
+                            <strong className="text-light-text-main dark:text-text-main">Técnico:</strong> <span className="truncate">{item.tecnicoNome || 'N/A'}</span>
                           </span>
                           <span className="flex items-center gap-1.5">
-                            <Cpu size={13} className="text-light-text-muted dark:text-text-muted" />
-                            <strong className="text-light-text-main dark:text-text-main">Equip:</strong> {item.equipamento || 'N/A'}
+                            <Building2 size={13} className="text-light-text-muted dark:text-text-muted shrink-0" />
+                            <strong className="text-light-text-main dark:text-text-main">Base:</strong> <span className="truncate">{formatCidadeBase(item.assistenciaNome, item.ct)} ({item.ct})</span>
                           </span>
                           <span className="flex items-center gap-1.5">
-                            <Calendar size={13} className="text-light-text-muted dark:text-text-muted" />
+                            <Cpu size={13} className="text-light-text-muted dark:text-text-muted shrink-0" />
+                            <strong className="text-light-text-main dark:text-text-main">Equip:</strong> <span className="truncate">{item.equipamento || 'N/A'}</span>
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            <Calendar size={13} className="text-light-text-muted dark:text-text-muted shrink-0" />
                             <strong className="text-light-text-main dark:text-text-main">Data FT:</strong> {item.ft ? new Date(item.ft).toLocaleDateString('pt-BR') : 'N/A'}
                           </span>
                         </div>
@@ -546,20 +581,20 @@ export default function ModalChamadosPerdas({
                       onClick={() => setExpandedChamado(isExpanded ? null : item.chamado)}
                       className="px-3 py-1.5 text-xs font-semibold bg-light-surface-elevated hover:bg-light-surface-hover border-light-borderStrong/60 text-light-text-secondary dark:bg-surface-elevated dark:border-border dark:text-text-muted dark:hover:text-text-main rounded-lg flex items-center gap-1.5 transition-all self-end sm:self-center cursor-pointer border"
                     >
-                      <span>{isExpanded ? 'Ocultar Laudo' : 'Ver Laudo Técnico'}</span>
+                      <span>{isExpanded ? 'Ocultar Texto de Encerramento' : 'Texto de Encerramento'}</span>
                       {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                     </button>
                   </div>
 
-                  {/* LAUDO TÉCNICO EXPANSÍVEL */}
+                  {/* TEXTO DE ENCERRAMENTO EXPANSÍVEL */}
                   {isExpanded && (
                     <div className="mt-3 pt-3 border-t border-light-borderStrong/40 dark:border-border/50 text-xs text-light-text-secondary dark:text-text-main bg-light-surface-elevated/80 dark:bg-background/80 p-3 rounded-lg border">
                       <div className="flex items-center gap-1.5 text-primary font-bold mb-1.5">
                         <FileText size={14} />
-                        <span>Texto de Encerramento / Laudo Técnico:</span>
+                        <span>Texto de Encerramento:</span>
                       </div>
                       <p className="whitespace-pre-wrap leading-relaxed text-light-text-secondary dark:text-text-main">
-                        {item.textoEncerrado || 'Nenhum detalhamento ou laudo textual foi registrado para este chamado.'}
+                        {item.textoEncerrado || 'Nenhum texto de encerramento registrado para este chamado.'}
                       </p>
                     </div>
                   )}
@@ -573,7 +608,7 @@ export default function ModalChamadosPerdas({
         <div className="px-6 py-3.5 bg-light-background/60 dark:bg-input-bg/60 border-t border-light-border dark:border-border flex items-center justify-between text-xs text-light-text-muted dark:text-text-muted">
           <div className="flex items-center gap-1.5">
             <Info size={14} className="text-primary" />
-            <span>O indicador de Perdas afeta a pontuação geral da equipe caso ultrapasse a meta de 1.0%.</span>
+            <span>Regra de Perdas (Peso 21 pts): ≤ 1.0% = 21 pts | ≤ 2.0% = 16 pts | &gt; 2.0% = 0 pts.</span>
           </div>
           <button
             onClick={onClose}

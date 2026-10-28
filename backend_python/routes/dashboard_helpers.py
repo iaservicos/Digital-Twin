@@ -136,6 +136,72 @@ def resolver_codigo_atp(cur, equipe_input: Any) -> Optional[str]:
         return str(row2["ct_codigo"])
     return val
 
+def resolver_ct_codigos_perdas(cur, equipe_input: Any = None, id_tecnico: int = 0, id_supervisor: Optional[int] = None) -> List[str]:
+    """Resolve todos os ct_codigos de uma base ATP, equipe, supervisor ou do técnico fornecido."""
+    if equipe_input and str(equipe_input).strip().lower() != 'all':
+        val = str(equipe_input).strip()
+        cur.execute("SELECT ct_codigo FROM tb_base_atp WHERE ct_codigo = %s;", (val,))
+        rows = cur.fetchall()
+        if rows:
+            return [str(r["ct_codigo"]) for r in rows if r.get("ct_codigo")]
+        cur.execute("""
+            SELECT DISTINCT ct_codigo 
+            FROM tb_base_atp 
+            WHERE UPPER(TRIM(atp_resumidas)) = UPPER(TRIM(%s))
+               OR UPPER(TRIM(uf)) = UPPER(TRIM(%s))
+               OR UPPER(TRIM(nome_atp)) ILIKE UPPER(TRIM(%s))
+               OR (UPPER(TRIM(%s)) = 'PE' AND uf IN ('PE', 'AL'))
+               OR (UPPER(TRIM(%s)) = 'RO' AND uf IN ('RO', 'AC'));
+        """, (val, val, f"%{val}%", val, val))
+        rows = cur.fetchall()
+        if rows:
+            return [str(r["ct_codigo"]) for r in rows if r.get("ct_codigo")]
+        return [val]
+
+    if id_supervisor:
+        cur.execute("SELECT DISTINCT ct_codigo FROM tb_base_atp WHERE id_supervisor = %s AND ct_codigo IS NOT NULL;", (id_supervisor,))
+        rows = cur.fetchall()
+        if rows:
+            return [str(r["ct_codigo"]) for r in rows if r.get("ct_codigo")]
+
+    if id_tecnico and id_tecnico > 0:
+        cur.execute("""
+            SELECT c.ct_codigo_base, b.atp_resumidas, b.uf 
+            FROM tb_colaborador c
+            LEFT JOIN tb_base_atp b ON b.ct_codigo = c.ct_codigo_base
+            WHERE c.id_colaborador = %s
+            LIMIT 1;
+        """, (id_tecnico,))
+        row = cur.fetchone()
+        if not row or not row.get("ct_codigo_base"):
+            cur.execute("""
+                SELECT tb.ct_codigo, b.atp_resumidas, b.uf
+                FROM tb_tecnico_base tb
+                LEFT JOIN tb_base_atp b ON b.ct_codigo = tb.ct_codigo
+                WHERE tb.id_tecnico = %s
+                LIMIT 1;
+            """, (id_tecnico,))
+            row = cur.fetchone()
+        if row:
+            uf = row.get("uf")
+            atp = row.get("atp_resumidas") or uf
+            if atp:
+                return resolver_ct_codigos_perdas(cur, equipe_input=atp)
+            ct = row.get("ct_codigo_base") or row.get("ct_codigo")
+            if ct:
+                return [str(ct)]
+
+    # Se nenhum filtro for especificado (visão geral da operação), retorna as ATPs próprias da campanha
+    cur.execute("""
+        SELECT DISTINCT ct_codigo 
+        FROM tb_base_atp 
+        WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP')
+          AND ct_codigo IS NOT NULL;
+    """)
+    rows = cur.fetchall()
+    return [str(r["ct_codigo"]) for r in rows if r.get("ct_codigo")]
+
+
 def extrair_componente_laudo(texto: Optional[str], defeito: Optional[str] = None) -> Tuple[Optional[str], Optional[str]]:
     """Extrai o subgrupo e a descrição do componente a partir do laudo / texto de encerramento do chamado."""
     if not texto and not defeito:
