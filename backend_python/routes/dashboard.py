@@ -9,7 +9,8 @@ try:
     from routes.dashboard_helpers import (
         MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
         carregar_lookup_bases, resolver_intervalo_datas, safe_int,
-        resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas
+        resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas,
+        SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
     )
 except ImportError:
     try:
@@ -18,7 +19,8 @@ except ImportError:
         from backend_python.routes.dashboard_helpers import (
             MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
             carregar_lookup_bases, resolver_intervalo_datas, safe_int,
-            resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas
+            resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas,
+            SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
         )
     except ImportError:
         from api.core.database import get_db_cursor
@@ -26,7 +28,8 @@ except ImportError:
         from api.routes.dashboard_helpers import (
             MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
             carregar_lookup_bases, resolver_intervalo_datas, safe_int,
-            resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas
+            resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas,
+            SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
         )
 
 logger = logging.getLogger(__name__)
@@ -1218,7 +1221,7 @@ def get_tecnico_reincidentes_semanais(
         where_conds = [
             "r.ft_rrc >= %s",
             "r.ft_rrc <= %s",
-            "NOT (UPPER(COALESCE(r.projeto_rrc, '')) IN ('H3-02956', 'H3-03509') OR UPPER(COALESCE(r.projeto_anterior, '')) IN ('H3-02956', 'H3-03509') OR UPPER(COALESCE(r.equipamento, '')) LIKE '%%URNA%%')"
+            SQL_EXCLUSAO_REINCIDENTES_INVALIDOS.strip()
         ]
         params: List[Any] = [d_ini, d_fim]
 
@@ -1535,7 +1538,7 @@ def get_tecnico_reincidentes(
         where_conds = [
             "r.ft_rrc >= %s", 
             "r.ft_rrc <= %s",
-            "NOT (UPPER(COALESCE(r.projeto_rrc, '')) IN ('H3-02956', 'H3-03509') OR UPPER(COALESCE(r.projeto_anterior, '')) IN ('H3-02956', 'H3-03509') OR UPPER(COALESCE(r.equipamento, '')) LIKE '%%URNA%%')"
+            SQL_EXCLUSAO_REINCIDENTES_INVALIDOS.strip()
         ]
         params: List[Any] = [d_ini, d_fim]
 

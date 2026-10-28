@@ -244,3 +244,65 @@ def extrair_componente_laudo(texto: Optional[str], defeito: Optional[str] = None
             return subgrupo, nome_final
 
     return None, None
+
+
+# ==============================================================================
+# CLÁUSULA UNIFICADA DE EXPURGO DE REINCIDÊNCIAS INVÁLIDAS
+# Expulsa: Urnas, Improdutivos, Cancelados, Orçamentos, Erros de Abertura e Sem Defeito
+# ==============================================================================
+SQL_EXCLUSAO_REINCIDENTES_INVALIDOS = """
+    NOT (
+        -- 1. Projetos especiais e Urnas
+        UPPER(COALESCE(r.projeto_rrc, '')) IN ('H3-02956', 'H3-03509')
+        OR UPPER(COALESCE(r.projeto_anterior, '')) IN ('H3-02956', 'H3-03509')
+        OR UPPER(COALESCE(r.equipamento, '')) LIKE '%%URNA%%'
+
+        -- 2. Status ou defeito improdutivo, cancelado, orçamento
+        OR UPPER(COALESCE(r.encdesc_anterio, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED')
+        OR UPPER(COALESCE(r.encdesc_rrc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED')
+        OR UPPER(COALESCE(r.defeito_anterior, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO')
+        OR UPPER(COALESCE(r.defeito_rrc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO')
+
+        -- 3. Textos indicando improdutivo, cancelado, erro de abertura
+        OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%IMPRODUTIV%%'
+        OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%CANCELAD%%'
+        OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%ERRO NA ABERTURA%%'
+        OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%ERRO DE ABERTURA%%'
+        OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%ORÇAMENTO%%'
+        OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%ORCAMENTO%%'
+
+        OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%IMPRODUTIV%%'
+        OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%CANCELAD%%'
+        OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%ERRO NA ABERTURA%%'
+        OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%ERRO DE ABERTURA%%'
+        OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%ORÇAMENTO%%'
+        OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%ORCAMENTO%%'
+
+        -- 4. Status na tabela chamados
+        OR EXISTS (
+            SELECT 1 FROM chamados ch 
+            WHERE ch.chamado = r.chamado_anterior 
+              AND UPPER(COALESCE(ch.encdesc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED')
+        )
+        OR EXISTS (
+            SELECT 1 FROM chamados ch 
+            WHERE ch.chamado = r.chamado_rrc 
+              AND UPPER(COALESCE(ch.encdesc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED')
+        )
+
+        -- 5. Sem defeito / sem falha quando não há peça
+        OR (
+            COALESCE(UPPER(TRIM(r.aplicado_peca_anterior)), 'NÃO') IN ('NÃO', 'NAO', 'N')
+            AND COALESCE(UPPER(TRIM(r.aplicado_peca_rrc)), 'NÃO') IN ('NÃO', 'NAO', 'N')
+            AND (
+                UPPER(COALESCE(r.defeito_anterior, '')) IN ('SEM DEFEITO', 'DEFEITO NÃO LOCALIZADO')
+                OR UPPER(COALESCE(r.defeito_rrc, '')) IN ('SEM DEFEITO', 'DEFEITO NÃO LOCALIZADO')
+                OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%SEM DEFEITO%%'
+                OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%DEFEITO N%%O LOCALIZADO%%'
+                OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%SEM DEFEITO%%'
+                OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%DEFEITO N%%O LOCALIZADO%%'
+            )
+        )
+    )
+"""
+
