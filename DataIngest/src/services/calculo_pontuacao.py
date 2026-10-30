@@ -2,10 +2,46 @@ import time
 import unicodedata
 from datetime import datetime, date
 from typing import Dict, Any, List, Optional, Tuple
-import psycopg
-from psycopg.rows import dict_row
+from contextlib import contextmanager
 
-from ..connectors.postgres_client import PostgreSQLClient
+try:
+    import psycopg
+    from psycopg.rows import dict_row
+    _USE_PSYCOPG3 = True
+except ImportError:
+    try:
+        import psycopg2 as psycopg
+        from psycopg2.extras import RealDictCursor as dict_row
+        _USE_PSYCOPG3 = False
+    except ImportError:
+        psycopg = None
+        dict_row = None
+        _USE_PSYCOPG3 = False
+
+@contextmanager
+def _get_dict_cursor(conn):
+    """Context manager universal para cursores que retornam dict, compatível com psycopg3 e psycopg2."""
+    if _USE_PSYCOPG3:
+        cur = conn.cursor(row_factory=dict_row)
+    else:
+        from psycopg2.extras import RealDictCursor
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+    try:
+        yield cur
+    finally:
+        cur.close()
+
+
+try:
+    from backend_python.connectors.postgres_client import PostgreSQLClient
+except ImportError:
+    try:
+        from connectors.postgres_client import PostgreSQLClient
+    except ImportError:
+        try:
+            from api.connectors.postgres_client import PostgreSQLClient
+        except ImportError:
+            from src.connectors.postgres_client import PostgreSQLClient
 
 class CalculoPontuacaoService:
     """
@@ -49,7 +85,7 @@ class CalculoPontuacaoService:
     # =========================================================================
     # 1. KPI 1: SLA DA EQUIPE (Peso: 32.5 pts)
     # =========================================================================
-    def _calcular_sla_equipe(self, cur: psycopg.Cursor, ano_mes_str: str) -> Dict[str, Dict[str, Any]]:
+    def _calcular_sla_equipe(self, cur: Any, ano_mes_str: str) -> Dict[str, Dict[str, Any]]:
         """
         Calcula o SLA por Base ATP: Chamados com sla_status = 'DENTRO' / Total de Chamados da Base.
         Meta: >= 100% -> 33.5 pts | >= 90% -> 29.0 pts | < 90% -> 0.0 pts (Gatilho).
@@ -180,7 +216,7 @@ class CalculoPontuacaoService:
             }
         return resultado
 
-    def _calcular_sla_individual(self, cur: psycopg.Cursor, ano_mes_str: str) -> Dict[str, Dict[str, Any]]:
+    def _calcular_sla_individual(self, cur: Any, ano_mes_str: str) -> Dict[str, Dict[str, Any]]:
         """
         Calcula o SLA individual do técnico a partir da Base DL (chamados_sla).
         """
@@ -212,7 +248,7 @@ class CalculoPontuacaoService:
     # =========================================================================
     # 2. KPI 2: PERDAS / PERFORMANCE DA EQUIPE (Peso: 21.0 pts)
     # =========================================================================
-    def _calcular_perdas_equipe(self, cur: psycopg.Cursor, ano_mes_str: str) -> Dict[str, Dict[str, float]]:
+    def _calcular_perdas_equipe(self, cur: Any, ano_mes_str: str) -> Dict[str, Dict[str, float]]:
         """
         Calcula as Perdas por Base ATP: 
         Chamados com 'PERFORMANCE FALHA GESTAO' ou 'TRANSFERENCIA ENTRE BASES' / Total de Chamados da Base.
@@ -225,8 +261,7 @@ class CalculoPontuacaoService:
             WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}';
         """)
         row_p = cur.fetchone()
-        cnt_p = row_p["total"] if isinstance(row_p, dict) else (row_p[0] if row_p else 0)
-        has_tb_chamado_p = bool(cnt_p and cnt_p > 0)
+        has_tb_chamado_p = bool(row_p and (row_p["total"] or 0) > 0)
         table_p = "tb_chamado" if has_tb_chamado_p else "chamados"
         col_perda = "c.classifica_chamado" if has_tb_chamado_p else "c.ocorrencia_chamado"
         filtro_perda_urna = ""
@@ -259,10 +294,9 @@ class CalculoPontuacaoService:
         cur.execute(query)
         resultado = {}
         for row in cur.fetchall():
-            base = row["base_atp"] if isinstance(row, dict) else row[1]
-            ct = str((row["ct_codigo"] if isinstance(row, dict) else row[0]) or "").strip()
-            perc = float((row["perc_perdas"] if isinstance(row, dict) else row[4]) or 0.0)
-            ch_perda = int((row["chamados_perda"] if isinstance(row, dict) else row[3]) or 0)
+            base = row["base_atp"]
+            ct = str(row.get("ct_codigo") or "").strip()
+            perc = float(row["perc_perdas"] or 0.0)
             if perc <= 1.0:
                 pontos = 21.0
             elif perc <= 2.0:
@@ -272,7 +306,7 @@ class CalculoPontuacaoService:
             dados_perda = {
                 "perc_perdas": perc,
                 "pontos_perdas": pontos,
-                "total_perdas": ch_perda
+                "total_perdas": int(row["chamados_perda"] or 0)
             }
             if base:
                 resultado[base] = dados_perda
@@ -308,7 +342,7 @@ class CalculoPontuacaoService:
     # =========================================================================
     # 3. KPI 3: REINCIDÊNCIA DA EQUIPE (Peso: 16.0 pts)
     # =========================================================================
-    def _calcular_reincidencia_equipe(self, cur: psycopg.Cursor, ano_mes_str: str, sla_dict: Dict[str, Dict[str, float]]) -> Tuple[Dict[str, Dict[str, float]], Dict[str, int]]:
+    def _calcular_reincidencia_equipe(self, cur: Any, ano_mes_str: str, sla_dict: Dict[str, Dict[str, float]]) -> Tuple[Dict[str, Dict[str, float]], Dict[str, int]]:
         """
         Calcula a Reincidência da Base ATP: TCBCT / TCAC
         Onde:
@@ -487,7 +521,7 @@ class CalculoPontuacaoService:
     # =========================================================================
     def _calcular_reincidencia_individual(
         self, 
-        cur: psycopg.Cursor, 
+        cur: Any, 
         ano_mes_str: str, 
         tec_chamados_dict: Dict[str, int],
         tcac_dict: Optional[Dict[str, int]] = None
@@ -600,7 +634,7 @@ class CalculoPontuacaoService:
     # =========================================================================
     # 5. KPI 5: CONSUMO DE PEÇAS INDIVIDUAL (Peso: 13.5 pts)
     # =========================================================================
-    def _calcular_consumo_pecas_individual(self, cur: psycopg.Cursor, ano_mes_str: str, tec_chamados_dict: Dict[str, int]) -> Tuple[Dict[str, Dict[str, float]], str]:
+    def _calcular_consumo_pecas_individual(self, cur: Any, ano_mes_str: str, tec_chamados_dict: Dict[str, int]) -> Tuple[Dict[str, Dict[str, float]], str]:
         """
         Calcula o Consumo de Peças por Técnico:
         Quantidade de Peças Elegíveis (Placa Mãe, SSD, HD, HDD, Tela LCD) / Total de Chamados Atendidos (BaseDL).
@@ -633,23 +667,36 @@ class CalculoPontuacaoService:
                       OR UPPER(COALESCE(p.codigo_solicitado_desc, '')) LIKE '%UE20%'
                       OR UPPER(COALESCE(p.codigo_solicitado_desc, '')) LIKE '%URNA%'
                       OR p.projeto IN ('H3-02956', 'H3-03509')
+                      OR COALESCE(c.projeto, ch.projeto, p.projeto, '') LIKE '%4328%'
                   )
                   AND NOT (
-                      UPPER(COALESCE(p.equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO')
+                      UPPER(COALESCE(p.equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'SMARTPHONE', 'SMART HOME')
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%TABLET%'
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%SMART%'
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%MESSENG%'
+                      OR UPPER(COALESCE(p.subgrupo, '')) LIKE '%TABLET%'
+                      OR UPPER(COALESCE(p.subgrupo, '')) LIKE '%SMART%'
                       OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) IN ('PLM TERM PGTO PROD', 'TERM PGTO 1 CHIP', 'TERM PGTO 2 CHIP - CIELO')
-                      OR (UPPER(COALESCE(p.grupo_mercadoria_desc, '')) = 'COMP. SMART/MESSENG' AND p.equipamento NOT IN ('SMART2CHIP', 'MESG2CHIP', 'TABLET'))
                   )
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%SEM NECESSIDADE%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%A009%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORÇAMENTO%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%RMDF%'
-                  AND UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'DIVERSOS')
+                  AND UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
+                  AND NOT (
+                      (COALESCE(c.projeto, ch.projeto, p.projeto, '') LIKE '%3229%' OR COALESCE(c.projeto, ch.projeto, p.projeto, '') LIKE '%3665%')
+                      AND (
+                          p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
+                          OR (COALESCE(p.subgrupo, '') IN ('Tela / LCD', 'LCD') AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'ADES%')
+                          OR (COALESCE(p.codigo_aplicado_desc, '') ILIKE 'LCD %' AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'ADES%')
+                          OR (COALESCE(p.codigo_aplicado_desc, '') ILIKE 'DISPLAY %' AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
+                      )
+                  )
                   AND (
-                      -- 1. Placa Mãe
-                      p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA', 'PLM DE TABLET')
-                      OR (p.grupo_mercadoria_desc = 'PLM SMARTPHN P I' AND p.equipamento IN ('SMART2CHIP', 'MESG2CHIP'))
-                      OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
-                      OR (p.codigo_aplicado_desc ILIKE 'PLM %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                      -- 1. Placa Mãe (somente computadores e notebooks)
+                      p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA')
+                      OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
+                      OR (p.codigo_aplicado_desc ILIKE 'PLM %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
                       -- 2. SSD
                       OR p.grupo_mercadoria_desc = 'SSD'
                       OR p.subgrupo = 'SSD'
@@ -658,13 +705,11 @@ class CalculoPontuacaoService:
                       OR p.grupo_mercadoria_desc = 'HARD DISK'
                       OR (p.subgrupo IN ('HD', 'HDD') AND p.codigo_aplicado_desc NOT ILIKE '%LCD%' AND p.codigo_aplicado_desc NOT ILIKE '%DISPLAY%')
                       OR p.codigo_aplicado_desc ILIKE 'HDD %'
-                      -- 4. Tela LCD
+                      -- 4. Tela LCD (somente computadores e notebooks)
                       OR p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
-                      OR (p.grupo_mercadoria_desc = 'COMPONENTES TABLET' AND (p.codigo_aplicado_desc ILIKE '%FRONTAL%' OR p.codigo_aplicado_desc ILIKE '%LCD%' OR p.codigo_aplicado_desc ILIKE '%TOUCH%'))
-                      OR (p.equipamento IN ('SMART2CHIP', 'MESG2CHIP') AND (p.codigo_aplicado_desc ILIKE '%FRONTAL%' OR p.codigo_aplicado_desc ILIKE '%LCD%'))
-                      OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%')
-                      OR (p.codigo_aplicado_desc ILIKE 'LCD %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%')
-                      OR (p.codigo_aplicado_desc ILIKE 'DISPLAY %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                      OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%')
+                      OR (p.codigo_aplicado_desc ILIKE 'LCD %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%')
+                      OR (p.codigo_aplicado_desc ILIKE 'DISPLAY %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
                   )
                 GROUP BY UPPER(TRIM(p.tecnico_nome));
             """
@@ -688,23 +733,37 @@ class CalculoPontuacaoService:
                       OR UPPER(COALESCE(p.cod_aplic_desc, '')) LIKE '%URNA%'
                       OR UPPER(COALESCE(p.cod_solic_desc, '')) LIKE '%UE20%'
                       OR UPPER(COALESCE(p.cod_solic_desc, '')) LIKE '%URNA%'
+                      OR COALESCE(c.projeto, ch.projeto, '') IN ('H3-02956', 'H3-03509')
+                      OR COALESCE(c.projeto, ch.projeto, '') LIKE '%4328%'
                   )
                   AND NOT (
-                      UPPER(COALESCE(p.tipo_equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO')
+                      UPPER(COALESCE(p.tipo_equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'SMARTPHONE', 'SMART HOME')
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%TABLET%'
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%SMART%'
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%MESSENG%'
+                      OR UPPER(COALESCE(p.subgrupo, '')) LIKE '%TABLET%'
+                      OR UPPER(COALESCE(p.subgrupo, '')) LIKE '%SMART%'
                       OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) IN ('PLM TERM PGTO PROD', 'TERM PGTO 1 CHIP', 'TERM PGTO 2 CHIP - CIELO')
-                      OR (UPPER(COALESCE(p.grupo_mercadoria_desc, '')) = 'COMP. SMART/MESSENG' AND p.tipo_equipamento NOT IN ('SMART2CHIP', 'MESG2CHIP', 'TABLET'))
                   )
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%SEM NECESSIDADE%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%A009%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORÇAMENTO%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%RMDF%'
-                  AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'DIVERSOS')
+                  AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
+                  AND NOT (
+                      (COALESCE(c.projeto, ch.projeto, '') LIKE '%3229%' OR COALESCE(c.projeto, ch.projeto, '') LIKE '%3665%')
+                      AND (
+                          p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
+                          OR (COALESCE(p.subgrupo, '') IN ('Tela / LCD', 'LCD') AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%')
+                          OR (COALESCE(p.cod_aplic_desc, '') ILIKE 'LCD %' AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%')
+                          OR (COALESCE(p.cod_aplic_desc, '') ILIKE 'DISPLAY %' AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
+                      )
+                  )
                   AND (
-                      -- 1. Placa Mãe
-                      p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA', 'PLM DE TABLET')
-                      OR (p.grupo_mercadoria_desc = 'PLM SMARTPHN P I' AND p.tipo_equipamento IN ('SMART2CHIP', 'MESG2CHIP'))
-                      OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
-                      OR (p.cod_aplic_desc ILIKE 'PLM %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                      -- 1. Placa Mãe (somente computadores e notebooks)
+                      p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA')
+                      OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
+                      OR (p.cod_aplic_desc ILIKE 'PLM %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
                       -- 2. SSD
                       OR p.grupo_mercadoria_desc = 'SSD'
                       OR p.subgrupo = 'SSD'
@@ -713,13 +772,11 @@ class CalculoPontuacaoService:
                       OR p.grupo_mercadoria_desc = 'HARD DISK'
                       OR (p.subgrupo IN ('HD', 'HDD') AND p.cod_aplic_desc NOT ILIKE '%LCD%' AND p.cod_aplic_desc NOT ILIKE '%DISPLAY%')
                       OR p.cod_aplic_desc ILIKE 'HDD %'
-                      -- 4. Tela LCD
+                      -- 4. Tela LCD (somente computadores e notebooks)
                       OR p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
-                      OR (p.grupo_mercadoria_desc = 'COMPONENTES TABLET' AND (p.cod_aplic_desc ILIKE '%FRONTAL%' OR p.cod_aplic_desc ILIKE '%LCD%' OR p.cod_aplic_desc ILIKE '%TOUCH%'))
-                      OR (p.tipo_equipamento IN ('SMART2CHIP', 'MESG2CHIP') AND (p.cod_aplic_desc ILIKE '%FRONTAL%' OR p.cod_aplic_desc ILIKE '%LCD%'))
-                      OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
-                      OR (p.cod_aplic_desc ILIKE 'LCD %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
-                      OR (p.cod_aplic_desc ILIKE 'DISPLAY %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                      OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
+                      OR (p.cod_aplic_desc ILIKE 'LCD %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
+                      OR (p.cod_aplic_desc ILIKE 'DISPLAY %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
                   )
                 GROUP BY UPPER(TRIM(p.tecnico_nome));
             """
@@ -763,7 +820,7 @@ class CalculoPontuacaoService:
         print(f"[MOTOR ANALÍTICO MODULAR] Iniciando apuração para {ano_mes_str}...")
 
         conn = self.pg_client._get_connection()
-        with conn.cursor(row_factory=dict_row) as cur:
+        with _get_dict_cursor(conn) as cur:
             # 1. Total de Chamados por Técnico (alimentado com prioridade por chamados_sla, excluindo urnas)
             cur.execute(f"""
                 SELECT 
@@ -855,6 +912,7 @@ class CalculoPontuacaoService:
                 if cnt > tec_chamados.get(t_name, 0):
                     tec_chamados[t_name] = cnt
                     tec_chamados[t_norm] = cnt
+                    tec_chamados[t_norm] = cnt
 
             # 2. Execução Independente de Cada Módulo de KPI
             sla_data = self._calcular_sla_equipe(cur, ano_mes_str)
@@ -895,7 +953,7 @@ class CalculoPontuacaoService:
                 # Valores de Equipe (busca primária por base_norm da operação consolidada, depois por ct_cod)
                 kpi_sla = sla_data.get(base_norm) or sla_data.get(ct_cod, {"perc_sla": 0.0, "pontos_sla": 0.0})
                 kpi_perd = perdas_data.get(base_norm) or perdas_data.get(ct_cod, {"perc_perdas": 0.0, "pontos_perdas": 21.0})
-                kpi_rrc_eq = reinc_eq_data.get(base_norm, {"perc_reinc_equipe": 0.0, "pontos_reinc_equipe": 16.0})
+                kpi_rrc_eq = reinc_eq_data.get(base_norm) or reinc_eq_data.get(ct_cod, {"perc_reinc_equipe": 0.0, "pontos_reinc_equipe": 16.0})
 
                 # Valores Individuais
                 kpi_rrc_ind = reinc_ind_data.get(nome_norm, {"perc_reinc_indiv": 0.0, "pontos_reinc_indiv": 0.0})
@@ -1014,7 +1072,7 @@ class CalculoPontuacaoService:
         """
         start_time = time.time()
         conn = self.pg_client._get_connection()
-        with conn.cursor(row_factory=dict_row) as cur:
+        with _get_dict_cursor(conn) as cur:
             if not camp:
                 cur.execute("SELECT id_campanha, data_inicio, data_fim FROM tb_campanha WHERE ativa = true LIMIT 1;")
                 camp = cur.fetchone()
@@ -1164,7 +1222,7 @@ class CalculoPontuacaoService:
         start_time = time.time()
         conn = self.pg_client._get_connection()
         
-        with conn.cursor(row_factory=dict_row) as cur:
+        with _get_dict_cursor(conn) as cur:
             cur.execute("""
                 SELECT id_campanha, data_inicio, data_fim, ativa, duracao_meses
                 FROM tb_campanha

@@ -41,6 +41,7 @@ interface ModalChamadosPerdasProps {
   tecnicoNome?: string;
   selectedMonth?: string;
   percentualPerdidos?: number;
+  pontosPerdidos?: number;
   equipe?: string;
 }
 
@@ -72,37 +73,14 @@ const formatProjeto = (proj?: string | null): string => {
   return 'Corporativo';
 };
 
-// Helper para obter a cidade limpa da base ATP (ex: Rio de Janeiro, São Paulo, Curitiba, etc.)
+// Helper para obter a cidade limpa da base ATP vinda do PostgreSQL
 const formatCidadeBase = (assistenciaNome?: string | null, ctCodigo?: string | null): string => {
   const ct = String(ctCodigo || '').trim();
-  const nome = String(assistenciaNome || '').trim().toUpperCase();
+  const nome = String(assistenciaNome || '').trim();
 
-  // Mapeamento direto por CT de técnicos
-  const ctMap: Record<string, string> = {
-    '2791005': 'Curitiba',
-    '2791006': 'Belo Horizonte',
-    '2791040': 'São Paulo',
-    '7004721': 'Brasília',
-    '7004722': 'Brasília',
-    '7812231': 'Porto Alegre',
-    '8788160': 'Salvador',
-    '8788601': 'Goiânia',
-    '8788711': 'Fortaleza',
-    '8789471': 'Rio de Janeiro',
-    '89000650': 'Manaus',
-    '89000940': 'Fortaleza',
-    '89001630': 'Rio de Janeiro',
-    '89001910': 'Porto Velho',
-    '89007090': 'Recife',
-    '89007091': 'Maceió',
-    '89009100': 'João Pessoa',
-    '89009120': 'Palmas',
-    '89009160': 'Natal',
-    '89009511': 'Cuiabá',
-    '89009670': 'Florianópolis'
-  };
-
-  if (ct && ctMap[ct]) return ctMap[ct];
+  if (!nome || nome === '-') {
+    return ct ? `CT ${ct}` : 'Base Operacional';
+  }
 
   // Extração se contiver parênteses ex: "ICLIENT INFORMATICA - (RIO DE JANEIRO)"
   const matchParen = nome.match(/\(([^)]+)\)/);
@@ -111,21 +89,7 @@ const formatCidadeBase = (assistenciaNome?: string | null, ctCodigo?: string | n
     return rawCity.charAt(0).toUpperCase() + rawCity.slice(1).toLowerCase();
   }
 
-  // Detecção por palavras-chave comuns de capitais
-  if (nome.includes('RIO DE JANEIRO') || nome.includes('ICLIENT')) return 'Rio de Janeiro';
-  if (nome.includes('CURITIBA')) return 'Curitiba';
-  if (nome.includes('BELO HORIZONTE') || nome.includes('POSITIVO MG')) return 'Belo Horizonte';
-  if (nome.includes('SÃO PAULO') || nome.includes('SAO PAULO') || nome.includes('POSITIVO SP')) return 'São Paulo';
-  if (nome.includes('PORTO ALEGRE') || nome.includes('METHA')) return 'Porto Alegre';
-  if (nome.includes('SALVADOR') || nome.includes('FULL TIME')) return 'Salvador';
-  if (nome.includes('BRASILIA') || nome.includes('PC LINK')) return 'Brasília';
-  if (nome.includes('FORTALEZA') || nome.includes('FIELD CE')) return 'Fortaleza';
-  if (nome.includes('MANAUS') || nome.includes('FIELD AM')) return 'Manaus';
-  if (nome.includes('RECIFE') || nome.includes('FIELD PE')) return 'Recife';
-  if (nome.includes('GOIANIA') || nome.includes('CM DIGITAL')) return 'Goiânia';
-  if (nome.includes('FLORIANOPOLIS') || nome.includes('FLORIANÓPOLIS')) return 'Florianópolis';
-
-  return assistenciaNome || ctCodigo || 'Base Local';
+  return nome;
 };
 
 export default function ModalChamadosPerdas({
@@ -135,6 +99,7 @@ export default function ModalChamadosPerdas({
   tecnicoNome = 'Técnico',
   selectedMonth,
   percentualPerdidos = 0,
+  pontosPerdidos,
   equipe
 }: ModalChamadosPerdasProps) {
   const [chamados, setChamados] = useState<ChamadoPerda[]>([]);
@@ -145,21 +110,30 @@ export default function ModalChamadosPerdas({
   const [selectedClassificacao, setSelectedClassificacao] = useState<string>('TODOS');
   const [expandedChamado, setExpandedChamado] = useState<string | null>(null);
   
-  // Para supervisores/moderadores: alternador entre ver apenas o técnico atual ou toda a base
+  const { user } = useAuthStore();
+  const isSupervisorOrAdmin = Boolean(
+    user?.role === 'SUPERVISOR' || 
+    user?.role === 'MODERADOR' || 
+    user?.role === 'ADMINISTRADOR' || 
+    user?.cargo === 'Administrador' || 
+    user?.cargo === 'Super Administrador'
+  );
+
+  // Para supervisores/moderadores: alternador entre ver apenas o técnico atual ou toda a base.
+  // Para técnicos comuns: visão estritamente restrita a individual.
   const [visaoFiltro, setVisaoFiltro] = useState<'INDIVIDUAL' | 'BASE'>(
-    tecnicoId === 0 || !tecnicoId ? 'BASE' : 'INDIVIDUAL'
+    isSupervisorOrAdmin && (tecnicoId === 0 || !tecnicoId) ? 'BASE' : 'INDIVIDUAL'
   );
 
   useEffect(() => {
-    if (tecnicoId === 0 || !tecnicoId) {
+    if (!isSupervisorOrAdmin) {
+      setVisaoFiltro('INDIVIDUAL');
+    } else if (tecnicoId === 0 || !tecnicoId) {
       setVisaoFiltro('BASE');
     } else {
       setVisaoFiltro('INDIVIDUAL');
     }
-  }, [tecnicoId]);
-  
-  const { user } = useAuthStore();
-  const isSupervisorOrAdmin = user?.role === 'SUPERVISOR' || user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador';
+  }, [tecnicoId, isSupervisorOrAdmin]);
 
   useEffect(() => {
     if (!isOpen || tecnicoId === undefined || tecnicoId === null) return;
@@ -201,23 +175,33 @@ export default function ModalChamadosPerdas({
     return 0;
   }, [taxaPerdasApi, percentualPerdidos]);
 
-  // Se a visão for individual, filtra somente pelo nome do técnico atual
+  // Pontuação oficial do KPI de Perdas (Peso 21 pts)
+  // Regra: <= 1.0% = 21.0 pts | <= 2.0% = 16.0 pts | > 2.0% = 0.0 pts
+  const pontosEfetivos = useMemo(() => {
+    if (pontosPerdidos !== undefined && pontosPerdidos !== null) {
+      return Number(pontosPerdidos);
+    }
+    if (taxaEfetiva <= 1.0) return 21.0;
+    if (taxaEfetiva <= 2.0) return 16.0;
+    return 0.0;
+  }, [pontosPerdidos, taxaEfetiva]);
+
+  const equipeBateuMeta = pontosEfetivos > 0 || taxaEfetiva <= 2.0;
+
+  // Se a visão for individual ou o usuário for técnico de campo, filtra somente pelo nome do técnico atual
   const chamadosEscopo = useMemo(() => {
-    if (tecnicoId === 0 || visaoFiltro === 'BASE') {
+    if (isSupervisorOrAdmin && (tecnicoId === 0 || visaoFiltro === 'BASE')) {
       return chamados;
     }
-    if (visaoFiltro === 'INDIVIDUAL') {
-      const nomeAlvo = (tecnicoNome || user?.nomeCompleto || '').trim().toLowerCase();
-      if (!nomeAlvo || nomeAlvo.includes('operação') || nomeAlvo.includes('supervisão') || nomeAlvo === 'todas as bases') {
-        return chamados;
-      }
-      return chamados.filter(c => {
-        const tec = (c.tecnicoNome || '').trim().toLowerCase();
-        return tec === nomeAlvo || tec.includes(nomeAlvo) || nomeAlvo.includes(tec);
-      });
+    const nomeAlvo = (tecnicoNome || user?.nomeCompleto || '').trim().toLowerCase();
+    if (!nomeAlvo || (isSupervisorOrAdmin && (nomeAlvo.includes('operação') || nomeAlvo.includes('supervisão') || nomeAlvo === 'todas as bases'))) {
+      return chamados;
     }
-    return chamados;
-  }, [chamados, visaoFiltro, tecnicoNome, user, tecnicoId]);
+    return chamados.filter(c => {
+      const tec = (c.tecnicoNome || '').trim().toLowerCase();
+      return tec === nomeAlvo || tec.includes(nomeAlvo) || nomeAlvo.includes(tec);
+    });
+  }, [chamados, visaoFiltro, tecnicoNome, user, tecnicoId, isSupervisorOrAdmin]);
 
   // Contadores por classificação do escopo atual
   const stats = useMemo(() => {
@@ -277,7 +261,7 @@ export default function ModalChamadosPerdas({
           </div>
 
           <div className="flex items-center gap-2">
-            {(isSupervisorOrAdmin || (tecnicoId !== undefined && tecnicoId !== 0)) && (
+            {isSupervisorOrAdmin && (
               <div className="flex items-center bg-light-surface-elevated/80 dark:bg-surface-elevated/80 p-1 rounded-xl border border-light-border dark:border-border">
                 <button
                   onClick={() => setVisaoFiltro('INDIVIDUAL')}
@@ -456,55 +440,112 @@ export default function ModalChamadosPerdas({
               <p className="text-xs text-light-text-muted dark:text-text-muted">Carregando chamados de perdas...</p>
             </div>
           ) : stats.total === 0 ? (
-            /* TELA CELEBRATÓRIA: PARABÉNS PELO DESEMPENHO IMPECÁVEL (ZERO PERDAS) */
-            <div className="py-12 px-4 text-center flex flex-col items-center justify-center animate-fade-in">
-              <div className="relative mb-4">
-                <div className="absolute inset-0 bg-emerald-500/20 dark:bg-emerald-500/30 rounded-full blur-2xl animate-pulse pointer-events-none"></div>
-                <div className="relative w-20 h-20 rounded-full bg-gradient-to-tr from-emerald-500/20 via-emerald-500/10 to-teal-400/20 border-2 border-emerald-500/40 flex items-center justify-center text-emerald-500 shadow-xl shadow-emerald-500/20">
-                  <Trophy size={40} className="text-emerald-500 dark:text-emerald-400 drop-shadow-md" />
+            equipeBateuMeta ? (
+              /* ESTADO 1: PARABÉNS À EQUIPE (META DA BASE ATINGIDA: <= 2.0%) */
+              <div className="py-12 px-4 text-center flex flex-col items-center justify-center animate-fade-in">
+                <div className="relative mb-4">
+                  <div className="absolute inset-0 bg-emerald-500/20 dark:bg-emerald-500/30 rounded-full blur-2xl animate-pulse pointer-events-none"></div>
+                  <div className="relative w-20 h-20 rounded-full bg-gradient-to-tr from-emerald-500/20 via-emerald-500/10 to-teal-400/20 border-2 border-emerald-500/40 flex items-center justify-center text-emerald-500 shadow-xl shadow-emerald-500/20">
+                    <Trophy size={40} className="text-emerald-500 dark:text-emerald-400 drop-shadow-md" />
+                  </div>
+                </div>
+
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold mb-3 shadow-xs">
+                  <Sparkles size={14} className="text-emerald-500 animate-pulse" />
+                  <span>✨ Meta de Equipe Conquistada • Controle Operacional</span>
+                </div>
+
+                <h3 className="text-2xl font-black text-light-text-main dark:text-text-main tracking-tight mb-2">
+                  Parabéns à Equipe pelo Resultado!
+                </h3>
+
+                <div className="max-w-lg space-y-2 text-center">
+                  <p className="text-sm text-light-text-secondary dark:text-text-muted font-medium leading-relaxed">
+                    A sua Base Operacional encerrou o período com excelente controle operacional, mantendo a taxa de perdas dentro da meta oficial da campanha.
+                  </p>
+                  <p className="text-xs text-light-text-muted dark:text-text-muted leading-relaxed">
+                    Com <strong>{taxaEfetiva.toFixed(2)}% de perdas</strong> (meta ≤ 2,0%), a equipe garantiu <strong>{pontosEfetivos.toFixed(1)} pontos</strong> neste indicador oficial do Programa Brilha+. Continue com essa dedicação exemplar!
+                  </p>
+                </div>
+
+                {/* Mini cards de mérito dinâmicos */}
+                <div className="grid grid-cols-2 gap-3 mt-6 max-w-md w-full">
+                  <div className="bg-emerald-500/5 dark:bg-emerald-950/20 border border-emerald-500/20 rounded-xl p-3 flex flex-col items-center">
+                    <span className="text-[10px] uppercase font-bold text-light-text-muted dark:text-text-muted">Pontuação do KPI</span>
+                    <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+                      {pontosEfetivos.toFixed(1)} / 21.0 pts
+                    </span>
+                    <span className="text-[10px] text-light-text-muted dark:text-text-muted">
+                      {pontosEfetivos >= 21 ? 'Nota Máxima' : 'Meta Atingida'}
+                    </span>
+                  </div>
+                  <div className="bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-xl p-3 flex flex-col items-center">
+                    <span className="text-[10px] uppercase font-bold text-light-text-muted dark:text-text-muted">Taxa da Equipe</span>
+                    <span className="text-xl font-black text-primary mt-0.5">{taxaEfetiva.toFixed(2)}%</span>
+                    <span className="text-[10px] text-light-text-muted dark:text-text-muted">Meta: ≤ 2.0%</span>
+                  </div>
                 </div>
               </div>
-
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold mb-3 shadow-xs">
-                <Sparkles size={14} className="text-emerald-500 animate-pulse" />
-                <span>Desempenho Impecável • 100% de Eficiência em Gestão</span>
-              </div>
-
-              <h3 className="text-2xl font-black text-light-text-main dark:text-text-main tracking-tight mb-2">
-                Parabéns pelo Excelente Resultado!
-              </h3>
-
-              <div className="max-w-lg space-y-2 text-center">
-                <p className="text-sm text-light-text-secondary dark:text-text-muted font-medium leading-relaxed">
-                  {visaoFiltro === 'INDIVIDUAL' ? (
-                    <>
-                      O técnico <strong className="text-emerald-600 dark:text-emerald-400">{tecnicoNome}</strong> encerrou todos os seus atendimentos sem <strong className="underline decoration-emerald-500/50">nenhuma perda de SLA</strong> registrada por falha de gestão ou transferência de bases.
-                    </>
-                  ) : (
-                    <>
-                      A equipe da base <strong className="text-emerald-600 dark:text-emerald-400">{tecnicoNome}</strong> operou com maestria impecável, registrando <strong className="underline decoration-emerald-500/50">zero perdas operacionais</strong> no período apurado.
-                    </>
-                  )}
-                </p>
-                <p className="text-xs text-light-text-muted dark:text-text-muted leading-relaxed">
-                  Com <strong>0,0% de perdas</strong> (dentro da meta de excelência de ≤ 1,0%), você assegura a <strong>pontuação máxima de 21,0 pontos</strong> neste indicador oficial do Programa Brilha+. Continue com essa dedicação exemplar!
-                </p>
-              </div>
-
-              {/* Mini cards de mérito */}
-              <div className="grid grid-cols-2 gap-3 mt-6 max-w-md w-full">
-                <div className="bg-emerald-500/5 dark:bg-emerald-950/20 border border-emerald-500/20 rounded-xl p-3 flex flex-col items-center">
-                  <span className="text-[10px] uppercase font-bold text-light-text-muted dark:text-text-muted">Pontuação do KPI</span>
-                  <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">21.0 / 21.0 pts</span>
-                  <span className="text-[10px] text-light-text-muted dark:text-text-muted">Nota Máxima</span>
+            ) : (
+              /* ESTADO 2: TRANSPARÊNCIA COLETIVA (EQUIPE NÃO PONTUOU: TAXA > 2.0%) */
+              <div className="py-12 px-4 text-center flex flex-col items-center justify-center animate-fade-in">
+                <div className="relative mb-4">
+                  <div className="absolute inset-0 bg-amber-500/10 dark:bg-amber-500/20 rounded-full blur-2xl pointer-events-none"></div>
+                  <div className="relative w-20 h-20 rounded-full bg-gradient-to-tr from-amber-500/20 via-amber-500/10 to-rose-400/20 border-2 border-amber-500/40 flex items-center justify-center text-amber-500 shadow-xl shadow-amber-500/10">
+                    <AlertTriangle size={38} className="text-amber-500 dark:text-amber-400 drop-shadow-sm" />
+                  </div>
                 </div>
-                <div className="bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-xl p-3 flex flex-col items-center">
-                  <span className="text-[10px] uppercase font-bold text-light-text-muted dark:text-text-muted">Taxa de Perdas</span>
-                  <span className="text-xl font-black text-primary mt-0.5">0.0%</span>
-                  <span className="text-[10px] text-light-text-muted dark:text-text-muted">Meta: ≤ 2.0%</span>
+
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-xs font-bold mb-3 shadow-xs">
+                  <Users size={13} className="text-amber-500" />
+                  <span>👥 Indicador de Equipe • Base Operacional</span>
                 </div>
+
+                <h3 className="text-2xl font-black text-light-text-main dark:text-text-main tracking-tight mb-2">
+                  Meta de Perdas da Equipe Não Atingida
+                </h3>
+
+                <div className="max-w-lg space-y-2 text-center">
+                  <p className="text-sm text-light-text-secondary dark:text-text-muted font-medium leading-relaxed">
+                    O indicador de Perdas por Falha de Gestão e Transferência entre Bases avalia a performance coletiva da sua Base Operacional.
+                  </p>
+                  <p className="text-xs text-light-text-muted dark:text-text-muted leading-relaxed">
+                    No período apurado, a equipe registrou <strong className="text-rose-500 dark:text-rose-400">{taxaEfetiva.toFixed(2)}% de perdas</strong> (acima da meta de até 2,0%), resultando em <strong>0,0 pontos</strong> neste indicador no mês.
+                  </p>
+                  <p className="text-xs text-light-text-muted dark:text-text-muted leading-relaxed pt-1">
+                    Trabalhe em conjunto com sua equipe e supervisão para mitigar os gargalos operacionais e retomar a pontuação máxima no próximo ciclo!
+                  </p>
+                </div>
+
+                {/* Cards de Resumo da Verdade */}
+                <div className="grid grid-cols-2 gap-3 mt-6 max-w-md w-full">
+                  <div className="bg-amber-500/5 dark:bg-amber-950/20 border border-amber-500/20 rounded-xl p-3 flex flex-col items-center">
+                    <span className="text-[10px] uppercase font-bold text-light-text-muted dark:text-text-muted">Pontuação do KPI</span>
+                    <span className="text-xl font-black text-amber-600 dark:text-amber-400 mt-0.5">
+                      0.0 / 21.0 pts
+                    </span>
+                    <span className="text-[10px] text-light-text-muted dark:text-text-muted">Não Pontuou</span>
+                  </div>
+                  <div className="bg-rose-500/5 dark:bg-rose-950/20 border border-rose-500/20 rounded-xl p-3 flex flex-col items-center">
+                    <span className="text-[10px] uppercase font-bold text-light-text-muted dark:text-text-muted">Taxa da Equipe</span>
+                    <span className="text-xl font-black text-rose-500 dark:text-rose-400 mt-0.5">{taxaEfetiva.toFixed(2)}%</span>
+                    <span className="text-[10px] text-light-text-muted dark:text-text-muted">Meta: ≤ 2.0%</span>
+                  </div>
+                </div>
+
+                {/* Apenas para Supervisores/Moderadores: Botão para inspecionar chamados da base */}
+                {isSupervisorOrAdmin && chamados.length > 0 && (
+                  <button
+                    onClick={() => setVisaoFiltro('BASE')}
+                    className="mt-6 px-4 py-2 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shadow-xs"
+                    title="Alternar para visão de toda a equipe e inspecionar os chamados com perda"
+                  >
+                    <Users size={14} />
+                    <span>Inspecionar {chamados.length} Chamados da Base Completa</span>
+                  </button>
+                )}
               </div>
-            </div>
+            )
           ) : error ? (
             <div className="py-12 text-center text-rose-500 dark:text-rose-400 text-xs">
               <p>{error}</p>

@@ -90,6 +90,7 @@ Thumbs.db
 # Project Specific & AI Tools
 .agents
 .agent/
+.ag-kit-backups/
 .github/
 .gemini/
 .ai/

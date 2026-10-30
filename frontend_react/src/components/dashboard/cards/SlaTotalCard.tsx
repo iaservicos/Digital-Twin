@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { BentoCard } from '../../ui/BentoCard';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, XCircle } from 'lucide-react';
 import { SegmentoType } from '../../common/SegmentoFilterPill';
 
 export interface SlaTotalCardProps {
@@ -42,13 +42,15 @@ export const SlaTotalCard: React.FC<SlaTotalCardProps> = ({
 }) => {
   const slaExibicao = useMemo(() => {
     const isIndiv = slaMode === 'individual';
-    const total = isIndiv ? (slaIndividualTotal ?? slaTotal) : slaTotal;
-    const gov = isIndiv ? (slaIndividualGov ?? slaGov) : slaGov;
-    const corp = isIndiv ? (slaIndividualCorp ?? slaCorp) : slaCorp;
-
-    if (selectedSegmento === 'Gov') return gov ?? total;
-    if (selectedSegmento === 'Corp') return corp ?? total;
-    return total;
+    if (isIndiv) {
+      if (selectedSegmento === 'Gov') return slaIndividualGov ?? slaIndividualTotal ?? 0;
+      if (selectedSegmento === 'Corp') return slaIndividualCorp ?? slaIndividualTotal ?? 0;
+      return slaIndividualTotal ?? 0;
+    } else {
+      if (selectedSegmento === 'Gov') return slaGov ?? slaTotal ?? 0;
+      if (selectedSegmento === 'Corp') return slaCorp ?? slaTotal ?? 0;
+      return slaTotal ?? 0;
+    }
   }, [slaMode, selectedSegmento, slaTotal, slaGov, slaCorp, slaIndividualTotal, slaIndividualGov, slaIndividualCorp]);
 
   // Pontos de SLA calculados conforme a regra oficial:
@@ -181,55 +183,41 @@ export const SlaTotalCard: React.FC<SlaTotalCardProps> = ({
               fill="transparent"
             />
           </svg>
-          <div className="absolute flex flex-col items-center justify-center text-center">
-            <span className="text-[1.625rem] sm:text-[1.875rem] 2xl:text-[2.25rem] font-black text-light-text-main dark:text-text-main tracking-tight leading-none">
+          <div className="absolute inset-0 flex items-center justify-center text-center select-none pointer-events-none">
+            <span className={`text-[1.75rem] sm:text-[2rem] 2xl:text-[2.25rem] font-black tracking-tight leading-none ${
+              slaExibicao >= 90.0 ? 'text-emerald-500 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'
+            }`}>
               {slaExibicao.toFixed(2)}%
-            </span>
-            <span
-              className={`text-[0.625rem] sm:text-[0.6875rem] 2xl:text-[0.75rem] font-bold uppercase tracking-wider mt-[0.375rem] leading-none ${
-                slaExibicao >= 90.0
-                  ? 'text-emerald-500 dark:text-emerald-400'
-                  : 'text-amber-500 dark:text-amber-400'
-              }`}
-            >
-              {slaExibicao >= 90.0 ? 'Meta Atingida' : 'Abaixo da Meta'}
             </span>
           </div>
         </div>
       </div>
 
-      {/* Rodapé: Exibição da Meta de SLA, Status e Pontuação Oficial */}
-      <div className="space-y-[0.375rem] pt-[0.5rem] border-t border-light-border dark:border-border/60">
-        <div className="flex items-center justify-between text-[0.6875rem] sm:text-[0.75rem]">
-          <div className="flex items-center gap-[0.375rem]">
-            <span className="w-[0.5rem] h-[0.5rem] rounded-full bg-primary shadow-glow-primary-sm"></span>
-            <span className="text-light-text-muted dark:text-text-muted font-medium">Meta Oficial</span>
-          </div>
-          <span className="font-bold text-light-text-main dark:text-text-main shrink-0">≥ 90.0% (Gatilho)</span>
-        </div>
-        <div className="flex items-center justify-between text-[0.6875rem] sm:text-[0.75rem]">
-          <div className="flex items-center gap-[0.375rem]">
-            <span
-              className={`w-[0.5rem] h-[0.5rem] rounded-full ${
-                pontosCalculados > 0
-                  ? 'bg-emerald-400 shadow-[0_0_6px_#10b981]'
-                  : 'bg-amber-400 shadow-[0_0_6px_#fbbf24]'
-              }`}
-            ></span>
-            <span className="text-light-text-muted dark:text-text-muted font-medium">
-              Pontuação SLA {slaMode === 'individual' ? '(Indiv.)' : '(Equipe)'}
-            </span>
-          </div>
-          <span
-            className={`font-black shrink-0 ${
-              pontosCalculados > 0
-                ? 'text-primary'
-                : 'text-amber-500 dark:text-amber-400'
-            }`}
-          >
-            {pontosCalculados.toFixed(1)} / 33,5 pts
+      {/* Rodapé Padronizado: Pílula de Status com Meta + Pontuação */}
+      <div className="pt-[0.5rem] border-t border-light-border dark:border-border/60 flex items-center justify-between text-[0.6875rem] sm:text-[0.75rem] gap-[0.5rem]">
+        {/* Pílula de Status com Meta Integrada */}
+        {slaExibicao >= 90.0 ? (
+          <span className="inline-flex items-center gap-[0.3125rem] px-[0.5625rem] py-[0.1875rem] rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-bold text-[0.6875rem] shadow-xs">
+            <CheckCircle2 size={12} />
+            <span>Meta Atingida (≥ 90.0%)</span>
           </span>
-        </div>
+        ) : (
+          <span className="inline-flex items-center gap-[0.3125rem] px-[0.5625rem] py-[0.1875rem] rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 font-bold text-[0.6875rem] shadow-xs">
+            <XCircle size={12} />
+            <span>Abaixo da Meta (≥ 90.0%)</span>
+          </span>
+        )}
+
+        {/* Pontuação */}
+        <span
+          className={`font-black shrink-0 ${
+            pontosCalculados > 0
+              ? 'text-primary'
+              : 'text-amber-500 dark:text-amber-400'
+          }`}
+        >
+          {pontosCalculados.toFixed(1)} / 33,5 pts
+        </span>
       </div>
     </BentoCard>
   );

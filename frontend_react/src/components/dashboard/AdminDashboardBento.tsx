@@ -6,10 +6,10 @@ import { SegmentoType } from '../common/SegmentoFilterPill';
 import {
   SlaTotalCard,
   CampanhaAtivaCard,
-  ChamadosEncerradosCard,
   PerdasFalhaTecnicaCard,
   ReincidenciasCard,
-  ConsumoPecasCard
+  ConsumoPecasCard,
+  TreinamentosCard
 } from './cards';
 
 interface TeamSummary {
@@ -99,13 +99,13 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
         const fim = format(parseISO(campanhaInfo.dataFim), 'dd/MM');
         return `${ini} a ${fim}`;
       } catch {
-        return '01/09 a 30/09';
+        return '';
       }
     }
-    return '01/09 a 30/09';
+    return '';
   }, [campanhaInfo]);
 
-  // Hook unificado para os dados dos 6 cards da Supervisão
+  // Hook unificado para os dados dos cards da Supervisão
   const {
     slaSegmentosData,
     perdasChartData,
@@ -143,87 +143,100 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
     }
   }, [chamadosData.ultimoAtendimento, selectedDate]);
 
-  const mesAnoLabel = useMemo(() => {
-    try {
-      return selectedDate ? format(parseISO(selectedDate), 'MMMM/yyyy') : '';
-    } catch {
-      return '';
-    }
-  }, [selectedDate]);
-
   const perdasChartTotal = useMemo(
     () => perdasChartData.reduce((acc, c) => acc + (c.value || 0), 0),
     [perdasChartData]
   );
 
+  // Pontuação e elegibilidade da Operação / Equipe para a matriz de 6 KPIs
+  const pontosSla = percentualSla >= 100 ? 33.5 : percentualSla >= 90 ? 29.0 : 0.0;
+  const pontosReincidenciaEquipe = percentualReincidencia <= 7.0 ? 16.0 : 0.0;
+  const pontosReincidencia = percentualReincidencia <= 7.0 ? 16.0 : 0.0;
+  const pontosPerdidos = percentualPerdidos <= 1.0 ? 21.0 : percentualPerdidos <= 2.0 ? 16.0 : 0.0;
+  const pontosPecas = pecasDistribuicao.percentualConsumo <= 25.0 ? 13.5 : 0.0;
+  const pontosTreinamento = undefined; // Fase 2
+  const somaPontos = Number((pontosSla + pontosReincidenciaEquipe + pontosReincidencia + pontosPerdidos + pontosPecas).toFixed(1));
+  const pontosTotal = Math.round(teamSummary.pontosMedia) || somaPontos;
+  const isElegivel = pontosTotal >= 70;
+
   return (
     <div className="w-full space-y-4 sm:space-y-6">
-      {/* GRID BENTO: 2 COLUNAS EM TELAS INTERMEDIÁRIAS (1024px-1279px) E 3 COLUNAS EM TELAS GRANDES (≥ 1280px) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-[1rem] sm:gap-[1.25rem] xl:gap-[1.5rem]">
-        {/* CARD 1: SLA total / Operação */}
-        <SlaTotalCard
-          slaTotal={slaSegmentosData.equipe?.total?.sla ?? slaSegmentosData.total?.sla ?? percentualSla}
-          slaGov={slaSegmentosData.equipe?.gov?.sla ?? slaSegmentosData.gov?.sla}
-          slaCorp={slaSegmentosData.equipe?.corp?.sla ?? slaSegmentosData.corp?.sla}
-          pontosSla={teamSummary.slaMedia >= 100 ? 33.5 : teamSummary.slaMedia >= 90 ? 29.0 : 0.0}
-          slaIndividualTotal={slaSegmentosData.individual?.total?.sla}
-          slaIndividualGov={slaSegmentosData.individual?.gov?.sla}
-          slaIndividualCorp={slaSegmentosData.individual?.corp?.sla}
-          selectedSegmento={selectedSegmento}
-          onSelectSegmento={setSelectedSegmento}
-          canToggleMode={true}
-          slaMode={slaMode}
-          onToggleMode={setSlaMode}
-          operacaoNome={operacaoNome}
-          onOpenDetailsModal={onOpenSlaExplicacaoModal || onOpenDetailsModal}
-        />
-
-        {/* CARD 2: Campanha ativa */}
+      {/* GRID BENTO: NOVO FORMATO 4x2 SEGUNDO dash4.excalidraw e dash5.excalidraw */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-[1rem] sm:gap-[1.25rem] xl:gap-[1.25rem]">
+        {/* LINHA 1 - COL-SPAN-3: Card Hero Campanha Ativa */}
         <CampanhaAtivaCard
+          className="xl:col-span-3"
           campanhaInfo={campanhaInfo}
           campanhaPeriodoFormatado={campanhaPeriodoFormatado}
           selectedMonth={selectedMonth}
           onSelectMonth={setSelectedMonth}
           percentualSla={percentualSla}
-          onOpenDetailsModal={onOpenDetailsModal}
-          onOpenSlaModal={onOpenDetailsModal}
-        />
-
-        {/* CARD 3: Chamados encerrados & Mini Calendário */}
-        <ChamadosEncerradosCard
-          mesAnoLabel={mesAnoLabel}
+          pontosTotal={pontosTotal}
+          elegivel={isElegivel}
+          pontosSla={pontosSla}
+          pontosReincidencia={pontosReincidencia}
+          pontosReincidenciaEquipe={pontosReincidenciaEquipe}
+          pontosPecas={pontosPecas}
+          pontosPerdidos={pontosPerdidos}
+          pontosTreinamento={pontosTreinamento}
           chamadosData={chamadosData}
           selectedDate={selectedDate}
           onSelectDate={setSelectedDate}
           onOpenHistoricoModal={onOpenHistoricoModal}
+          onOpenDetailsModal={onOpenDetailsModal}
+          onOpenSlaExplicacaoModal={onOpenSlaExplicacaoModal}
+          onOpenSlaModal={onOpenSlaModal}
         />
 
-        {/* CARD 4: Perdas - Falha técnica */}
+        {/* LINHA 1 - COL-SPAN-1: Card SLA da Operação */}
+        <SlaTotalCard
+          className="xl:col-span-1"
+          slaTotal={slaSegmentosData.equipe?.total?.sla ?? slaSegmentosData.total?.sla ?? 0}
+          slaGov={slaSegmentosData.equipe?.gov?.sla ?? slaSegmentosData.gov?.sla}
+          slaCorp={slaSegmentosData.equipe?.corp?.sla ?? slaSegmentosData.corp?.sla}
+          pontosSla={slaSegmentosData.equipe?.pontos ?? pontosSla ?? 0}
+          selectedSegmento={selectedSegmento}
+          onSelectSegmento={setSelectedSegmento}
+          canToggleMode={false}
+          slaMode="equipe"
+          operacaoNome={operacaoNome}
+          onOpenDetailsModal={onOpenSlaExplicacaoModal || onOpenDetailsModal}
+        />
+
+        {/* LINHA 2 - CARD 1 (COL-SPAN-1): Perdas - Falha técnica */}
         <PerdasFalhaTecnicaCard
+          className="xl:col-span-1"
           percentualPerdidos={percentualPerdidos}
           perdasQtd={selectedSegmento !== 'Total' || perdasChartTotal > 0 ? perdasChartTotal : teamSummary.perdasQtd}
-          pontosPerdidos={percentualPerdidos <= 1.0 ? 21.0 : percentualPerdidos <= 2.0 ? 16.0 : 0.0}
+          pontosPerdidos={pontosPerdidos}
           chartData={perdasChartData}
           onOpenPerdasModal={onOpenPerdasModal}
         />
 
-        {/* CARD 5: Reincidências */}
+        {/* LINHA 2 - CARD 2 (COL-SPAN-1): Reincidências */}
         <ReincidenciasCard
+          className="xl:col-span-1"
           percentualReincidencia={percentualReincidencia}
           reincidenciaQtd={selectedSegmento !== 'Total' ? reincidenciasChartData.reduce((acc, c) => acc + (c.value || 0), 0) : teamSummary.reincidenciaQtd}
-          pontosReincidencia={percentualReincidencia <= 7.0 ? 16.0 : 0.0}
-          pontosReincidenciaEquipe={percentualReincidencia <= 7.0 ? 16.0 : 0.0}
+          pontosReincidencia={pontosReincidencia}
+          pontosReincidenciaEquipe={pontosReincidenciaEquipe}
           chartData={reincidenciasChartData}
           onOpenReincidentesModal={onOpenReincidentesModal}
         />
 
-        {/* CARD 6: Consumo de peças */}
+        {/* LINHA 2 - CARD 3 (COL-SPAN-1): Consumo de peças */}
         <ConsumoPecasCard
+          className="xl:col-span-1"
           totalPecasElegiveis={pecasDistribuicao.totalPecasElegiveis}
           percentualConsumo={pecasDistribuicao.percentualConsumo}
-          pontosPecas={pecasDistribuicao.percentualConsumo <= 25.0 ? 13.5 : 0.0}
+          pontosPecas={pontosPecas}
           pecasChart={pecasDistribuicao.categorias}
           onOpenPecasModal={onOpenPecasModal}
+        />
+
+        {/* LINHA 2 - CARD 4 (COL-SPAN-1): Treinamentos */}
+        <TreinamentosCard
+          className="xl:col-span-1"
         />
       </div>
     </div>

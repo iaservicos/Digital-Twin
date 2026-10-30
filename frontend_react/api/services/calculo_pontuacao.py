@@ -667,23 +667,36 @@ class CalculoPontuacaoService:
                       OR UPPER(COALESCE(p.codigo_solicitado_desc, '')) LIKE '%UE20%'
                       OR UPPER(COALESCE(p.codigo_solicitado_desc, '')) LIKE '%URNA%'
                       OR p.projeto IN ('H3-02956', 'H3-03509')
+                      OR COALESCE(c.projeto, ch.projeto, p.projeto, '') LIKE '%4328%'
                   )
                   AND NOT (
-                      UPPER(COALESCE(p.equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO')
+                      UPPER(COALESCE(p.equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'SMARTPHONE', 'SMART HOME')
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%TABLET%'
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%SMART%'
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%MESSENG%'
+                      OR UPPER(COALESCE(p.subgrupo, '')) LIKE '%TABLET%'
+                      OR UPPER(COALESCE(p.subgrupo, '')) LIKE '%SMART%'
                       OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) IN ('PLM TERM PGTO PROD', 'TERM PGTO 1 CHIP', 'TERM PGTO 2 CHIP - CIELO')
-                      OR (UPPER(COALESCE(p.grupo_mercadoria_desc, '')) = 'COMP. SMART/MESSENG' AND p.equipamento NOT IN ('SMART2CHIP', 'MESG2CHIP', 'TABLET'))
                   )
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%SEM NECESSIDADE%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%A009%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORÇAMENTO%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%RMDF%'
-                  AND UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'DIVERSOS')
+                  AND UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
+                  AND NOT (
+                      (COALESCE(c.projeto, ch.projeto, p.projeto, '') LIKE '%3229%' OR COALESCE(c.projeto, ch.projeto, p.projeto, '') LIKE '%3665%')
+                      AND (
+                          p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
+                          OR (COALESCE(p.subgrupo, '') IN ('Tela / LCD', 'LCD') AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'ADES%')
+                          OR (COALESCE(p.codigo_aplicado_desc, '') ILIKE 'LCD %' AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'ADES%')
+                          OR (COALESCE(p.codigo_aplicado_desc, '') ILIKE 'DISPLAY %' AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
+                      )
+                  )
                   AND (
-                      -- 1. Placa Mãe
-                      p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA', 'PLM DE TABLET')
-                      OR (p.grupo_mercadoria_desc = 'PLM SMARTPHN P I' AND p.equipamento IN ('SMART2CHIP', 'MESG2CHIP'))
-                      OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
-                      OR (p.codigo_aplicado_desc ILIKE 'PLM %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                      -- 1. Placa Mãe (somente computadores e notebooks)
+                      p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA')
+                      OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
+                      OR (p.codigo_aplicado_desc ILIKE 'PLM %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
                       -- 2. SSD
                       OR p.grupo_mercadoria_desc = 'SSD'
                       OR p.subgrupo = 'SSD'
@@ -692,13 +705,11 @@ class CalculoPontuacaoService:
                       OR p.grupo_mercadoria_desc = 'HARD DISK'
                       OR (p.subgrupo IN ('HD', 'HDD') AND p.codigo_aplicado_desc NOT ILIKE '%LCD%' AND p.codigo_aplicado_desc NOT ILIKE '%DISPLAY%')
                       OR p.codigo_aplicado_desc ILIKE 'HDD %'
-                      -- 4. Tela LCD
+                      -- 4. Tela LCD (somente computadores e notebooks)
                       OR p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
-                      OR (p.grupo_mercadoria_desc = 'COMPONENTES TABLET' AND (p.codigo_aplicado_desc ILIKE '%FRONTAL%' OR p.codigo_aplicado_desc ILIKE '%LCD%' OR p.codigo_aplicado_desc ILIKE '%TOUCH%'))
-                      OR (p.equipamento IN ('SMART2CHIP', 'MESG2CHIP') AND (p.codigo_aplicado_desc ILIKE '%FRONTAL%' OR p.codigo_aplicado_desc ILIKE '%LCD%'))
-                      OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%')
-                      OR (p.codigo_aplicado_desc ILIKE 'LCD %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%')
-                      OR (p.codigo_aplicado_desc ILIKE 'DISPLAY %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                      OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%')
+                      OR (p.codigo_aplicado_desc ILIKE 'LCD %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%')
+                      OR (p.codigo_aplicado_desc ILIKE 'DISPLAY %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
                   )
                 GROUP BY UPPER(TRIM(p.tecnico_nome));
             """
@@ -722,23 +733,37 @@ class CalculoPontuacaoService:
                       OR UPPER(COALESCE(p.cod_aplic_desc, '')) LIKE '%URNA%'
                       OR UPPER(COALESCE(p.cod_solic_desc, '')) LIKE '%UE20%'
                       OR UPPER(COALESCE(p.cod_solic_desc, '')) LIKE '%URNA%'
+                      OR COALESCE(c.projeto, ch.projeto, '') IN ('H3-02956', 'H3-03509')
+                      OR COALESCE(c.projeto, ch.projeto, '') LIKE '%4328%'
                   )
                   AND NOT (
-                      UPPER(COALESCE(p.tipo_equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO')
+                      UPPER(COALESCE(p.tipo_equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'SMARTPHONE', 'SMART HOME')
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%TABLET%'
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%SMART%'
+                      OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%MESSENG%'
+                      OR UPPER(COALESCE(p.subgrupo, '')) LIKE '%TABLET%'
+                      OR UPPER(COALESCE(p.subgrupo, '')) LIKE '%SMART%'
                       OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) IN ('PLM TERM PGTO PROD', 'TERM PGTO 1 CHIP', 'TERM PGTO 2 CHIP - CIELO')
-                      OR (UPPER(COALESCE(p.grupo_mercadoria_desc, '')) = 'COMP. SMART/MESSENG' AND p.tipo_equipamento NOT IN ('SMART2CHIP', 'MESG2CHIP', 'TABLET'))
                   )
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%SEM NECESSIDADE%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%A009%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORÇAMENTO%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%RMDF%'
-                  AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'DIVERSOS')
+                  AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
+                  AND NOT (
+                      (COALESCE(c.projeto, ch.projeto, '') LIKE '%3229%' OR COALESCE(c.projeto, ch.projeto, '') LIKE '%3665%')
+                      AND (
+                          p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
+                          OR (COALESCE(p.subgrupo, '') IN ('Tela / LCD', 'LCD') AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%')
+                          OR (COALESCE(p.cod_aplic_desc, '') ILIKE 'LCD %' AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%')
+                          OR (COALESCE(p.cod_aplic_desc, '') ILIKE 'DISPLAY %' AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
+                      )
+                  )
                   AND (
-                      -- 1. Placa Mãe
-                      p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA', 'PLM DE TABLET')
-                      OR (p.grupo_mercadoria_desc = 'PLM SMARTPHN P I' AND p.tipo_equipamento IN ('SMART2CHIP', 'MESG2CHIP'))
-                      OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
-                      OR (p.cod_aplic_desc ILIKE 'PLM %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                      -- 1. Placa Mãe (somente computadores e notebooks)
+                      p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA')
+                      OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
+                      OR (p.cod_aplic_desc ILIKE 'PLM %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
                       -- 2. SSD
                       OR p.grupo_mercadoria_desc = 'SSD'
                       OR p.subgrupo = 'SSD'
@@ -747,13 +772,11 @@ class CalculoPontuacaoService:
                       OR p.grupo_mercadoria_desc = 'HARD DISK'
                       OR (p.subgrupo IN ('HD', 'HDD') AND p.cod_aplic_desc NOT ILIKE '%LCD%' AND p.cod_aplic_desc NOT ILIKE '%DISPLAY%')
                       OR p.cod_aplic_desc ILIKE 'HDD %'
-                      -- 4. Tela LCD
+                      -- 4. Tela LCD (somente computadores e notebooks)
                       OR p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
-                      OR (p.grupo_mercadoria_desc = 'COMPONENTES TABLET' AND (p.cod_aplic_desc ILIKE '%FRONTAL%' OR p.cod_aplic_desc ILIKE '%LCD%' OR p.cod_aplic_desc ILIKE '%TOUCH%'))
-                      OR (p.tipo_equipamento IN ('SMART2CHIP', 'MESG2CHIP') AND (p.cod_aplic_desc ILIKE '%FRONTAL%' OR p.cod_aplic_desc ILIKE '%LCD%'))
-                      OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
-                      OR (p.cod_aplic_desc ILIKE 'LCD %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
-                      OR (p.cod_aplic_desc ILIKE 'DISPLAY %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                      OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
+                      OR (p.cod_aplic_desc ILIKE 'LCD %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
+                      OR (p.cod_aplic_desc ILIKE 'DISPLAY %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
                   )
                 GROUP BY UPPER(TRIM(p.tecnico_nome));
             """

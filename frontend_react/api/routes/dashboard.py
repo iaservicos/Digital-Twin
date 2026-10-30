@@ -14,18 +14,18 @@ try:
     )
 except ImportError:
     try:
-        from api.core.database import get_db_cursor
-        from api.core.security import decode_access_token
-        from api.routes.dashboard_helpers import (
+        from backend_python.core.database import get_db_cursor
+        from backend_python.core.security import decode_access_token
+        from backend_python.routes.dashboard_helpers import (
             MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
             carregar_lookup_bases, resolver_intervalo_datas, safe_int,
             resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas,
             SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
         )
     except ImportError:
-        from backend_python.core.database import get_db_cursor
-        from backend_python.core.security import decode_access_token
-        from backend_python.routes.dashboard_helpers import (
+        from api.core.database import get_db_cursor
+        from api.core.security import decode_access_token
+        from api.routes.dashboard_helpers import (
             MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
             carregar_lookup_bases, resolver_intervalo_datas, safe_int,
             resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas,
@@ -280,20 +280,24 @@ def get_tecnico_pecas(id_tecnico: int, mesAno: Optional[str] = Query(None)):
                 OR UPPER(COALESCE(p.codigo_solicitado_desc, '')) LIKE '%%UE20%%'
                 OR UPPER(COALESCE(p.codigo_solicitado_desc, '')) LIKE '%%URNA%%'
                 OR p.projeto IN ('H3-02956', 'H3-03509')
-            )
-            AND NOT (
-                UPPER(COALESCE(p.equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO')
-                OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) IN ('PLM TERM PGTO PROD', 'TERM PGTO 1 CHIP', 'TERM PGTO 2 CHIP - CIELO')
-                OR (UPPER(COALESCE(p.grupo_mercadoria_desc, '')) = 'COMP. SMART/MESSENG' AND p.equipamento NOT IN ('SMART2CHIP', 'MESG2CHIP', 'TABLET'))
+                OR COALESCE(c.projeto, p.projeto, '') LIKE '%%4328%%'
             )
             AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%SEM NECESSIDADE%%'
             AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A009%%'
             AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%ORÇAMENTO%%'
-            AND UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'DIVERSOS')
+            AND UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
+            AND NOT (
+                (COALESCE(c.projeto, p.projeto, '') LIKE '%%3229%%' OR COALESCE(c.projeto, p.projeto, '') LIKE '%%3665%%')
+                AND (
+                    p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
+                    OR (COALESCE(p.subgrupo, '') IN ('Tela / LCD', 'LCD') AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'CABO%%' AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'ADES%%')
+                    OR (COALESCE(p.codigo_aplicado_desc, '') ILIKE 'LCD %%' AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'CABO%%' AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'ADES%%')
+                    OR (COALESCE(p.codigo_aplicado_desc, '') ILIKE 'DISPLAY %%' AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                )
+            )
             AND (
                 -- 1. Placa Mãe
-                p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA', 'PLM DE TABLET')
-                OR (p.grupo_mercadoria_desc = 'PLM SMARTPHN P I' AND p.equipamento IN ('SMART2CHIP', 'MESG2CHIP'))
+                p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA')
                 OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
                 OR (p.codigo_aplicado_desc ILIKE 'PLM %%' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
                 -- 2. SSD
@@ -306,8 +310,6 @@ def get_tecnico_pecas(id_tecnico: int, mesAno: Optional[str] = Query(None)):
                 OR p.codigo_aplicado_desc ILIKE 'HDD %%'
                 -- 4. Tela LCD
                 OR p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
-                OR (p.grupo_mercadoria_desc = 'COMPONENTES TABLET' AND (p.codigo_aplicado_desc ILIKE '%%FRONTAL%%' OR p.codigo_aplicado_desc ILIKE '%%LCD%%' OR p.codigo_aplicado_desc ILIKE '%%TOUCH%%'))
-                OR (p.equipamento IN ('SMART2CHIP', 'MESG2CHIP') AND (p.codigo_aplicado_desc ILIKE '%%FRONTAL%%' OR p.codigo_aplicado_desc ILIKE '%%LCD%%'))
                 OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%%')
                 OR (p.codigo_aplicado_desc ILIKE 'LCD %%' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%%')
                 OR (p.codigo_aplicado_desc ILIKE 'DISPLAY %%' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
@@ -386,20 +388,25 @@ def get_tecnico_pecas(id_tecnico: int, mesAno: Optional[str] = Query(None)):
                     OR UPPER(COALESCE(p.cod_aplic_desc, '')) LIKE '%%URNA%%'
                     OR UPPER(COALESCE(p.cod_solic_desc, '')) LIKE '%%UE20%%'
                     OR UPPER(COALESCE(p.cod_solic_desc, '')) LIKE '%%URNA%%'
-                )
-                AND NOT (
-                    UPPER(COALESCE(p.tipo_equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO')
-                    OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) IN ('PLM TERM PGTO PROD', 'TERM PGTO 1 CHIP', 'TERM PGTO 2 CHIP - CIELO')
-                    OR (UPPER(COALESCE(p.grupo_mercadoria_desc, '')) = 'COMP. SMART/MESSENG' AND p.tipo_equipamento NOT IN ('SMART2CHIP', 'MESG2CHIP', 'TABLET'))
+                    OR COALESCE(c.projeto, ch.projeto, '') IN ('H3-02956', 'H3-03509')
+                    OR COALESCE(c.projeto, ch.projeto, '') LIKE '%%4328%%'
                 )
                 AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%SEM NECESSIDADE%%'
                 AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A009%%'
                 AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%ORÇAMENTO%%'
-                AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'DIVERSOS')
+                AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
+                AND NOT (
+                    (COALESCE(c.projeto, ch.projeto, '') LIKE '%%3229%%' OR COALESCE(c.projeto, ch.projeto, '') LIKE '%%3665%%')
+                    AND (
+                        p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
+                        OR (COALESCE(p.subgrupo, '') IN ('Tela / LCD', 'LCD') AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%%')
+                        OR (COALESCE(p.cod_aplic_desc, '') ILIKE 'LCD %%' AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%%')
+                        OR (COALESCE(p.cod_aplic_desc, '') ILIKE 'DISPLAY %%' AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                    )
+                )
                 AND (
                     -- 1. Placa Mãe
-                    p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA', 'PLM DE TABLET')
-                    OR (p.grupo_mercadoria_desc = 'PLM SMARTPHN P I' AND p.tipo_equipamento IN ('SMART2CHIP', 'MESG2CHIP'))
+                    p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA')
                     OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
                     OR (p.cod_aplic_desc ILIKE 'PLM %%' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
                     -- 2. SSD
@@ -412,8 +419,6 @@ def get_tecnico_pecas(id_tecnico: int, mesAno: Optional[str] = Query(None)):
                     OR p.cod_aplic_desc ILIKE 'HDD %%'
                     -- 4. Tela LCD
                     OR p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
-                    OR (p.grupo_mercadoria_desc = 'COMPONENTES TABLET' AND (p.cod_aplic_desc ILIKE '%%FRONTAL%%' OR p.cod_aplic_desc ILIKE '%%LCD%%' OR p.cod_aplic_desc ILIKE '%%TOUCH%%'))
-                    OR (p.tipo_equipamento IN ('SMART2CHIP', 'MESG2CHIP') AND (p.cod_aplic_desc ILIKE '%%FRONTAL%%' OR p.cod_aplic_desc ILIKE '%%LCD%%'))
                     OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.cod_aplic_desc NOT ILIKE 'CABO%%' AND p.cod_aplic_desc NOT ILIKE 'ADES%%')
                     OR (p.cod_aplic_desc ILIKE 'LCD %%' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.cod_aplic_desc NOT ILIKE 'CABO%%' AND p.cod_aplic_desc NOT ILIKE 'ADES%%')
                     OR (p.cod_aplic_desc ILIKE 'DISPLAY %%' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
@@ -585,18 +590,15 @@ def get_tecnico_sla_perdidos(
                 for r in rows
             ]
 
-        # Fallback legado para tb_chamado
+        # Fallback para tb_chamado
         where_conds_c = [
             "UPPER(TRIM(c.sla_status)) = 'FORA'",
-            "c.chamado != 80015143798",
-            "c.chamado != 60006488287",
             "(ch.gp_segmento IS NULL OR ch.gp_segmento != 'VAR')",
             "(ch.tipo IS NULL OR ch.tipo NOT IN ('VISTORIA', 'VENDA DE SERVIÇOS', 'SOLICITAÇÃO DE ORÇAMENTO', 'ACOMPANHAMENTO GOV/CORP/TE'))",
             "(c.texto_encerrado IS NULL OR c.texto_encerrado NOT ILIKE '%%CANCELAD%%')"
         ]
         where_conds_ch = [
             "UPPER(TRIM(ch.sla_status)) = 'FORA'",
-            "ch.chamado != '80015143798'",
             "(ch.gp_segmento IS NULL OR ch.gp_segmento != 'VAR')",
             "(ch.tipo IS NULL OR ch.tipo NOT IN ('VISTORIA', 'VENDA DE SERVIÇOS', 'SOLICITAÇÃO DE ORÇAMENTO', 'ACOMPANHAMENTO GOV/CORP/TE'))",
             "(ch.texto_encerrado IS NULL OR ch.texto_encerrado NOT ILIKE '%%CANCELAD%%')",
@@ -747,32 +749,25 @@ def get_tecnico_sla_segmentos(
             nome_tec = t["nome_completo"] if t else ""
             sup_direto = t.get("sup_nome") if t else ""
 
-            # Prioriza a base de lotação principal (um único ct_codigo primário)
+            # Busca todas as bases associadas ao técnico (lotação e centros vinculados)
             cur.execute("""
                 SELECT tb.ct_codigo, b.nome_atp, b.cidade, b.uf, b.atp_resumidas, b.supervisor 
                 FROM tb_tecnico_base tb
                 LEFT JOIN tb_base_atp b ON b.ct_codigo = tb.ct_codigo
-                WHERE tb.id_tecnico = %s
-                LIMIT 1;
+                WHERE tb.id_tecnico = %s;
             """, (id_tecnico,))
-            primeira = cur.fetchone()
-            if primeira and primeira.get("ct_codigo"):
-                ct_cod = primeira["ct_codigo"]
-                ct_list = [ct_cod]
-                atp_res = primeira.get("atp_resumidas") or primeira.get("uf") or ""
-                nome_base = primeira.get("nome_atp") or "Base Local"
-                rotulo = f"{atp_res} - {ct_cod} • {nome_base}" if atp_res and ct_cod else nome_base
-                op_info = {
-                    "nomeBase": nome_base,
-                    "cidade": primeira.get("cidade") or "",
-                    "uf": primeira.get("uf") or "",
-                    "ctCodigo": ct_cod,
-                    "codigoAtp": ct_cod,
-                    "atpResumidas": atp_res,
-                    "supervisor": sup_direto or primeira.get("supervisor") or "",
-                    "rotuloCompleto": rotulo
-                }
-            else:
+            base_rows = cur.fetchall()
+
+            if not base_rows:
+                cur.execute("""
+                    SELECT c.ct_codigo_base as ct_codigo, b.nome_atp, b.cidade, b.uf, b.atp_resumidas, b.supervisor 
+                    FROM tb_colaborador c
+                    LEFT JOIN tb_base_atp b ON b.ct_codigo = c.ct_codigo_base
+                    WHERE c.id_colaborador = %s;
+                """, (id_tecnico,))
+                base_rows = cur.fetchall()
+
+            if not base_rows:
                 # Deduz da base com mais atendimentos do técnico
                 cur.execute("""
                     SELECT c.assistencia_centro_trabalho as ct_codigo, b.nome_atp, b.cidade, b.uf, b.atp_resumidas, b.supervisor
@@ -783,22 +778,40 @@ def get_tecnico_sla_segmentos(
                     ORDER BY count(*) DESC LIMIT 1;
                 """, (id_tecnico, nome_tec))
                 row_deduzida = cur.fetchone()
-                if row_deduzida and row_deduzida.get("ct_codigo"):
-                    ct_cod = row_deduzida["ct_codigo"]
-                    ct_list = [ct_cod]
-                    atp_res = row_deduzida.get("atp_resumidas") or row_deduzida.get("uf") or ""
-                    nome_base = row_deduzida.get("nome_atp") or "Base Local"
-                    rotulo = f"{atp_res} - {ct_cod} • {nome_base}" if atp_res and ct_cod else nome_base
-                    op_info = {
-                        "nomeBase": nome_base,
-                        "cidade": row_deduzida.get("cidade") or "",
-                        "uf": row_deduzida.get("uf") or "",
-                        "ctCodigo": ct_cod,
-                        "codigoAtp": ct_cod,
-                        "atpResumidas": atp_res,
-                        "supervisor": row_deduzida.get("supervisor") or "",
-                        "rotuloCompleto": rotulo
-                    }
+                if row_deduzida:
+                    base_rows = [row_deduzida]
+
+            if base_rows:
+                primeira = base_rows[0]
+                ct_cod = primeira.get("ct_codigo") or ""
+                atp_res = primeira.get("atp_resumidas") or primeira.get("uf") or ""
+                uf = primeira.get("uf") or ""
+                nome_base = primeira.get("nome_atp") or "Base Local"
+                rotulo = f"{atp_res} - {ct_cod} • {nome_base}" if atp_res and ct_cod else nome_base
+                op_info = {
+                    "nomeBase": nome_base,
+                    "cidade": primeira.get("cidade") or "",
+                    "uf": uf,
+                    "ctCodigo": ct_cod,
+                    "codigoAtp": ct_cod,
+                    "atpResumidas": atp_res,
+                    "supervisor": sup_direto or primeira.get("supervisor") or "",
+                    "rotuloCompleto": rotulo
+                }
+
+                cts = {str(r["ct_codigo"]) for r in base_rows if r.get("ct_codigo")}
+                # Expande para todos os centros de trabalho daquela ATP / UF (mesma base operacional da apuração oficial)
+                if atp_res or uf:
+                    cur.execute("""
+                        SELECT DISTINCT ct_codigo 
+                        FROM tb_base_atp 
+                        WHERE (atp_resumidas IS NOT NULL AND atp_resumidas = %s)
+                           OR (uf IS NOT NULL AND uf = %s);
+                    """, (atp_res or uf, uf or atp_res))
+                    for r in cur.fetchall():
+                        if r.get("ct_codigo"):
+                            cts.add(str(r["ct_codigo"]))
+                ct_list = list(cts)
         elif sup_id:
             cur.execute("""
                 SELECT DISTINCT ON (ct_codigo) ct_codigo, nome_atp, cidade, uf, atp_resumidas, supervisor 
@@ -821,10 +834,14 @@ def get_tecnico_sla_segmentos(
                 }
 
         if equipe_val:
-            ct_list = [equipe_val]
-            cur.execute("SELECT nome_atp, cidade, uf, atp_resumidas, supervisor FROM tb_base_atp WHERE ct_codigo = %s LIMIT 1;", (equipe_val,))
-            eq_row = cur.fetchone()
-            if eq_row:
+            cur.execute("""
+                SELECT ct_codigo, nome_atp, cidade, uf, atp_resumidas, supervisor 
+                FROM tb_base_atp 
+                WHERE ct_codigo = %s OR atp_resumidas = %s OR uf = %s;
+            """, (equipe_val, equipe_val, equipe_val))
+            eq_rows = cur.fetchall()
+            if eq_rows:
+                eq_row = eq_rows[0]
                 atp_res = eq_row.get("atp_resumidas") or eq_row.get("uf") or ""
                 nome_atp = eq_row.get("nome_atp") or f"Base {equipe_val}"
                 rotulo = f"{atp_res} - {equipe_val} • {nome_atp}" if atp_res else nome_atp
@@ -838,6 +855,7 @@ def get_tecnico_sla_segmentos(
                     "supervisor": eq_row.get("supervisor") or "",
                     "rotuloCompleto": rotulo
                 }
+                ct_list = list({str(r["ct_codigo"]) for r in eq_rows if r.get("ct_codigo")})
 
         if not ct_list and not id_tecnico and not sup_id and not equipe_val:
             cur.execute("""
@@ -924,8 +942,7 @@ def get_tecnico_sla_segmentos(
                 "TRIM(c.sla_status) != ''",
                 "(ch.gp_segmento IS NULL OR ch.gp_segmento != 'VAR')",
                 "(ch.tipo IS NULL OR ch.tipo NOT IN ('VISTORIA', 'VENDA DE SERVIÇOS', 'SOLICITAÇÃO DE ORÇAMENTO', 'ACOMPANHAMENTO GOV/CORP/TE'))",
-                "(c.texto_encerrado IS NULL OR c.texto_encerrado NOT ILIKE '%%CANCELAD%%')",
-                "c.chamado != 60006488287"
+                "(c.texto_encerrado IS NULL OR c.texto_encerrado NOT ILIKE '%%CANCELAD%%')"
             ]
             p_c: List[Any] = []
             if mesAno and mesAno not in ('Campanha Inteira', 'Média Final'):
@@ -942,25 +959,23 @@ def get_tecnico_sla_segmentos(
                     COUNT(*) as total_chamados,
                     COUNT(*) FILTER (
                         WHERE UPPER(TRIM(c.sla_status)) IN ('DENTRO', 'NO PRAZO')
-                           OR c.chamado = 80015143798
                     ) as no_prazo,
                     COUNT(*) FILTER (
                         WHERE UPPER(TRIM(c.sla_status)) NOT IN ('DENTRO', 'NO PRAZO')
-                          AND c.chamado != 80015143798
                     ) as fora_prazo,
                     COUNT(*) FILTER (
                         WHERE c.projeto LIKE 'H3-%%' OR UPPER(COALESCE(c.projeto, '')) LIKE '%%GOV%%' OR ch.gp_segmento = 'GOV'
                     ) as gov_total,
                     COUNT(*) FILTER (
                         WHERE (c.projeto LIKE 'H3-%%' OR UPPER(COALESCE(c.projeto, '')) LIKE '%%GOV%%' OR ch.gp_segmento = 'GOV')
-                          AND (UPPER(TRIM(c.sla_status)) IN ('DENTRO', 'NO PRAZO') OR c.chamado = 80015143798)
+                          AND UPPER(TRIM(c.sla_status)) IN ('DENTRO', 'NO PRAZO')
                     ) as gov_no_prazo,
                     COUNT(*) FILTER (
                         WHERE NOT (c.projeto LIKE 'H3-%%' OR UPPER(COALESCE(c.projeto, '')) LIKE '%%GOV%%' OR ch.gp_segmento = 'GOV')
                     ) as corp_total,
                     COUNT(*) FILTER (
                         WHERE NOT (c.projeto LIKE 'H3-%%' OR UPPER(COALESCE(c.projeto, '')) LIKE '%%GOV%%' OR ch.gp_segmento = 'GOV')
-                          AND (UPPER(TRIM(c.sla_status)) IN ('DENTRO', 'NO PRAZO') AND c.chamado != 80015143798)
+                          AND UPPER(TRIM(c.sla_status)) IN ('DENTRO', 'NO PRAZO')
                     ) as corp_no_prazo
                 FROM tb_chamado c
                 LEFT JOIN chamados ch ON ch.chamado = c.chamado::text
@@ -1019,8 +1034,6 @@ def get_tecnico_sla_segmentos(
             # Se chamados_sla não tiver registros para este centro de trabalho, faz fallback para tb_chamado
             if not res_equipe or res_equipe["total"]["totalChamados"] == 0:
                 res_equipe = _calc_segmentos("c.assistencia_centro_trabalho = ANY(%s)", [ct_list])
-        elif id_tecnico > 0 and res_indiv:
-            res_equipe = res_indiv
         else:
             if has_chamados_sla:
                 res_equipe = _calc_segmentos_from_chamados_sla(None, None)
@@ -1029,23 +1042,40 @@ def get_tecnico_sla_segmentos(
             if not res_equipe or res_equipe["total"]["totalChamados"] == 0:
                 res_equipe = _calc_segmentos("", [])
 
-        # Se não há individual (ex: id_tecnico == 0), individual espelha equipe
-        if not res_indiv or res_indiv["total"]["totalChamados"] == 0:
+        # Para visão de supervisão/geral (id_tecnico == 0), individual espelha o resultado agregado
+        if not id_tecnico or id_tecnico == 0:
             res_indiv = res_equipe
+        elif not res_indiv:
+            res_indiv = {
+                "total": {"totalChamados": 0, "noPrazo": 0, "sla": 0.0},
+                "gov": {"totalChamados": 0, "noPrazo": 0, "sla": 0.0},
+                "corp": {"totalChamados": 0, "noPrazo": 0, "sla": 0.0}
+            }
+
+        def _calc_pts(s_val: float) -> float:
+            if s_val >= 100.0:
+                return 33.5
+            if s_val >= 90.0:
+                return 29.0
+            return 0.0
+
+        pts_equipe = _calc_pts(res_equipe["total"]["sla"])
+        pts_indiv = _calc_pts(res_indiv["total"]["sla"])
 
         # Bloco raiz retornado: por padrão exibe equipe (ou individual se mode == 'individual')
-        if mode_str == 'individual':
-            bloco_raiz = res_indiv
-        else:
-            bloco_raiz = res_equipe if res_equipe["total"]["totalChamados"] > 0 else res_indiv
+        bloco_raiz = res_indiv if mode_str == 'individual' else res_equipe
 
         return {
             **bloco_raiz,
             "equipe": {
                 **res_equipe,
+                "pontos": pts_equipe,
                 "operacao": op_info
             },
-            "individual": res_indiv,
+            "individual": {
+                **res_indiv,
+                "pontos": pts_indiv
+            },
             "operacao": op_info
         }
 
@@ -1303,6 +1333,18 @@ def get_tecnico_pecas_distribuicao(
                 OR UPPER(COALESCE(p.codigo_solicitado_desc, '')) LIKE '%%UE20%%'
                 OR UPPER(COALESCE(p.codigo_solicitado_desc, '')) LIKE '%%URNA%%'
                 OR p.projeto IN ('H3-02956', 'H3-03509')
+                OR COALESCE(c.projeto, p.projeto, '') LIKE '%%4328%%'
+            )""",
+            """NOT (
+                (COALESCE(c.projeto, p.projeto, '') LIKE '%%3229%%' OR COALESCE(c.projeto, p.projeto, '') LIKE '%%3665%%')
+                AND (
+                    p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
+                    OR (p.grupo_mercadoria_desc = 'COMPONENTES TABLET' AND (COALESCE(p.codigo_aplicado_desc, '') ILIKE '%%FRONTAL%%' OR COALESCE(p.codigo_aplicado_desc, '') ILIKE '%%LCD%%' OR COALESCE(p.codigo_aplicado_desc, '') ILIKE '%%TOUCH%%'))
+                    OR (COALESCE(p.equipamento, '') IN ('SMART2CHIP', 'MESG2CHIP') AND (COALESCE(p.codigo_aplicado_desc, '') ILIKE '%%FRONTAL%%' OR COALESCE(p.codigo_aplicado_desc, '') ILIKE '%%LCD%%'))
+                    OR (COALESCE(p.subgrupo, '') IN ('Tela / LCD', 'LCD') AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'CABO%%' AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'ADES%%')
+                    OR (COALESCE(p.codigo_aplicado_desc, '') ILIKE 'LCD %%' AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'CABO%%' AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'ADES%%')
+                    OR (COALESCE(p.codigo_aplicado_desc, '') ILIKE 'DISPLAY %%' AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                )
             )""",
             """NOT (
                 UPPER(COALESCE(p.equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO')
@@ -1312,7 +1354,7 @@ def get_tecnico_pecas_distribuicao(
             "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%SEM NECESSIDADE%%'",
             "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A009%%'",
             "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%ORÇAMENTO%%'",
-            "UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'DIVERSOS')"
+            "UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')"
         ]
         pecas_params: List[Any] = [d_ini, d_fim]
 
@@ -1353,7 +1395,7 @@ def get_tecnico_pecas_distribuicao(
                 COUNT(*) FILTER (
                     WHERE NOT COALESCE(c.is_urna, false) 
                       AND NOT (UPPER(COALESCE(c.equipamento, '')) LIKE '%%URNA%%' OR c.projeto IN ('H3-02956', 'H3-03509'))
-                      AND NOT (c.projeto LIKE '%%3665%%' OR c.projeto LIKE '%%3229%%' OR c.projeto LIKE '%%4328%%')
+                      AND NOT (c.projeto LIKE '%%4328%%')
                 ) AS total_computadores 
             FROM tb_chamado c 
             WHERE {' AND '.join(ch_conds)};
@@ -1367,8 +1409,6 @@ def get_tecnico_pecas_distribuicao(
             SELECT 
                 COUNT(*) FILTER (WHERE 
                     p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
-                    OR (p.grupo_mercadoria_desc = 'COMPONENTES TABLET' AND (p.codigo_aplicado_desc ILIKE '%%FRONTAL%%' OR p.codigo_aplicado_desc ILIKE '%%LCD%%' OR p.codigo_aplicado_desc ILIKE '%%TOUCH%%'))
-                    OR (p.equipamento IN ('SMART2CHIP', 'MESG2CHIP') AND (p.codigo_aplicado_desc ILIKE '%%FRONTAL%%' OR p.codigo_aplicado_desc ILIKE '%%LCD%%'))
                     OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%%')
                     OR (p.codigo_aplicado_desc ILIKE 'LCD %%' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%%')
                     OR (p.codigo_aplicado_desc ILIKE 'DISPLAY %%' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
@@ -1384,8 +1424,7 @@ def get_tecnico_pecas_distribuicao(
                     OR p.codigo_aplicado_desc ILIKE 'HDD %%'
                 ) AS hd,
                 COUNT(*) FILTER (WHERE 
-                    p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA', 'PLM DE TABLET')
-                    OR (p.grupo_mercadoria_desc = 'PLM SMARTPHN P I' AND p.equipamento IN ('SMART2CHIP', 'MESG2CHIP'))
+                    p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA')
                     OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
                     OR (p.codigo_aplicado_desc ILIKE 'PLM %%' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
                 ) AS plm
@@ -1416,16 +1455,20 @@ def get_tecnico_pecas_distribuicao(
                     OR UPPER(COALESCE(p.cod_solic_desc, '')) LIKE '%%UE20%%'
                     OR UPPER(COALESCE(p.cod_solic_desc, '')) LIKE '%%URNA%%'
                 )""",
-                """NOT (
-                    UPPER(COALESCE(p.tipo_equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO')
-                    OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) IN ('PLM TERM PGTO PROD', 'TERM PGTO 1 CHIP', 'TERM PGTO 2 CHIP - CIELO')
-                    OR (UPPER(COALESCE(p.grupo_mercadoria_desc, '')) = 'COMP. SMART/MESSENG' AND p.tipo_equipamento NOT IN ('SMART2CHIP', 'MESG2CHIP', 'TABLET'))
-                )""",
                 "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%SEM NECESSIDADE%%'",
                 "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A009%%'",
                 "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%ORÇAMENTO%%'",
-                "UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'DIVERSOS')",
-                "NOT (COALESCE(c.projeto, '') LIKE '%%3665%%' OR COALESCE(c.projeto, '') LIKE '%%3229%%' OR COALESCE(c.projeto, '') LIKE '%%4328%%')"
+                "UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')",
+                "NOT (COALESCE(c.projeto, '') LIKE '%%4328%%')",
+                """NOT (
+                    (COALESCE(c.projeto, '') LIKE '%%3229%%' OR COALESCE(c.projeto, '') LIKE '%%3665%%')
+                    AND (
+                        p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
+                        OR (COALESCE(p.subgrupo, '') IN ('Tela / LCD', 'LCD') AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%%')
+                        OR (COALESCE(p.cod_aplic_desc, '') ILIKE 'LCD %%' AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%%')
+                        OR (COALESCE(p.cod_aplic_desc, '') ILIKE 'DISPLAY %%' AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
+                    )
+                )"""
             ]
             pecas_real_params: List[Any] = [d_ini, d_fim]
             if id_tecnico > 0 and nome_tec:
@@ -1444,15 +1487,13 @@ def get_tecnico_pecas_distribuicao(
                     WHERE assistencia_centro_trabalho IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP'))
                       AND NOT COALESCE(is_urna, false)
                       AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%%URNA%%' OR projeto IN ('H3-02956', 'H3-03509'))
-                      AND NOT (projeto LIKE '%%3665%%' OR projeto LIKE '%%3229%%' OR projeto LIKE '%%4328%%')
+                      AND NOT (projeto LIKE '%%4328%%')
                 )""")
 
             cur.execute(f"""
                 SELECT 
                     COUNT(*) FILTER (WHERE 
                         p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
-                        OR (p.grupo_mercadoria_desc = 'COMPONENTES TABLET' AND (p.cod_aplic_desc ILIKE '%%FRONTAL%%' OR p.cod_aplic_desc ILIKE '%%LCD%%' OR p.cod_aplic_desc ILIKE '%%TOUCH%%'))
-                        OR (p.tipo_equipamento IN ('SMART2CHIP', 'MESG2CHIP') AND (p.cod_aplic_desc ILIKE '%%FRONTAL%%' OR p.cod_aplic_desc ILIKE '%%LCD%%'))
                         OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.cod_aplic_desc NOT ILIKE 'CABO%%' AND p.cod_aplic_desc NOT ILIKE 'ADES%%')
                         OR (p.cod_aplic_desc ILIKE 'LCD %%' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND p.cod_aplic_desc NOT ILIKE 'CABO%%' AND p.cod_aplic_desc NOT ILIKE 'ADES%%')
                         OR (p.cod_aplic_desc ILIKE 'DISPLAY %%' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
@@ -1468,8 +1509,7 @@ def get_tecnico_pecas_distribuicao(
                         OR p.cod_aplic_desc ILIKE 'HDD %%'
                     ) AS hd,
                     COUNT(*) FILTER (WHERE 
-                        p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA', 'PLM DE TABLET')
-                        OR (p.grupo_mercadoria_desc = 'PLM SMARTPHN P I' AND p.tipo_equipamento IN ('SMART2CHIP', 'MESG2CHIP'))
+                        p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA')
                         OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
                         OR (p.cod_aplic_desc ILIKE 'PLM %%' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
                     ) AS plm

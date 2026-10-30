@@ -8,10 +8,10 @@ import { useDashboardCardsData } from '../../hooks/useDashboardCardsData';
 import {
   SlaTotalCard,
   CampanhaAtivaCard,
-  ChamadosEncerradosCard,
   PerdasFalhaTecnicaCard,
   ReincidenciasCard,
-  ConsumoPecasCard
+  ConsumoPecasCard,
+  TreinamentosCard
 } from './cards';
 import { SegmentoFilterPill, SegmentoType } from '../common/SegmentoFilterPill';
 
@@ -109,10 +109,10 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
         const fim = format(parseISO(campanhaInfo.dataFim), 'dd/MM/yyyy');
         return `${ini} a ${fim}`;
       } catch {
-        return '01/10 a 31/10/2026';
+        return '';
       }
     }
-    return '01/10 a 31/10/2026';
+    return '';
   }, [campanhaInfo]);
 
   const targetTecnicoId =
@@ -226,27 +226,48 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
         </div>
       </header>
 
-      {/* 2. GRID BENTO: 2 COLUNAS EM TELAS INTERMEDIÁRIAS (1024px-1279px) E 3 COLUNAS EM TELAS GRANDES (≥ 1280px) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-[1rem] sm:gap-[1.25rem] xl:gap-[1.5rem]">
-        {/* CARD 1: SLA total / Operação */}
-        <SlaTotalCard
-          slaTotal={
-            (slaSegmentosData.equipe?.total?.totalChamados ?? 0) > 0
-              ? (slaSegmentosData.equipe?.total?.sla ?? percentualSla)
-              : (slaSegmentosData.total?.totalChamados ?? 0) > 0
-                ? (slaSegmentosData.total?.sla ?? percentualSla)
-                : percentualSla
-          }
-          slaGov={slaSegmentosData.equipe?.gov?.sla ?? slaSegmentosData.gov?.sla}
-          slaCorp={slaSegmentosData.equipe?.corp?.sla ?? slaSegmentosData.corp?.sla}
+      {/* 2. GRID BENTO 4x2: ESTRUTURA HOMOLOGADA COM 4 COLUNAS E 2 LINHAS */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-[1rem] sm:gap-[1.25rem] xl:gap-[1.25rem]">
+        {/* LINHA 1 - COL-SPAN-3: Card Hero Superior (Pontuação, Campanha, Barras KPI e Atendimentos) */}
+        <CampanhaAtivaCard
+          className="xl:col-span-3"
+          campanhaInfo={campanhaInfo}
+          campanhaPeriodoFormatado={campanhaPeriodoFormatado}
+          selectedMonth={selectedMonth}
+          onSelectMonth={setSelectedMonth}
+          historicoMeses={metricas?.historico}
+          percentualSla={percentualSla}
+          pontosTotal={displayMetricas?.pontosTotal}
+          elegivel={displayMetricas?.elegivel}
           pontosSla={displayMetricas?.pontosSla}
-          slaIndividualTotal={
-            (slaSegmentosData.individual?.total?.totalChamados ?? 0) > 0
-              ? slaSegmentosData.individual?.total?.sla
-              : percentualSla
-          }
+          pontosReincidencia={displayMetricas?.pontosReincidencia}
+          pontosReincidenciaEquipe={displayMetricas?.pontosReincidenciaEquipe}
+          pontosPecas={displayMetricas?.pontosPecas}
+          pontosPerdidos={displayMetricas?.pontosPerdidos}
+          pontosTreinamento={displayMetricas?.pontosTreinamento}
+          chamadosData={chamadosData}
+          selectedDate={selectedDate}
+          onSelectDate={setSelectedDate}
+          onOpenHistoricoModal={onOpenHistoricoModal}
+          onOpenDetailsModal={onOpenDetailsModal}
+          onOpenSlaExplicacaoModal={onOpenSlaExplicacaoModal}
+          onOpenSlaModal={onOpenSlaModal}
+        />
+
+        {/* LINHA 1 - COL-SPAN-1: Card SLA da Operação */}
+        <SlaTotalCard
+          className="xl:col-span-1"
+          slaTotal={slaSegmentosData.equipe?.total?.sla ?? 0}
+          slaGov={slaSegmentosData.equipe?.gov?.sla}
+          slaCorp={slaSegmentosData.equipe?.corp?.sla}
+          pontosSla={slaSegmentosData.equipe?.pontos ?? displayMetricas?.pontosSla ?? 0}
+          slaIndividualTotal={slaSegmentosData.individual?.total?.sla ?? 0}
           slaIndividualGov={slaSegmentosData.individual?.gov?.sla}
           slaIndividualCorp={slaSegmentosData.individual?.corp?.sla}
+          pontosSlaIndividual={
+            slaSegmentosData.individual?.pontos ??
+            ((slaSegmentosData.individual?.total?.sla ?? 0) >= 100.0 ? 33.5 : (slaSegmentosData.individual?.total?.sla ?? 0) >= 90.0 ? 29.0 : 0.0)
+          }
           selectedSegmento={selectedSegmento}
           onSelectSegmento={setSelectedSegmento}
           canToggleMode={true}
@@ -256,31 +277,9 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
           onOpenDetailsModal={onOpenSlaExplicacaoModal || onOpenDetailsModal}
         />
 
-        {/* CARD 2: Campanha ativa */}
-        <CampanhaAtivaCard
-          campanhaInfo={campanhaInfo}
-          campanhaPeriodoFormatado={campanhaPeriodoFormatado}
-          selectedMonth={selectedMonth}
-          onSelectMonth={setSelectedMonth}
-          historicoMeses={metricas?.historico}
-          percentualSla={percentualSla}
-          pontosTotal={displayMetricas?.pontosTotal}
-          elegivel={displayMetricas?.elegivel}
-          onOpenDetailsModal={onOpenDetailsModal}
-          onOpenSlaModal={onOpenDetailsModal}
-        />
-
-        {/* CARD 3: Chamados encerrados & Mini Calendário */}
-        <ChamadosEncerradosCard
-          mesAnoLabel={mesAnoLabel}
-          chamadosData={chamadosData}
-          selectedDate={selectedDate}
-          onSelectDate={setSelectedDate}
-          onOpenHistoricoModal={onOpenHistoricoModal}
-        />
-
-        {/* CARD 4: Perdas - Falha técnica */}
+        {/* LINHA 2 - CARD 1 (COL-SPAN-1): Perdas - Falha técnica */}
         <PerdasFalhaTecnicaCard
+          className="xl:col-span-1"
           percentualPerdidos={percentualPerdidos}
           perdasQtd={selectedSegmento !== 'Total' || perdasChartTotal > 0 ? perdasChartTotal : displayMetricas.perdasQtd}
           pontosPerdidos={displayMetricas?.pontosPerdidos}
@@ -288,8 +287,9 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
           onOpenPerdasModal={onOpenPerdasModal}
         />
 
-        {/* CARD 4: Reincidências */}
+        {/* LINHA 2 - CARD 2 (COL-SPAN-1): Reincidências */}
         <ReincidenciasCard
+          className="xl:col-span-1"
           percentualReincidencia={percentualReincidenciaFinal}
           reincidenciaQtd={
             selectedSegmento !== 'Total'
@@ -307,13 +307,19 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
           onOpenReincidentesModal={onOpenReincidentesModal}
         />
 
-        {/* CARD 6: Consumo de peças */}
+        {/* LINHA 2 - CARD 3 (COL-SPAN-1): Consumo de peças */}
         <ConsumoPecasCard
+          className="xl:col-span-1"
           totalPecasElegiveis={pecasDistribuicao.totalPecasElegiveis}
           percentualConsumo={pecasDistribuicao.percentualConsumo}
           pontosPecas={displayMetricas?.pontosPecas}
           pecasChart={pecasDistribuicao.categorias}
           onOpenPecasModal={onOpenPecasModal}
+        />
+
+        {/* LINHA 2 - CARD 4 (COL-SPAN-1): Treinamentos */}
+        <TreinamentosCard
+          className="xl:col-span-1"
         />
       </div>
     </div>

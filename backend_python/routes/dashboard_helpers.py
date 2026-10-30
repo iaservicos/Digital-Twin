@@ -59,7 +59,11 @@ def carregar_lookup_bases() -> Dict[str, str]:
     return lookup
 
 def resolver_intervalo_datas(cur, mesAno: Optional[Any]) -> Tuple[datetime, datetime]:
-    """Retorna (data_inicio, data_fim) para queries de agregação em tb_chamado, tb_consumo_peca, reincidentes."""
+    """Retorna (data_inicio, data_fim) dinamicamente a partir do PostgreSQL ou parâmetro mesAno."""
+    cur.execute("SELECT data_inicio, data_fim FROM tb_campanha WHERE ativa = true ORDER BY id_campanha DESC LIMIT 1;")
+    camp = cur.fetchone()
+    ano_default = camp["data_inicio"].year if camp and camp.get("data_inicio") else datetime.now().year
+
     mes_str = (mesAno if isinstance(mesAno, str) else "") or ""
     mes_lower = mes_str.strip().lower()
 
@@ -83,21 +87,25 @@ def resolver_intervalo_datas(cur, mesAno: Optional[Any]) -> Tuple[datetime, date
         except Exception:
             pass
 
-    if "jul" in mes_lower or "2026-07" in mes_lower or mes_lower == "7":
-        return datetime(2026, 7, 1, 0, 0, 0), datetime(2026, 7, 31, 23, 59, 59, 999999)
-    elif "ago" in mes_lower or "2026-08" in mes_lower or mes_lower == "8":
-        return datetime(2026, 8, 1, 0, 0, 0), datetime(2026, 8, 31, 23, 59, 59, 999999)
-    elif "set" in mes_lower or "2026-09" in mes_lower or mes_lower == "9":
-        return datetime(2026, 9, 1, 0, 0, 0), datetime(2026, 9, 30, 23, 59, 59, 999999)
-    elif "out" in mes_lower or "2026-10" in mes_lower or mes_lower == "10":
-        return datetime(2026, 10, 1, 0, 0, 0), datetime(2026, 10, 31, 23, 59, 59, 999999)
+    # Mapeamento textual de meses com resolução dinâmica de ano
+    mapa_meses = {
+        "jan": 1, "fev": 2, "mar": 3, "abr": 4, "mai": 5, "jun": 6,
+        "jul": 7, "ago": 8, "set": 9, "out": 10, "nov": 11, "dez": 12
+    }
+    ano_match = re.search(r'\b(20\d\d)\b', mes_str)
+    ano_alvo = int(ano_match.group(1)) if ano_match else ano_default
 
-    cur.execute("SELECT data_inicio, data_fim FROM tb_campanha WHERE ativa = true ORDER BY id_campanha DESC LIMIT 1;")
-    camp = cur.fetchone()
+    for prefixo, num_mes in mapa_meses.items():
+        if prefixo in mes_lower or mes_lower == str(num_mes):
+            _, last_day = calendar.monthrange(ano_alvo, num_mes)
+            return datetime(ano_alvo, num_mes, 1, 0, 0, 0), datetime(ano_alvo, num_mes, last_day, 23, 59, 59, 999999)
+
     if camp and camp.get("data_inicio") and camp.get("data_fim"):
         return datetime.combine(camp["data_inicio"], datetime.min.time()), datetime.combine(camp["data_fim"], datetime.max.time())
 
-    return datetime(2026, 9, 1, 0, 0, 0), datetime(2026, 9, 30, 23, 59, 59, 999999)
+    hoje = datetime.now()
+    _, last_day = calendar.monthrange(hoje.year, hoje.month)
+    return datetime(hoje.year, hoje.month, 1, 0, 0, 0), datetime(hoje.year, hoje.month, last_day, 23, 59, 59, 999999)
 
 def safe_int(val: Any) -> Optional[int]:
     if val is None:

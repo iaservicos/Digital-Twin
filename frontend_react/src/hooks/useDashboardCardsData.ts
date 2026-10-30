@@ -27,11 +27,13 @@ export interface SlaSegmentosPayload {
     gov: SlaSegmentoItem;
     corp: SlaSegmentoItem;
     operacao?: SlaOperacaoInfo;
+    pontos?: number;
   };
   individual?: {
     total: SlaSegmentoItem;
     gov: SlaSegmentoItem;
     corp: SlaSegmentoItem;
+    pontos?: number;
   };
   operacao?: SlaOperacaoInfo;
 }
@@ -81,7 +83,19 @@ export function useDashboardCardsData({
   const [slaSegmentosData, setSlaSegmentosData] = useState<SlaSegmentosPayload>({
     total: { totalChamados: 0, noPrazo: 0, sla: defaultSla },
     gov: { totalChamados: 0, noPrazo: 0, sla: defaultSla },
-    corp: { totalChamados: 0, noPrazo: 0, sla: defaultSla }
+    corp: { totalChamados: 0, noPrazo: 0, sla: defaultSla },
+    equipe: {
+      total: { totalChamados: 0, noPrazo: 0, sla: defaultSla },
+      gov: { totalChamados: 0, noPrazo: 0, sla: defaultSla },
+      corp: { totalChamados: 0, noPrazo: 0, sla: defaultSla },
+      pontos: 0
+    },
+    individual: {
+      total: { totalChamados: 0, noPrazo: 0, sla: defaultSla },
+      gov: { totalChamados: 0, noPrazo: 0, sla: defaultSla },
+      corp: { totalChamados: 0, noPrazo: 0, sla: defaultSla },
+      pontos: 0
+    }
   });
 
   // 2. Perdas Semanais
@@ -137,11 +151,8 @@ export function useDashboardCardsData({
     if (segmento && segmento !== 'Total') {
       params.segmento = segmento;
     }
-    if (slaMode) {
-      params.mode = slaMode;
-    }
     return params;
-  }, [selectedMonth, idSupervisor, equipe, segmento, slaMode]);
+  }, [selectedMonth, idSupervisor, equipe, segmento]);
 
   // Determina o endpoint base: /dashboard/tecnico/{id} ou /dashboard/tecnico/0 para supervisor
   const getTecnicoEndpointId = useCallback(() => {

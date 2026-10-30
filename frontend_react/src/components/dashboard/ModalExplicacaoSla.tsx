@@ -1,15 +1,61 @@
-import React from 'react';
-import { ShieldCheck, CheckCircle2, AlertTriangle, XCircle, Award, Target, Zap } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { ShieldCheck, CheckCircle2, AlertTriangle, XCircle, Award, Target, Zap, Loader2 } from 'lucide-react';
+import { api } from '../../services/api';
 
 interface ModalExplicacaoSlaProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
+interface FaixaRegra {
+  idFaixa: number;
+  valorMinimo: number;
+  valorMaximo: number;
+  pontosObtidos: number;
+}
+
 export const ModalExplicacaoSla: React.FC<ModalExplicacaoSlaProps> = ({
   isOpen,
   onClose
 }) => {
+  const [faixas, setFaixas] = useState<FaixaRegra[]>([]);
+  const [pesoPercentual, setPesoPercentual] = useState<number>(33.5);
+  const [metaPercentual, setMetaPercentual] = useState<number>(90.0);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    let mounted = true;
+    setLoading(true);
+
+    Promise.allSettled([
+      api.get('/regras'),
+      api.get('/regras/1/faixas')
+    ]).then(([regrasRes, faixasRes]) => {
+      if (!mounted) return;
+      if (regrasRes.status === 'fulfilled' && Array.isArray(regrasRes.value.data)) {
+        const slaRegra = regrasRes.value.data.find((r: any) => r.idRegra === 1 || r.nomeIndicador?.toLowerCase().includes('sla'));
+        if (slaRegra) {
+          if (slaRegra.pesoPercentual) setPesoPercentual(slaRegra.pesoPercentual);
+          if (slaRegra.metaPercentual) {
+            const m = slaRegra.metaPercentual > 1 ? slaRegra.metaPercentual : slaRegra.metaPercentual * 100;
+            setMetaPercentual(m);
+          }
+        }
+      }
+      if (faixasRes.status === 'fulfilled' && Array.isArray(faixasRes.value.data) && faixasRes.value.data.length > 0) {
+        setFaixas(faixasRes.value.data);
+      }
+    }).finally(() => {
+      if (mounted) setLoading(false);
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   return (
@@ -28,7 +74,7 @@ export const ModalExplicacaoSla: React.FC<ModalExplicacaoSlaProps> = ({
                   <Target size={11} /> SLA Operacional
                 </span>
                 <span className="text-xs text-light-text-muted dark:text-text-muted font-medium">
-                  • Peso: 33,5 pontos no Programa Brilha+
+                  • Peso: {pesoPercentual.toFixed(1).replace('.', ',')} pontos no Programa Brilha+
                 </span>
               </div>
               <h2 className="text-xl font-bold text-light-text-main dark:text-text-main">
@@ -78,7 +124,7 @@ export const ModalExplicacaoSla: React.FC<ModalExplicacaoSlaProps> = ({
                 </p>
               </div>
               <div className="mt-3 pt-2 border-t border-light-border dark:border-border/40 text-[11px] font-semibold text-emerald-500">
-                Garante pontuação máxima de 33,5 pontos no Brilha+
+                Garante pontuação máxima de {pesoPercentual.toFixed(1).replace('.', ',')} pontos no Brilha+
               </div>
             </div>
           </div>
@@ -88,7 +134,7 @@ export const ModalExplicacaoSla: React.FC<ModalExplicacaoSlaProps> = ({
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-bold text-light-text-main dark:text-text-main uppercase tracking-wider flex items-center gap-2">
                 <Target size={15} className="text-primary" />
-                Faixas Oficiais de Pontuação (Meta: ≥ 90%)
+                Faixas Oficiais de Pontuação (Meta: ≥ {metaPercentual.toFixed(0)}%)
               </h3>
               <span className="text-[11px] text-light-text-muted dark:text-text-muted font-medium">
                 Indicador com maior peso na matriz de pontos
@@ -106,65 +152,138 @@ export const ModalExplicacaoSla: React.FC<ModalExplicacaoSlaProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-light-border dark:divide-border/40 text-xs bg-light-surface/30 dark:bg-surface/30">
-                  {/* Faixa 1: >= 100% */}
-                  <tr className="hover:bg-light-background/60 dark:hover:bg-surface-elevated/50 transition-colors">
-                    <td className="p-3.5 font-bold text-light-text-main dark:text-text-main">
-                      <span className="text-sm text-emerald-500 font-black">≥ 100,0%</span>
-                    </td>
-                    <td className="p-3.5 text-center">
-                      <span className="inline-block px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-black text-sm shadow-xs">
-                        33,5 pts
-                      </span>
-                    </td>
-                    <td className="p-3.5 text-center">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 text-[11px] font-bold">
-                        <CheckCircle2 size={13} /> Superação
-                      </span>
-                    </td>
-                    <td className="p-3.5 text-light-text-secondary dark:text-text-muted">
-                      Pontuação máxima por excelência operacional e superação absoluta do prazo contratual em todos os chamados.
-                    </td>
-                  </tr>
+                  {loading && faixas.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="p-6 text-center text-xs text-light-text-muted dark:text-text-muted">
+                        <div className="flex items-center justify-center gap-2">
+                          <Loader2 size={16} className="animate-spin text-primary" />
+                          <span>Carregando faixas da campanha do PostgreSQL...</span>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : faixas.length > 0 ? (
+                    <>
+                      {faixas.map((f, idx) => {
+                        const minPct = (f.valorMinimo > 1 ? f.valorMinimo : f.valorMinimo * 100).toFixed(1);
+                        const maxPct = (f.valorMaximo > 1 ? f.valorMaximo : f.valorMaximo * 100).toFixed(1);
+                        const isSuperacao = f.valorMinimo >= 1.0;
+                        const isAtingida = f.valorMinimo >= 0.9 && !isSuperacao;
+                        const faixaLabel = isSuperacao
+                          ? `≥ ${minPct}%`
+                          : `${minPct}% a ${maxPct}%`;
 
-                  {/* Faixa 2: 90% a 99.9% */}
-                  <tr className="hover:bg-light-background/60 dark:hover:bg-surface-elevated/50 transition-colors">
-                    <td className="p-3.5 font-bold text-light-text-main dark:text-text-main">
-                      <span className="text-sm text-primary font-black">90,0% a 99,9%</span>
-                    </td>
-                    <td className="p-3.5 text-center">
-                      <span className="inline-block px-3 py-1 rounded-full bg-primary/15 border border-primary/30 text-primary font-black text-sm shadow-xs">
-                        29,0 pts
-                      </span>
-                    </td>
-                    <td className="p-3.5 text-center">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-bold">
-                        <CheckCircle2 size={13} /> Meta Atingida
-                      </span>
-                    </td>
-                    <td className="p-3.5 text-light-text-secondary dark:text-text-muted">
-                      Meta padrão da campanha atingida com sucesso, assegurando excelente nível de serviço aos clientes.
-                    </td>
-                  </tr>
-
-                  {/* Faixa 3: < 90% */}
-                  <tr className="hover:bg-light-background/60 dark:hover:bg-surface-elevated/50 transition-colors">
-                    <td className="p-3.5 font-bold text-light-text-main dark:text-text-main">
-                      <span className="text-sm text-rose-500 font-black">&lt; 90,0%</span>
-                    </td>
-                    <td className="p-3.5 text-center">
-                      <span className="inline-block px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-400 font-black text-sm shadow-xs">
-                        0,0 pt
-                      </span>
-                    </td>
-                    <td className="p-3.5 text-center">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-500/10 text-rose-500 text-[11px] font-bold">
-                        <AlertTriangle size={13} /> Abaixo da Meta
-                      </span>
-                    </td>
-                    <td className="p-3.5 text-light-text-secondary dark:text-text-muted">
-                      Abaixo do gatilho regulamentar da equipe (≥ 90,0%). Nenhum ponto é pontuado neste KPI durante o ciclo.
-                    </td>
-                  </tr>
+                        return (
+                          <tr key={f.idFaixa || idx} className="hover:bg-light-background/60 dark:hover:bg-surface-elevated/50 transition-colors">
+                            <td className="p-3.5 font-bold text-light-text-main dark:text-text-main">
+                              <span className={`text-sm font-black ${isSuperacao ? 'text-emerald-500' : isAtingida ? 'text-primary' : 'text-amber-500'}`}>
+                                {faixaLabel}
+                              </span>
+                            </td>
+                            <td className="p-3.5 text-center">
+                              <span className={`inline-block px-3 py-1 rounded-full font-black text-sm shadow-xs ${
+                                isSuperacao
+                                  ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                                  : isAtingida
+                                    ? 'bg-primary/15 border border-primary/30 text-primary'
+                                    : 'bg-amber-500/15 border border-amber-500/30 text-amber-500'
+                              }`}>
+                                {f.pontosObtidos.toFixed(1).replace('.', ',')} pts
+                              </span>
+                            </td>
+                            <td className="p-3.5 text-center">
+                              <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                isSuperacao ? 'bg-emerald-500/10 text-emerald-500' : isAtingida ? 'bg-primary/10 text-primary' : 'bg-amber-500/10 text-amber-500'
+                              }`}>
+                                <CheckCircle2 size={13} /> {isSuperacao ? 'Superação' : isAtingida ? 'Meta Atingida' : 'Parcial'}
+                              </span>
+                            </td>
+                            <td className="p-3.5 text-light-text-secondary dark:text-text-muted">
+                              {isSuperacao
+                                ? 'Pontuação máxima por excelência operacional e superação absoluta do prazo contratual em todos os chamados.'
+                                : isAtingida
+                                  ? 'Meta padrão da campanha atingida com sucesso, assegurando excelente nível de serviço aos clientes.'
+                                  : 'Faixa complementar de SLA cadastrada no programa.'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      <tr className="hover:bg-light-background/60 dark:hover:bg-surface-elevated/50 transition-colors">
+                        <td className="p-3.5 font-bold text-light-text-main dark:text-text-main">
+                          <span className="text-sm text-rose-500 font-black">&lt; {metaPercentual.toFixed(1)}%</span>
+                        </td>
+                        <td className="p-3.5 text-center">
+                          <span className="inline-block px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-400 font-black text-sm shadow-xs">
+                            0,0 pt
+                          </span>
+                        </td>
+                        <td className="p-3.5 text-center">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-500/10 text-rose-500 text-[11px] font-bold">
+                            <AlertTriangle size={13} /> Abaixo da Meta
+                          </span>
+                        </td>
+                        <td className="p-3.5 text-light-text-secondary dark:text-text-muted">
+                          Abaixo do gatilho regulamentar da equipe (≥ {metaPercentual.toFixed(1)}%). Nenhum ponto é pontuado neste KPI durante o ciclo.
+                        </td>
+                      </tr>
+                    </>
+                  ) : (
+                    <>
+                      <tr className="hover:bg-light-background/60 dark:hover:bg-surface-elevated/50 transition-colors">
+                        <td className="p-3.5 font-bold text-light-text-main dark:text-text-main">
+                          <span className="text-sm text-emerald-500 font-black">≥ 100,0%</span>
+                        </td>
+                        <td className="p-3.5 text-center">
+                          <span className="inline-block px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-black text-sm shadow-xs">
+                            33,5 pts
+                          </span>
+                        </td>
+                        <td className="p-3.5 text-center">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 text-[11px] font-bold">
+                            <CheckCircle2 size={13} /> Superação
+                          </span>
+                        </td>
+                        <td className="p-3.5 text-light-text-secondary dark:text-text-muted">
+                          Pontuação máxima por excelência operacional e superação absoluta do prazo contratual em todos os chamados.
+                        </td>
+                      </tr>
+                      <tr className="hover:bg-light-background/60 dark:hover:bg-surface-elevated/50 transition-colors">
+                        <td className="p-3.5 font-bold text-light-text-main dark:text-text-main">
+                          <span className="text-sm text-primary font-black">90,0% a 99,9%</span>
+                        </td>
+                        <td className="p-3.5 text-center">
+                          <span className="inline-block px-3 py-1 rounded-full bg-primary/15 border border-primary/30 text-primary font-black text-sm shadow-xs">
+                            29,0 pts
+                          </span>
+                        </td>
+                        <td className="p-3.5 text-center">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-bold">
+                            <CheckCircle2 size={13} /> Meta Atingida
+                          </span>
+                        </td>
+                        <td className="p-3.5 text-light-text-secondary dark:text-text-muted">
+                          Meta padrão da campanha atingida com sucesso, assegurando excelente nível de serviço aos clientes.
+                        </td>
+                      </tr>
+                      <tr className="hover:bg-light-background/60 dark:hover:bg-surface-elevated/50 transition-colors">
+                        <td className="p-3.5 font-bold text-light-text-main dark:text-text-main">
+                          <span className="text-sm text-rose-500 font-black">&lt; 90,0%</span>
+                        </td>
+                        <td className="p-3.5 text-center">
+                          <span className="inline-block px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-400 font-black text-sm shadow-xs">
+                            0,0 pt
+                          </span>
+                        </td>
+                        <td className="p-3.5 text-center">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-500/10 text-rose-500 text-[11px] font-bold">
+                            <AlertTriangle size={13} /> Abaixo da Meta
+                          </span>
+                        </td>
+                        <td className="p-3.5 text-light-text-secondary dark:text-text-muted">
+                          Abaixo do gatilho regulamentar da equipe (≥ 90,0%). Nenhum ponto é pontuado neste KPI durante o ciclo.
+                        </td>
+                      </tr>
+                    </>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -177,7 +296,7 @@ export const ModalExplicacaoSla: React.FC<ModalExplicacaoSlaProps> = ({
               <strong className="text-amber-600 dark:text-amber-400 font-bold block mb-0.5">
                 Regra Importante do Gatilho de Equipe:
               </strong>
-              Para pontuar no indicador de SLA, a base operacional da equipe deve atingir no mínimo <strong>90,0%</strong> de SLA no mês de apuração. Quando a equipe atinge o gatilho, a pontuação individual de cada colaborador é validada de acordo com as faixas contratuais.
+              Para pontuar no indicador de SLA, a base operacional da equipe deve atingir no mínimo <strong>{metaPercentual.toFixed(1).replace('.', ',')}%</strong> de SLA no mês de apuração. Quando a equipe atinge o gatilho, a pontuação individual de cada colaborador é validada de acordo com as faixas contratuais.
             </div>
           </div>
 

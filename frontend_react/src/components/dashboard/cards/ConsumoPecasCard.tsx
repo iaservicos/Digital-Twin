@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { BentoCard } from '../../ui/BentoCard';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, XCircle } from 'lucide-react';
 
 export interface ConsumoPecasCardProps {
   totalPecasElegiveis: number;
@@ -32,8 +32,15 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
     if (percentualConsumo !== undefined) {
       return percentualConsumo <= 25.0 ? 13.5 : 0.0;
     }
-    return 13.5;
+    return 0.0;
   }, [pontosPecas, percentualConsumo]);
+
+  const statusColorClass = useMemo(() => {
+    const pct = percentualConsumo ?? 0;
+    if (pct <= 25.0) return 'text-emerald-500 dark:text-emerald-400';
+    if (pct <= 30.0) return 'text-amber-500 dark:text-amber-400';
+    return 'text-rose-500 dark:text-rose-400';
+  }, [percentualConsumo]);
 
   return (
     <BentoCard
@@ -46,33 +53,38 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
           <div className="inline-flex items-center px-[0.625rem] py-[0.1875rem] rounded-full bg-light-surface-elevated/90 dark:bg-surface-elevated/80 border border-light-border dark:border-white/10 text-[0.6875rem] sm:text-[0.75rem] font-bold text-light-text-main dark:text-text-main shadow-xs">
             Consumo de peças on-site
           </div>
-          {/* Badge de Pontuação Oficial */}
-          <div className="inline-flex items-center gap-[0.25rem] px-[0.5rem] py-[0.1875rem] rounded-full bg-primary/10 border border-primary/25 text-primary text-[0.6875rem] sm:text-[0.75rem] font-black shadow-xs">
-            <span>{pontosCalculados.toFixed(1)}</span>
-            <span className="text-[0.5625rem] sm:text-[0.625rem] text-light-text-muted dark:text-text-muted font-normal">/ 13,5 pts</span>
-          </div>
         </div>
 
-        <div className="flex items-center gap-[0.375rem] shrink-0">
-          <span className="text-[0.625rem] sm:text-[0.6875rem] text-primary font-bold whitespace-nowrap">
-            {totalPecasElegiveis} {totalPecasElegiveis === 1 ? 'peça' : 'peças'}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenPecasModal();
+          }}
+          className="w-[1.75rem] h-[1.75rem] sm:w-[2rem] sm:h-[2rem] rounded-full bg-light-surface-elevated dark:bg-surface-elevated hover:bg-primary/20 text-light-text-muted dark:text-text-muted hover:text-primary flex items-center justify-center transition-colors cursor-pointer border border-light-border dark:border-border shrink-0"
+          title="Ver detalhamento de peças da campanha"
+        >
+          <ArrowUpRight size={15} />
+        </button>
+      </div>
+
+      {/* Métrica em Destaque: Porcentagem Total e Status */}
+      <div className="pt-[0.375rem]">
+        <div className="flex items-baseline gap-[0.375rem] sm:gap-[0.5rem] flex-wrap">
+          <p className={`text-[1.625rem] sm:text-[1.875rem] 2xl:text-[2.25rem] font-black tracking-tight leading-none ${statusColorClass}`}>
+            {percentualConsumo !== undefined ? `${percentualConsumo.toFixed(1)}%` : '0.0%'}
+          </p>
+          <span className="text-[0.6875rem] sm:text-[0.75rem] text-light-text-muted dark:text-text-muted font-semibold">
+            ({totalPecasElegiveis} {totalPecasElegiveis === 1 ? 'peça trocada' : 'peças trocadas'})
           </span>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenPecasModal();
-            }}
-            className="w-[1.75rem] h-[1.75rem] sm:w-[2rem] sm:h-[2rem] rounded-full bg-light-surface-elevated dark:bg-surface-elevated hover:bg-primary/20 text-light-text-muted dark:text-text-muted hover:text-primary flex items-center justify-center transition-colors cursor-pointer border border-light-border dark:border-border"
-            title="Ver detalhamento de peças da campanha"
-          >
-            <ArrowUpRight size={15} />
-          </button>
         </div>
+        <p className="text-[0.625rem] sm:text-[0.6875rem] text-light-text-muted dark:text-text-muted font-medium mt-[0.25rem] leading-snug">
+          Taxa de Consumo em Atendimentos
+        </p>
       </div>
 
       {/* Histograma Vertical das 4 Peças: Tela LCD, SSD, HD e PLM */}
-      <div className="flex items-end justify-between gap-[0.5rem] sm:gap-[0.75rem] h-[9rem] 2xl:h-[10rem] pt-[0.75rem] pb-[0.25rem]">
+      <div className="flex items-end justify-between gap-[0.5rem] sm:gap-[0.75rem] h-[7rem] 2xl:h-[8rem] pt-[0.25rem] pb-[0.25rem]">
         {pecasChart.map((peca) => {
           const isHighlight = peca.qtd > 0 && peca.qtd === maxPecaQtd;
           const barHeightPct =
@@ -94,7 +106,7 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
               </span>
 
               {/* Barra com Gradiente */}
-              <div className="w-full bg-light-surface-elevated/70 dark:bg-surface-elevated/40 rounded-t-[0.5rem] p-[0.125rem] flex items-end justify-center h-[5.5rem] 2xl:h-[6.5rem]">
+              <div className="w-full bg-light-surface-elevated/70 dark:bg-surface-elevated/40 rounded-t-[0.5rem] p-[0.125rem] flex items-end justify-center h-[4.25rem] 2xl:h-[5rem]">
                 <div
                   className={`w-full rounded-t-[0.375rem] transition-all duration-700 ease-out ${
                     isHighlight
@@ -108,7 +120,7 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
               </div>
 
               <span
-                className="text-[0.5625rem] sm:text-[0.625rem] font-bold text-light-text-muted dark:text-text-muted truncate max-w-[3.5rem] sm:max-w-[4rem] text-center mt-[0.375rem]"
+                className="text-[0.5625rem] sm:text-[0.625rem] font-bold text-light-text-muted dark:text-text-muted truncate max-w-[3.5rem] sm:max-w-[4rem] text-center mt-[0.25rem]"
                 title={displayName}
               >
                 {displayName}
@@ -118,27 +130,22 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
         })}
       </div>
 
+      {/* Rodapé Padronizado: Pílula de Status com Meta + Pontuação */}
       <div className="pt-[0.5rem] border-t border-light-border dark:border-border/60 flex items-center justify-between text-[0.6875rem] sm:text-[0.75rem] gap-[0.5rem]">
-        <div className="flex items-center gap-[0.375rem] min-w-0">
-          <span
-            className={`w-[0.5rem] h-[0.5rem] rounded-full shrink-0 ${
-              pontosCalculados > 0
-                ? 'bg-emerald-400 shadow-[0_0_6px_#10b981]'
-                : 'bg-amber-400 shadow-[0_0_6px_#fbbf24]'
-            }`}
-          ></span>
-          <span
-            className={`font-semibold truncate ${
-              pontosCalculados > 0
-                ? 'text-emerald-500 dark:text-emerald-400'
-                : 'text-amber-500 dark:text-amber-400'
-            }`}
-          >
-            {pontosCalculados > 0
-              ? (percentualConsumo !== undefined ? `Meta Atingida (${percentualConsumo.toFixed(1)}% ≤ 25,0%)` : 'Meta Atingida (≤ 25,0%)')
-              : (percentualConsumo !== undefined ? `Acima da Meta (${percentualConsumo.toFixed(1)}% > 25,0%)` : 'Acima da Meta (> 25,0%)')}
+        {/* Pílula de Status com Meta Integrada */}
+        {pontosCalculados > 0 ? (
+          <span className="inline-flex items-center gap-[0.3125rem] px-[0.5625rem] py-[0.1875rem] rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-bold text-[0.6875rem] shadow-xs">
+            <CheckCircle2 size={12} />
+            <span>Meta Atingida (≤ 25.0%)</span>
           </span>
-        </div>
+        ) : (
+          <span className="inline-flex items-center gap-[0.3125rem] px-[0.5625rem] py-[0.1875rem] rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 font-bold text-[0.6875rem] shadow-xs">
+            <XCircle size={12} />
+            <span>Acima da Meta (≤ 25.0%)</span>
+          </span>
+        )}
+
+        {/* Pontuação */}
         <span
           className={`font-black shrink-0 ${
             pontosCalculados > 0 ? 'text-primary' : 'text-amber-500 dark:text-amber-400'

@@ -59,57 +59,23 @@ const formatProjeto = (proj?: string | null): string => {
   return 'Corporativo';
 };
 
-// Helper para obter a cidade limpa da base ATP (ex: Rio de Janeiro, São Paulo, Curitiba, etc.)
+// Helper para obter a cidade limpa da base ATP vinda do PostgreSQL
 const formatCidadeBase = (assistenciaNome?: string | null, ctCodigo?: string | null): string => {
   const ct = String(ctCodigo || '').trim();
-  const nome = String(assistenciaNome || '').trim().toUpperCase();
+  const nome = String(assistenciaNome || '').trim();
 
-  const ctMap: Record<string, string> = {
-    '2791005': 'Curitiba',
-    '2791006': 'Belo Horizonte',
-    '2791040': 'São Paulo',
-    '7004721': 'Brasília',
-    '7004722': 'Brasília',
-    '7812231': 'Porto Alegre',
-    '8788160': 'Salvador',
-    '8788601': 'Goiânia',
-    '8788711': 'Fortaleza',
-    '8789471': 'Rio de Janeiro',
-    '89000650': 'Manaus',
-    '89000940': 'Fortaleza',
-    '89001630': 'Rio de Janeiro',
-    '89001910': 'Porto Velho',
-    '89007090': 'Recife',
-    '89007091': 'Maceió',
-    '89009100': 'João Pessoa',
-    '89009120': 'Palmas',
-    '89009160': 'Natal',
-    '89009511': 'Cuiabá',
-    '89009670': 'Florianópolis'
-  };
+  if (!nome || nome === '-') {
+    return ct ? `CT ${ct}` : 'Base Operacional';
+  }
 
-  if (ct && ctMap[ct]) return ctMap[ct];
-
+  // Extração se contiver parênteses ex: "ICLIENT INFORMATICA - (RIO DE JANEIRO)"
   const matchParen = nome.match(/\(([^)]+)\)/);
   if (matchParen && matchParen[1]) {
     const rawCity = matchParen[1].trim();
     return rawCity.charAt(0).toUpperCase() + rawCity.slice(1).toLowerCase();
   }
 
-  if (nome.includes('RIO DE JANEIRO') || nome.includes('ICLIENT')) return 'Rio de Janeiro';
-  if (nome.includes('CURITIBA')) return 'Curitiba';
-  if (nome.includes('BELO HORIZONTE') || nome.includes('POSITIVO MG')) return 'Belo Horizonte';
-  if (nome.includes('SÃO PAULO') || nome.includes('SAO PAULO') || nome.includes('POSITIVO SP')) return 'São Paulo';
-  if (nome.includes('PORTO ALEGRE') || nome.includes('METHA')) return 'Porto Alegre';
-  if (nome.includes('SALVADOR') || nome.includes('FULL TIME')) return 'Salvador';
-  if (nome.includes('BRASILIA') || nome.includes('PC LINK')) return 'Brasília';
-  if (nome.includes('FORTALEZA') || nome.includes('FIELD CE')) return 'Fortaleza';
-  if (nome.includes('MANAUS') || nome.includes('FIELD AM')) return 'Manaus';
-  if (nome.includes('RECIFE') || nome.includes('FIELD PE')) return 'Recife';
-  if (nome.includes('GOIANIA') || nome.includes('CM DIGITAL')) return 'Goiânia';
-  if (nome.includes('FLORIANOPOLIS') || nome.includes('FLORIANÓPOLIS')) return 'Florianópolis';
-
-  return assistenciaNome || ctCodigo || 'Base Local';
+  return nome;
 };
 
 export const ModalChamadosSlaPerdidos: React.FC<ModalChamadosSlaPerdidosProps> = ({

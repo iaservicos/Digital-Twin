@@ -908,6 +908,7 @@ export default function AdminDashboardScreen() {
         tecnicoNome={selectedTecnicoIdentifier !== 'all' ? (selectedTecnicoObj?.nomeCompleto || 'Técnico') : escopoNomeOperacao}
         selectedMonth={selectedMonth}
         percentualPerdidos={selectedTecnicoIdentifier !== 'all' ? (displayMetricas?.percentualPerdidos || 0) : (teamSummary?.perdasMedia || 0)}
+        pontosPerdidos={selectedTecnicoIdentifier !== 'all' ? (displayMetricas?.pontosPerdidos || 0) : undefined}
         equipe={selectedEquipe !== 'all' ? selectedEquipe : (selectedTecnicoObj?.localEquipe || undefined)}
       />
 

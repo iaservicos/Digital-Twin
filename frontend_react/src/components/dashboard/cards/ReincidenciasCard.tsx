@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { BentoCard } from '../../ui/BentoCard';
 import CartesianWaveChart from '../CartesianWaveChart';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, XCircle } from 'lucide-react';
 
 export interface ReincidenciasCardProps {
   percentualReincidencia: number;
@@ -44,6 +44,11 @@ export const ReincidenciasCard: React.FC<ReincidenciasCardProps> = ({
     return 0.0;
   }, [reincidenciaMode, pontosReincidencia, pontosReincidenciaEquipe, percentualReincidencia]);
 
+  const statusColorClass = useMemo(() => {
+    if (percentualReincidencia <= 7.0) return 'text-emerald-500 dark:text-emerald-400';
+    return 'text-rose-500 dark:text-rose-400';
+  }, [percentualReincidencia]);
+
   return (
     <BentoCard
       hoverable
@@ -54,11 +59,6 @@ export const ReincidenciasCard: React.FC<ReincidenciasCardProps> = ({
         <div className="flex items-center gap-[0.375rem]">
           <div className="inline-flex items-center px-[0.625rem] py-[0.1875rem] rounded-full bg-light-surface-elevated/90 dark:bg-surface-elevated/80 border border-light-border dark:border-white/10 text-[0.6875rem] sm:text-[0.75rem] font-bold text-light-text-main dark:text-text-main shadow-xs">
             Reincidências
-          </div>
-          {/* Badge de Pontuação Oficial */}
-          <div className="inline-flex items-center gap-[0.25rem] px-[0.5rem] py-[0.1875rem] rounded-full bg-primary/10 border border-primary/25 text-primary text-[0.6875rem] sm:text-[0.75rem] font-black shadow-xs">
-            <span>{pontosAtivos.toFixed(1)}</span>
-            <span className="text-[0.5625rem] sm:text-[0.625rem] text-light-text-muted dark:text-text-muted font-normal">/ 16,0 pts</span>
           </div>
         </div>
 
@@ -108,7 +108,7 @@ export const ReincidenciasCard: React.FC<ReincidenciasCardProps> = ({
 
       <div className="pt-[0.375rem]">
         <div className="flex items-baseline gap-[0.375rem] sm:gap-[0.5rem] flex-wrap">
-          <p className="text-[1.625rem] sm:text-[1.875rem] 2xl:text-[2.25rem] font-black text-light-text-main dark:text-text-main tracking-tight leading-none">
+          <p className={`text-[1.625rem] sm:text-[1.875rem] 2xl:text-[2.25rem] font-black tracking-tight leading-none ${statusColorClass}`}>
             {percentualReincidencia.toFixed(1)}%
           </p>
           {reincidenciaQtd !== undefined && (
@@ -119,8 +119,8 @@ export const ReincidenciasCard: React.FC<ReincidenciasCardProps> = ({
         </div>
         <p className="text-[0.625rem] sm:text-[0.6875rem] text-light-text-muted dark:text-text-muted font-medium mt-[0.25rem] leading-snug">
           {reincidenciaMode === 'equipe'
-            ? 'Reincidência da Equipe (Meta: ≤ 7,0%)'
-            : 'Taxa de Reincidência Individual (Meta: ≤ 7,0%)'}
+            ? 'Taxa de Reincidência da Equipe'
+            : 'Taxa de Reincidência Individual'}
         </p>
       </div>
 
@@ -133,27 +133,22 @@ export const ReincidenciasCard: React.FC<ReincidenciasCardProps> = ({
         />
       </div>
 
+      {/* Rodapé Padronizado: Pílula de Status com Meta + Pontuação */}
       <div className="pt-[0.5rem] border-t border-light-border dark:border-border/60 flex items-center justify-between text-[0.6875rem] sm:text-[0.75rem] gap-[0.5rem]">
-        <div className="flex items-center gap-[0.375rem] min-w-0">
-          <span
-            className={`w-[0.5rem] h-[0.5rem] rounded-full shrink-0 ${
-              pontosAtivos > 0
-                ? 'bg-emerald-400 shadow-[0_0_6px_#10b981]'
-                : 'bg-rose-400 shadow-[0_0_6px_#f43f5e]'
-            }`}
-          ></span>
-          <span
-            className={`font-semibold truncate ${
-              percentualReincidencia <= 7.0
-                ? 'text-emerald-500 dark:text-emerald-400'
-                : 'text-rose-500 dark:text-rose-400'
-            }`}
-          >
-            {percentualReincidencia <= 7.0
-              ? 'Meta Atingida (≤ 7,0%)'
-              : 'Acima da Meta (> 7,0%)'}
+        {/* Pílula de Status com Meta Integrada */}
+        {percentualReincidencia <= 7.0 ? (
+          <span className="inline-flex items-center gap-[0.3125rem] px-[0.5625rem] py-[0.1875rem] rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-bold text-[0.6875rem] shadow-xs">
+            <CheckCircle2 size={12} />
+            <span>Meta Atingida (≤ 7.0%)</span>
           </span>
-        </div>
+        ) : (
+          <span className="inline-flex items-center gap-[0.3125rem] px-[0.5625rem] py-[0.1875rem] rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 font-bold text-[0.6875rem] shadow-xs">
+            <XCircle size={12} />
+            <span>Acima da Meta (≤ 7.0%)</span>
+          </span>
+        )}
+
+        {/* Pontuação */}
         <span
           className={`font-black shrink-0 ${
             pontosAtivos > 0 ? 'text-primary' : 'text-amber-500 dark:text-amber-400'

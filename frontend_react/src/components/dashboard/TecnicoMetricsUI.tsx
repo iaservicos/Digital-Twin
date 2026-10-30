@@ -119,6 +119,7 @@ export const TecnicoMetricsUI: React.FC<TecnicoMetricsUIProps> = ({
         tecnicoNome={displayMetricas.tecnico || displayMetricas.nomeCompleto || user?.nomeCompleto}
         selectedMonth={selectedMonth}
         percentualPerdidos={displayMetricas.percentualPerdidos || 0}
+        pontosPerdidos={displayMetricas.pontosPerdidos !== undefined ? displayMetricas.pontosPerdidos : (displayMetricas as any).pontosPerdidos}
         equipe={displayMetricas.localEquipe}
       />
 
@@ -156,6 +157,8 @@ export const TecnicoMetricsUI: React.FC<TecnicoMetricsUIProps> = ({
         isOpen={isInelegivelModalOpen} 
         onClose={() => setIsInelegivelModalOpen(false)} 
         motivoInelegibilidade={displayMetricas.motivoInelegibilidade || "Não atingiu os critérios mínimos do mês."}
+        pontuacaoTotal={pontuacaoTotal}
+        premioProjetado="R$ 100,00"
       />
 
       {/* MODAL DE HISTÓRICO E AUDITORIA DE CHAMADOS (CARD 3 DESKTOP) */}
