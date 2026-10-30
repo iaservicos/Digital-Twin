@@ -162,10 +162,10 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
   return (
     <div className="w-full space-y-4 sm:space-y-6">
       {/* GRID BENTO: NOVO FORMATO 4x2 SEGUNDO dash4.excalidraw e dash5.excalidraw */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-[1rem] sm:gap-[1.25rem] xl:gap-[1.25rem]">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-[0.875rem] sm:gap-[1.25rem] xl:gap-[1.25rem]">
         {/* LINHA 1 - COL-SPAN-3: Card Hero Campanha Ativa */}
         <CampanhaAtivaCard
-          className="xl:col-span-3"
+          className="md:col-span-2 xl:col-span-3"
           campanhaInfo={campanhaInfo}
           campanhaPeriodoFormatado={campanhaPeriodoFormatado}
           selectedMonth={selectedMonth}

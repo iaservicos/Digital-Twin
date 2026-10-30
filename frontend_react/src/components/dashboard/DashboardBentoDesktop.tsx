@@ -216,7 +216,7 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
             )}
 
             <button
-              className="relative p-[0.625rem] rounded-full glass-bento border text-light-text-muted dark:text-text-muted hover:text-primary hover:border-primary/50 transition-colors cursor-pointer shrink-0"
+              className="relative p-[0.625rem] rounded-full glass-bento border text-light-text-muted dark:text-text-muted hover:text-primary hover:border-primary/50 transition-colors cursor-pointer shrink-0 hidden sm:flex"
               title="Notificações"
             >
               <Bell size={18} />
@@ -227,10 +227,10 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
       </header>
 
       {/* 2. GRID BENTO 4x2: ESTRUTURA HOMOLOGADA COM 4 COLUNAS E 2 LINHAS */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-[1rem] sm:gap-[1.25rem] xl:gap-[1.25rem]">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-[0.875rem] sm:gap-[1.25rem] xl:gap-[1.25rem]">
         {/* LINHA 1 - COL-SPAN-3: Card Hero Superior (Pontuação, Campanha, Barras KPI e Atendimentos) */}
         <CampanhaAtivaCard
-          className="xl:col-span-3"
+          className="md:col-span-2 xl:col-span-3"
           campanhaInfo={campanhaInfo}
           campanhaPeriodoFormatado={campanhaPeriodoFormatado}
           selectedMonth={selectedMonth}

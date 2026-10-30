@@ -45,7 +45,7 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
   return (
     <BentoCard
       hoverable
-      className={`min-h-[19.5rem] sm:min-h-[22.5rem] 2xl:min-h-[25rem] flex flex-col justify-between ${className}`}
+      className={`min-h-auto sm:min-h-[22.5rem] 2xl:min-h-[25rem] flex flex-col justify-between ${className}`}
       title="Detalhamento de consumo de peças da campanha em atendimentos on-site (Tela LCD, SSD, HD e PLM — Máx: 13,5 pts)"
     >
       <div className="flex items-center justify-between gap-[0.375rem] flex-wrap sm:flex-nowrap">

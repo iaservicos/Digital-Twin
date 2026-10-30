@@ -238,13 +238,13 @@ export default function ModalChamadosPerdas({
   const periodoLabel = selectedMonth && selectedMonth !== 'Média Final' ? selectedMonth : 'Campanha Completa';
 
   return (
-    <div className="fixed inset-0 lg:left-64 z-30 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-fade-in">
+    <div className="fixed inset-0 lg:left-64 z-30 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-md animate-fade-in">
       <div 
-        className="glass-bento border rounded-2xl w-full max-w-5xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden transition-colors"
+        className="glass-bento border-t sm:border border-light-border dark:border-border rounded-t-2xl sm:rounded-2xl w-full max-w-5xl h-[92vh] sm:h-auto sm:max-h-[90vh] flex flex-col shadow-2xl overflow-hidden transition-colors"
         onClick={(e) => e.stopPropagation()}
       >
         {/* TOP HEADER */}
-        <div className="relative px-6 py-5 border-b border-light-border dark:border-border bg-light-background/60 dark:bg-input-bg/60 flex items-start justify-between gap-4">
+        <div className="relative px-4 sm:px-6 py-3.5 sm:py-5 border-b border-light-border dark:border-border bg-light-background/60 dark:bg-input-bg/60 flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 mb-1">
               <span className="text-[10px] font-bold tracking-wide uppercase px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 flex items-center gap-1">
@@ -255,7 +255,7 @@ export default function ModalChamadosPerdas({
                 • {periodoLabel}
               </span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black text-light-text-main dark:text-text-main flex items-center gap-2">
+            <h2 className="text-base sm:text-2xl font-black text-light-text-main dark:text-text-main flex items-center gap-2 leading-tight">
               Perdas por Falha de Gestão & Transferência entre Bases
             </h2>
           </div>
@@ -301,14 +301,14 @@ export default function ModalChamadosPerdas({
         </div>
 
         {/* MINI DASHBOARD DE MÉTRICAS NO TOPO */}
-        <div className="px-6 py-4 bg-light-background/60 dark:bg-surface-elevated/40 border-b border-light-borderStrong/60 dark:border-border/60 grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="px-3 sm:px-6 py-2.5 sm:py-4 bg-light-background/60 dark:bg-surface-elevated/40 border-b border-light-borderStrong/60 dark:border-border/60 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
           {/* CARD 1: TAXA DE PERDAS (SEM REDUNDÂNCIA) */}
-          <div className="bg-light-surface dark:bg-surface-elevated border border-light-borderStrong/60 dark:border-border rounded-xl p-3 flex flex-col shadow-xs">
+          <div className="bg-light-surface dark:bg-surface-elevated border border-light-borderStrong/60 dark:border-border rounded-xl p-2.5 sm:p-3 flex flex-col shadow-xs">
             <span className="text-[10px] font-bold text-light-text-muted dark:text-text-muted uppercase tracking-wider">
               Taxa de Perdas
             </span>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className={`text-2xl font-black ${
+              <span className={`text-lg sm:text-2xl font-black ${
                 taxaEfetiva <= 1.0 
                   ? 'text-emerald-600 dark:text-emerald-400' 
                   : taxaEfetiva <= 2.0 
@@ -317,7 +317,7 @@ export default function ModalChamadosPerdas({
               }`}>
                 {taxaEfetiva.toFixed(2)}%
               </span>
-              <span className={`text-[11px] font-semibold ${
+              <span className={`text-[10px] sm:text-[11px] font-semibold ${
                 taxaEfetiva <= 1.0 
                   ? 'text-emerald-600 dark:text-emerald-400' 
                   : taxaEfetiva <= 2.0 
@@ -325,17 +325,17 @@ export default function ModalChamadosPerdas({
                   : 'text-rose-600 dark:text-rose-400'
               }`}>
                 {taxaEfetiva <= 1.0 
-                  ? '✓ Meta ≤ 2.0% (21.0 pts)' 
+                  ? '✓ ≤ 2.0% (21.0 pts)' 
                   : taxaEfetiva <= 2.0 
-                  ? '✓ Meta ≤ 2.0% (16.0 pts)' 
-                  : '✕ Acima da Meta > 2.0% (0.0 pts)'}
+                  ? '✓ ≤ 2.0% (16.0 pts)' 
+                  : '✕ > 2.0% (0.0 pts)'}
               </span>
             </div>
           </div>
 
           <div 
             onClick={() => setSelectedClassificacao('FALHA_GESTAO')}
-            className={`rounded-xl p-3 flex flex-col cursor-pointer transition-all ${
+            className={`rounded-xl p-2.5 sm:p-3 flex flex-col cursor-pointer transition-all ${
               selectedClassificacao === 'FALHA_GESTAO' 
                 ? 'border-2 border-primary bg-primary/10 dark:border-primary/50 shadow-glow-primary-sm' 
                 : 'bg-light-surface dark:bg-surface-elevated border border-light-borderStrong/60 dark:border-border hover:border-light-borderStrong dark:hover:border-border-subtle shadow-xs'
@@ -345,14 +345,14 @@ export default function ModalChamadosPerdas({
               Falhas de Gestão
             </span>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-black text-light-text-main dark:text-text-main">{stats.falhaGestao}</span>
-              <span className="text-[11px] text-light-text-muted dark:text-text-muted">chamados</span>
+              <span className="text-lg sm:text-2xl font-black text-light-text-main dark:text-text-main">{stats.falhaGestao}</span>
+              <span className="text-[10px] sm:text-[11px] text-light-text-muted dark:text-text-muted">chamados</span>
             </div>
           </div>
 
           <div 
             onClick={() => setSelectedClassificacao('TRANSFERENCIA')}
-            className={`rounded-xl p-3 flex flex-col cursor-pointer transition-all ${
+            className={`rounded-xl p-2.5 sm:p-3 flex flex-col cursor-pointer transition-all ${
               selectedClassificacao === 'TRANSFERENCIA' 
                 ? 'border-2 border-primary bg-primary/10 dark:border-primary/50 shadow-glow-primary-sm' 
                 : 'bg-light-surface dark:bg-surface-elevated border border-light-borderStrong/60 dark:border-border hover:border-light-borderStrong dark:hover:border-border-subtle shadow-xs'
@@ -362,14 +362,14 @@ export default function ModalChamadosPerdas({
               Transferência de Bases
             </span>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-black text-light-text-main dark:text-text-main">{stats.transferenciaBases}</span>
-              <span className="text-[11px] text-light-text-muted dark:text-text-muted">chamados</span>
+              <span className="text-lg sm:text-2xl font-black text-light-text-main dark:text-text-main">{stats.transferenciaBases}</span>
+              <span className="text-[10px] sm:text-[11px] text-light-text-muted dark:text-text-muted">chamados</span>
             </div>
           </div>
 
           <div 
             onClick={() => setSelectedClassificacao('TODOS')}
-            className={`rounded-xl p-3 flex flex-col cursor-pointer transition-all ${
+            className={`rounded-xl p-2.5 sm:p-3 flex flex-col cursor-pointer transition-all ${
               selectedClassificacao === 'TODOS' 
                 ? 'border-2 border-primary bg-primary/10 dark:border-primary/50 shadow-glow-primary-sm' 
                 : 'bg-light-surface dark:bg-surface-elevated border border-light-borderStrong/60 dark:border-border hover:border-light-borderStrong dark:hover:border-border-subtle shadow-xs'
@@ -379,14 +379,14 @@ export default function ModalChamadosPerdas({
               Total de Perdas
             </span>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-black text-light-text-main dark:text-text-main">{stats.total}</span>
-              <span className="text-[11px] text-light-text-muted dark:text-text-muted">{visaoFiltro === 'INDIVIDUAL' ? 'do técnico' : 'na base'}</span>
+              <span className="text-lg sm:text-2xl font-black text-light-text-main dark:text-text-main">{stats.total}</span>
+              <span className="text-[10px] sm:text-[11px] text-light-text-muted dark:text-text-muted">{visaoFiltro === 'INDIVIDUAL' ? 'do técnico' : 'na base'}</span>
             </div>
           </div>
         </div>
 
         {/* BARRA DE FILTROS E BUSCA */}
-        <div className="px-6 py-3 bg-light-background dark:bg-input-bg border-b border-light-borderStrong/60 dark:border-border/60 flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="px-3 sm:px-6 py-2.5 sm:py-3 bg-light-background dark:bg-input-bg border-b border-light-borderStrong/60 dark:border-border/60 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
           <div className="relative w-full sm:w-80">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-light-text-muted dark:text-text-muted" />
             <input
@@ -433,7 +433,7 @@ export default function ModalChamadosPerdas({
         </div>
 
         {/* LISTA DE CHAMADOS DE PERDAS */}
-        <div className="flex-1 overflow-y-auto scrollbar-hide p-6 space-y-3">
+        <div className="flex-1 overflow-y-auto scrollbar-hide p-3 sm:p-6 space-y-2.5 sm:space-y-3">
           {loading ? (
             <div className="py-16 flex flex-col items-center justify-center gap-3">
               <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin"></div>
@@ -646,14 +646,14 @@ export default function ModalChamadosPerdas({
         </div>
 
         {/* FOOTER */}
-        <div className="px-6 py-3.5 bg-light-background/60 dark:bg-input-bg/60 border-t border-light-border dark:border-border flex items-center justify-between text-xs text-light-text-muted dark:text-text-muted">
-          <div className="flex items-center gap-1.5">
-            <Info size={14} className="text-primary" />
-            <span>Regra de Perdas (Peso 21 pts): ≤ 1.0% = 21 pts | ≤ 2.0% = 16 pts | &gt; 2.0% = 0 pts.</span>
+        <div className="px-4 sm:px-6 py-3 sm:py-3.5 bg-light-background/60 dark:bg-input-bg/60 border-t border-light-border dark:border-border flex items-center justify-between text-xs text-light-text-muted dark:text-text-muted">
+          <div className="flex items-center gap-1.5 text-[11px] sm:text-xs">
+            <Info size={14} className="text-primary shrink-0" />
+            <span className="truncate">Regra de Perdas (Peso 21 pts): ≤ 1.0% = 21 pts | ≤ 2.0% = 16 pts | &gt; 2.0% = 0 pts.</span>
           </div>
           <button
             onClick={onClose}
-            className="px-5 py-2 bg-light-buttonBg dark:bg-buttonBg border border-light-border dark:border-white/10 text-light-text-muted dark:text-text-muted hover:border-light-borderStrong dark:hover:border-white/20 hover:bg-light-buttonBgHover dark:hover:bg-buttonBgHover hover:text-light-text-main dark:hover:text-text-main rounded-xl font-semibold transition-all cursor-pointer"
+            className="px-4 sm:px-5 py-1.5 sm:py-2 bg-light-buttonBg dark:bg-buttonBg border border-light-border dark:border-white/10 text-light-text-muted dark:text-text-muted hover:border-light-borderStrong dark:hover:border-white/20 hover:bg-light-buttonBgHover dark:hover:bg-buttonBgHover hover:text-light-text-main dark:hover:text-text-main rounded-xl font-semibold transition-all cursor-pointer shrink-0 ml-2"
           >
             Fechar
           </button>

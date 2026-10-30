@@ -22,8 +22,8 @@ export default function MainLayout() {
       </aside>
 
       {/* Área de Conteúdo Principal: Único container de rolagem vertical da aplicação */}
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto overflow-x-hidden scrollbar-hide pb-28 lg:pb-0 pt-20 lg:pt-0 relative z-10">
-        <main className="flex-1 w-full max-w-[105rem] mx-auto p-4 md:p-6 lg:p-8 pb-8 lg:pb-8">
+      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto overflow-x-hidden scrollbar-hide pb-20 sm:pb-24 lg:pb-0 pt-14 sm:pt-16 lg:pt-0 relative z-10">
+        <main className="flex-1 w-full max-w-[105rem] mx-auto p-3 sm:p-4 md:p-6 lg:p-8 pb-6 lg:pb-8">
           <Outlet />
         </main>
       </div>

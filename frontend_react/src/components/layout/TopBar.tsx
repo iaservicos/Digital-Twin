@@ -76,14 +76,14 @@ export default function TopBar() {
   const isViewSupervisao = location.pathname.startsWith('/supervisao');
 
   return (
-    <header className="fixed top-0 left-0 right-0 bg-light-surface dark:bg-background shadow-sm border-b border-light-borderStrong dark:border-border z-40 h-20 flex items-center justify-between px-3 sm:px-6 pt-safe">
+    <header className="fixed top-0 left-0 right-0 bg-light-surface dark:bg-background shadow-sm border-b border-light-borderStrong dark:border-border z-40 h-14 sm:h-16 lg:h-20 flex items-center justify-between px-2.5 sm:px-6 pt-safe">
 
       {/* Esquerda: Logo */}
       <div className="flex items-center">
         <img 
           src="/Logo/positivo_tecnologia.png" 
           alt="Positivo Tecnologia" 
-          className="h-8 sm:h-12 md:h-16 w-auto max-w-[100px] sm:max-w-none object-contain dark:filter-none filter brightness-0 dark:brightness-100 transition-all duration-200" 
+          className="h-6 sm:h-9 md:h-12 w-auto max-w-[76px] sm:max-w-none object-contain dark:filter-none filter brightness-0 dark:brightness-100 transition-all duration-200" 
         />
       </div>
 
@@ -94,30 +94,30 @@ export default function TopBar() {
         style={{ fontFamily: "'Montserrat', 'Montserrat Black', sans-serif", fontWeight: 900, letterSpacing: "-0.05em" }}
         title="Voltar para o Início"
       >
-        <h1 className="text-xl sm:text-2xl font-black text-light-text-main dark:text-text-main uppercase transition-all duration-300 group-hover:text-primary group-hover:drop-shadow-glow-primary">
-          Brilha<span className="text-2xl sm:text-3xl text-primary ml-[1px] leading-none">+</span>
+        <h1 className="text-lg sm:text-2xl font-black text-light-text-main dark:text-text-main uppercase transition-all duration-300 group-hover:text-primary group-hover:drop-shadow-glow-primary">
+          Brilha<span className="text-xl sm:text-3xl text-primary ml-[1px] leading-none">+</span>
         </h1>
       </div>
 
       {/* Direita: Ações e Perfil */}
-      <div className="flex items-center space-x-2 sm:space-x-4 md:space-x-6">
+      <div className="flex items-center space-x-1.5 sm:space-x-4 md:space-x-6">
 
         {/* Toggle de Tema (Acessível em Mobile e Desktop) */}
         <button
           type="button"
           onClick={toggleTheme}
-          className="p-2 rounded-full text-light-text-muted hover:text-light-text-secondary dark:text-text-muted dark:hover:text-text-main transition-colors cursor-pointer"
+          className="p-1.5 sm:p-2 rounded-full text-light-text-muted hover:text-light-text-secondary dark:text-text-muted dark:hover:text-text-main transition-colors cursor-pointer"
           title="Alternar Tema Claro / Escuro"
         >
-          {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
+          {theme === 'dark' ? <Sun size={18} className="sm:w-5 sm:h-5" /> : <Moon size={18} className="sm:w-5 sm:h-5" />}
         </button>
 
         {/* Notificações */}
         <button 
           type="button"
-          className="relative p-2 rounded-full text-light-text-muted hover:text-light-text-secondary dark:text-text-muted dark:hover:text-text-main transition-colors cursor-pointer"
+          className="relative p-1.5 sm:p-2 rounded-full text-light-text-muted hover:text-light-text-secondary dark:text-text-muted dark:hover:text-text-main transition-colors cursor-pointer"
         >
-          <Bell size={20} />
+          <Bell size={18} className="sm:w-5 sm:h-5" />
           {/* Badge vermelho de notificação */}
           <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
         </button>
@@ -139,11 +139,11 @@ export default function TopBar() {
               {user?.cargo || (isModerador ? 'Moderador' : isSupervisor ? 'Supervisor' : 'Técnico')}
             </span>
           </div>
-          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-100 dark:bg-surface border border-light-borderStrong dark:border-border flex items-center justify-center text-light-text-muted dark:text-text-muted hover:bg-slate-200 group-hover:border-primary transition-all overflow-hidden shadow-xs">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-slate-100 dark:bg-surface border border-light-borderStrong dark:border-border flex items-center justify-center text-light-text-muted dark:text-text-muted hover:bg-slate-200 group-hover:border-primary transition-all overflow-hidden shadow-xs">
             {user?.fotoPerfil ? (
               <img src={user.fotoPerfil} alt="Perfil" className="w-full h-full object-cover" />
             ) : (
-              <User size={18} />
+              <User size={16} className="sm:w-[18px] sm:h-[18px]" />
             )}
           </div>
         </div>

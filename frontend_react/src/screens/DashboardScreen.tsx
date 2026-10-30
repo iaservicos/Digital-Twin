@@ -155,29 +155,33 @@ export default function DashboardScreen() {
     <ErrorBoundary>
       <div className="w-full space-y-4">
         {isSupervisorOrAdmin && rankingOriginal.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-[0.75rem] bg-light-surface dark:bg-surface/50 border border-light-borderStrong dark:border-border rounded-[1rem] px-[1rem] py-[0.625rem] shadow-sm">
-            <div className="flex items-center gap-[0.5rem]">
-              <span className="text-[0.625rem] font-bold text-primary uppercase tracking-wider bg-primary/10 px-[0.5rem] py-[0.125rem] rounded-[0.375rem] border border-primary/20">
-                Modo Gestor
-              </span>
-              <span className="text-[0.75rem] text-light-text-secondary dark:text-text-muted font-medium">
-                Inspecionando Técnico:
-              </span>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-[0.75rem] bg-light-surface dark:bg-surface/50 border border-light-borderStrong dark:border-border rounded-[1rem] p-3 sm:px-[1rem] sm:py-[0.625rem] shadow-sm">
+            <div className="flex items-center justify-between sm:justify-start gap-[0.5rem] flex-wrap">
+              <div className="flex items-center gap-[0.5rem]">
+                <span className="text-[0.625rem] font-bold text-primary uppercase tracking-wider bg-primary/10 px-[0.5rem] py-[0.125rem] rounded-[0.375rem] border border-primary/20">
+                  Modo Gestor
+                </span>
+                <span className="text-[0.75rem] text-light-text-secondary dark:text-text-muted font-medium hidden xs:inline">
+                  Inspecionando:
+                </span>
+              </div>
+
+              {/* Seletor Global de Segmento [ Total | Gov | Corp ] conforme dashboard5.excalidraw */}
+              <SegmentoFilterPill
+                value={selectedSegmento}
+                onChange={setSelectedSegmento}
+              />
             </div>
 
-            {/* Seletor Global de Segmento [ Total | Gov | Corp ] conforme dashboard5.excalidraw */}
-            <SegmentoFilterPill
-              value={selectedSegmento}
-              onChange={setSelectedSegmento}
-            />
-
-            <TechnicianSearchSelect
-              ranking={rankingOriginal}
-              selectedMatricula={activeMatricula}
-              defaultMatricula={user?.matricula ? String(user.matricula) : (rankingOriginal[0]?.matricula ? String(rankingOriginal[0].matricula) : '')}
-              defaultLabel={user?.matricula ? '✨ Meu Perfil (Técnico Logado)' : '✨ Primeiro do Ranking'}
-              onSelect={setSelectedMatricula}
-            />
+            <div className="w-full sm:w-auto">
+              <TechnicianSearchSelect
+                ranking={rankingOriginal}
+                selectedMatricula={activeMatricula}
+                defaultMatricula={user?.matricula ? String(user.matricula) : (rankingOriginal[0]?.matricula ? String(rankingOriginal[0].matricula) : '')}
+                defaultLabel={user?.matricula ? '✨ Meu Perfil (Técnico Logado)' : '✨ Primeiro do Ranking'}
+                onSelect={setSelectedMatricula}
+              />
+            </div>
           </div>
         )}
 

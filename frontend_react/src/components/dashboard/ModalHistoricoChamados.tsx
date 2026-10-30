@@ -139,8 +139,8 @@ export const ModalHistoricoChamados: React.FC<ModalHistoricoChamadosProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 lg:left-64 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-md animate-fade-in">
-      <div className="glass-bento border rounded-2xl w-full max-w-5xl h-[88vh] max-h-[88vh] flex flex-col shadow-2xl overflow-hidden transition-colors">
+    <div className="fixed inset-0 lg:left-64 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/75 backdrop-blur-md animate-fade-in">
+      <div className="glass-bento border-t sm:border border-light-border dark:border-border rounded-t-2xl sm:rounded-2xl w-full max-w-5xl h-[92vh] sm:h-[88vh] max-h-[92vh] sm:max-h-[88vh] flex flex-col shadow-2xl overflow-hidden transition-colors">
         
         {/* HEADER DO MODAL */}
         <div className="p-4 sm:p-5 border-b border-light-border dark:border-border bg-light-background/80 dark:bg-input-bg/80 flex items-center justify-between shrink-0">

@@ -204,11 +204,11 @@ export const ModalChamadosSlaPerdidos: React.FC<ModalChamadosSlaPerdidosProps> =
   };
 
   return (
-    <div className="fixed inset-0 lg:left-64 z-30 flex items-center justify-center p-4 sm:p-6 md:p-8 bg-black/60 backdrop-blur-md animate-fade-in">
-      <div className="glass-bento border rounded-2xl w-full max-w-5xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-light-text-main dark:text-text-main relative transition-colors">
+    <div className="fixed inset-0 lg:left-64 z-30 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-md animate-fade-in">
+      <div className="glass-bento border-t sm:border border-light-border dark:border-border rounded-t-2xl sm:rounded-2xl w-full max-w-5xl h-[92vh] sm:h-auto sm:max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-light-text-main dark:text-text-main relative transition-colors">
         
         {/* Top Header */}
-        <div className="p-6 border-b border-light-border dark:border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-light-background/60 dark:bg-input-bg/60">
+        <div className="p-4 sm:p-6 border-b border-light-border dark:border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 bg-light-background/60 dark:bg-input-bg/60">
           <div>
             <div className="flex items-center gap-2 mb-1">
               <span className="text-[10px] font-bold tracking-wide uppercase px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 flex items-center gap-1">

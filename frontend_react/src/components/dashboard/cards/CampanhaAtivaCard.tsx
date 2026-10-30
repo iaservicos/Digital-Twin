@@ -220,6 +220,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
       {
         key: 'sla',
         label: 'SLA',
+        labelShort: 'SLA',
         tipo: 'Equipe',
         pts: Number(pontosSla || 0),
         max: 33.5,
@@ -229,6 +230,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
       {
         key: 'reinc_eq',
         label: 'Reincidência',
+        labelShort: 'Reinc.',
         tipo: 'Equipe',
         pts: Number(pontosReincidenciaEquipe || 0),
         max: 16.0,
@@ -238,6 +240,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
       {
         key: 'reinc_ind',
         label: 'Reincidência',
+        labelShort: 'Reinc.',
         tipo: 'Individual',
         pts: Number(pontosReincidencia || 0),
         max: 16.0,
@@ -247,6 +250,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
       {
         key: 'perdas',
         label: 'Perdas',
+        labelShort: 'Perdas',
         tipo: 'Individual',
         pts: Number(pontosPerdidos || 0),
         max: 21.0,
@@ -256,6 +260,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
       {
         key: 'pecas',
         label: 'Peças',
+        labelShort: 'Peças',
         tipo: 'Individual',
         pts: Number(pontosPecas || 0),
         max: 13.5,
@@ -265,6 +270,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
       {
         key: 'treinamentos',
         label: 'Treinamentos',
+        labelShort: 'Trein.',
         tipo: 'Individual',
         pts: pontosTreinamento !== undefined ? Number(pontosTreinamento) : null,
         max: 'Fase 2',
@@ -412,17 +418,17 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
   return (
     <BentoCard
       hoverable
-      className={`min-h-[19.5rem] sm:min-h-[22.5rem] 2xl:min-h-[25rem] flex flex-col justify-between ${className}`}
+      className={`min-h-auto sm:min-h-[22.5rem] 2xl:min-h-[25rem] flex flex-col justify-between ${className}`}
       title="Painel Executivo da Campanha e Pontuação Oficial do Técnico"
     >
       {/* 1. CABEÇALHO LIMPO E CENTRALIZADO (cardhero.excalidraw: remoção de itens redundantes no topo esquerdo) */}
       <div className="flex items-center justify-between gap-[0.5rem] pb-[0.375rem] border-b border-light-border/70 dark:border-border/50">
         {/* Espaçador invisível à esquerda para garantir alinhamento central perfeitamente equilibrado */}
-        <div className="w-[4.25rem] shrink-0 hidden sm:block" />
+        <div className="w-[3.5rem] sm:w-[4.25rem] shrink-0 hidden sm:block" />
 
         {/* CENTRO: TÍTULO DA CAMPANHA CENTRALIZADO COM DESTAQUE MÁXIMO */}
-        <div className="flex-1 flex flex-col items-center justify-center text-center px-[0.5rem]">
-          <h3 className="text-[0.9375rem] sm:text-[1.125rem] font-black text-light-text-main dark:text-text-main tracking-tight leading-none">
+        <div className="flex-1 flex flex-col items-center justify-center text-center px-[0.25rem] sm:px-[0.5rem]">
+          <h3 className="text-[0.875rem] sm:text-[1.125rem] font-black text-light-text-main dark:text-text-main tracking-tight leading-none">
             {campanhaInfo?.nomeCampanha || 'Campanha Outubro 2026'}{' '}
             <span className="text-primary font-bold">
               • {campanhaInfo?.tema || 'Conexão Total'}
@@ -431,7 +437,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
         </div>
 
         {/* Direita: Ações de Ajuda e Detalhes */}
-        <div className="flex items-center gap-[0.375rem] shrink-0 justify-end w-[4.25rem]">
+        <div className="flex items-center gap-[0.375rem] shrink-0 justify-end w-[3.5rem] sm:w-[4.25rem]">
           <button
             type="button"
             onClick={onOpenSlaExplicacaoModal || onOpenDetailsModal}
@@ -456,7 +462,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
       <div className="flex flex-col md:flex-row items-stretch gap-[0.75rem] xl:gap-[1rem] 2xl:gap-[1.25rem] my-auto py-[0.5rem] flex-1">
         {/* SEÇÃO A: MEDIDOR DE PONTUAÇÃO HEROICO (sem moldura confinante, posicionado à esquerda de forma compacta e harmônica) */}
         <div className="flex items-center justify-center shrink-0 pl-0 sm:pl-1">
-          <div className="relative w-[13.5rem] h-[13.5rem] sm:w-[14.75rem] sm:h-[14.75rem] xl:w-[15.75rem] xl:h-[15.75rem] flex items-center justify-center my-auto shrink-0 rounded-full overflow-hidden">
+          <div className="relative w-[10.5rem] h-[10.5rem] sm:w-[13.5rem] sm:h-[13.5rem] xl:w-[15.75rem] xl:h-[15.75rem] flex items-center justify-center my-auto shrink-0 rounded-full overflow-hidden">
             {/* Brilho interno suave confinado estritamente dentro do círculo (sem vazar para fora do container) */}
             <div
               className="absolute inset-[15%] rounded-full pointer-events-none transition-all duration-1000"
@@ -502,18 +508,18 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center text-center select-none pointer-events-none">
               <div className="flex items-baseline justify-center">
                 <span
-                  className={`text-[2.75rem] sm:text-[3.375rem] xl:text-[3.875rem] font-black tracking-tight leading-none ${isElegivelVal
+                  className={`text-[2.5rem] sm:text-[3.25rem] xl:text-[3.875rem] font-black tracking-tight leading-none ${isElegivelVal
                     ? 'text-emerald-500 dark:text-emerald-400'
                     : 'text-rose-500 dark:text-rose-400'
                     }`}
                 >
                   {totalPontosVal.toFixed(0)}
                 </span>
-                <span className="text-[1rem] sm:text-[1.125rem] xl:text-[1.25rem] font-extrabold text-light-text-muted/80 dark:text-text-muted/80 ml-1.5 uppercase tracking-wide">
+                <span className="text-[0.875rem] sm:text-[1.125rem] xl:text-[1.25rem] font-extrabold text-light-text-muted/80 dark:text-text-muted/80 ml-1 sm:ml-1.5 uppercase tracking-wide">
                   Pts
                 </span>
               </div>
-              <span className="text-[0.625rem] sm:text-[0.6875rem] text-light-text-muted dark:text-text-muted font-bold uppercase tracking-widest mt-[0.25rem]">
+              <span className="text-[0.5625rem] sm:text-[0.6875rem] text-light-text-muted dark:text-text-muted font-bold uppercase tracking-widest mt-[0.1875rem]">
                 Pontuação Total
               </span>
             </div>
@@ -591,7 +597,8 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
                       className="text-[0.5625rem] sm:text-[0.625rem] font-bold text-light-text-main dark:text-text-main truncate text-center max-w-full leading-tight"
                       title={`${kpi.label} (${kpi.tipo}) • Meta: ${kpi.meta}`}
                     >
-                      {kpi.label}
+                      <span className="sm:hidden">{kpi.labelShort || kpi.label}</span>
+                      <span className="hidden sm:inline">{kpi.label}</span>
                     </span>
                     <span
                       className={`text-[0.5rem] sm:text-[0.5625rem] font-semibold truncate leading-tight ${kpi.tipo === 'Equipe'
@@ -599,7 +606,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
                         : 'text-light-text-muted dark:text-text-muted'
                         }`}
                     >
-                      ({kpi.tipo})
+                      ({kpi.tipo === 'Equipe' ? 'Eq' : 'Ind'})
                     </span>
                   </div>
                 );
@@ -637,6 +644,8 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
 
           {/* Roller Horizontal com Pílulas dos Dias (Arrasto com Mouse e Touch / Drag-to-Scroll) */}
           <div className="relative w-full overflow-hidden">
+            <div className="absolute left-0 top-0 bottom-0 w-3 bg-gradient-to-r from-light-surface-elevated/90 dark:from-surface-elevated/90 to-transparent z-10 pointer-events-none sm:hidden" />
+            <div className="absolute right-0 top-0 bottom-0 w-3 bg-gradient-to-l from-light-surface-elevated/90 dark:from-surface-elevated/90 to-transparent z-10 pointer-events-none sm:hidden" />
             <div
               ref={rollerRef}
               onMouseDown={handleMouseDown}
@@ -718,7 +727,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
       {/* 3. RODAPÉ DO CARD HERO (cardhero.excalidraw: Elegibilidade substitui Programa Brilha+) */}
       <div className="pt-[0.375rem] border-t border-light-border dark:border-border/60 flex items-center justify-between text-[0.6875rem] sm:text-[0.75rem] gap-[0.5rem] flex-wrap">
         {/* Esquerda: Pílula de Elegibilidade perfeitamente centralizada em relação ao círculo de pontuação */}
-        <div className="w-[13.5rem] sm:w-[14.75rem] xl:w-[15.75rem] pl-0 sm:pl-1 flex items-center justify-center shrink-0">
+        <div className="w-auto sm:w-[14.75rem] xl:w-[15.75rem] pl-0 sm:pl-1 flex items-center justify-center shrink-0">
           <div
             onClick={onOpenDetailsModal || onOpenSlaModal}
             className="cursor-pointer hover:opacity-85 transition-opacity"

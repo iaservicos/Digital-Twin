@@ -14,7 +14,7 @@ export const TreinamentosCard: React.FC<TreinamentosCardProps> = ({
   return (
     <BentoCard
       hoverable
-      className={`min-h-[19.5rem] sm:min-h-[22.5rem] 2xl:min-h-[25rem] flex flex-col justify-between ${className}`}
+      className={`min-h-auto sm:min-h-[22.5rem] 2xl:min-h-[25rem] flex flex-col justify-between ${className}`}
       title="Módulo Educacional e Capacitação Técnica"
     >
       {/* Cabeçalho Padronizado */}

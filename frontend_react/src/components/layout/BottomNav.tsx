@@ -39,7 +39,7 @@ export default function BottomNav() {
   return (
     <>
       <nav className="block lg:hidden fixed bottom-0 left-0 right-0 bg-light-surface/95 dark:bg-background/95 backdrop-blur-md border-t border-light-borderStrong dark:border-border pb-safe shadow-[0_-4px_12px_rgba(0,0,0,0.06)] dark:shadow-[0_-4px_16px_rgba(0,0,0,0.35)] z-40 transition-colors">
-        <div className={`grid ${isGestor ? 'grid-cols-5' : 'grid-cols-2'} items-center w-full max-w-lg mx-auto px-1 pt-1.5 pb-1`}>
+        <div className={`grid ${isGestor ? 'grid-cols-5' : 'grid-cols-2'} items-center w-full max-w-lg mx-auto px-0.5 sm:px-1 pt-1 pb-1`}>
           {navItems.map((item, idx) => {
             const isActive = item.path ? location.pathname === item.path : false;
             const Icon = item.icon;
@@ -50,18 +50,18 @@ export default function BottomNav() {
                   key={`action-${idx}`}
                   type="button"
                   onClick={() => setIsConfigOpen(true)}
-                  className={`flex flex-col items-center justify-center py-1 transition-all cursor-pointer ${
+                  className={`flex flex-col items-center justify-center py-0.5 sm:py-1 transition-all cursor-pointer ${
                     isConfigOpen
                       ? 'text-primary font-bold'
                       : 'text-light-text-muted dark:text-text-muted hover:text-primary'
                   }`}
                 >
-                  <div className={`p-1.5 rounded-full transition-all ${
+                  <div className={`p-1 sm:p-1.5 rounded-full transition-all ${
                     isConfigOpen ? 'bg-primary/10 shadow-xs' : 'hover:bg-primary/5'
                   }`}>
-                    <Icon size={20} strokeWidth={isConfigOpen ? 2.5 : 2} />
+                    <Icon size={18} className="sm:w-5 sm:h-5" strokeWidth={isConfigOpen ? 2.5 : 2} />
                   </div>
-                  <span className={`text-[10px] tracking-tight leading-none mt-1 truncate max-w-full text-center ${isConfigOpen ? 'font-black' : 'font-medium'}`}>
+                  <span className={`text-[9px] sm:text-[10px] tracking-tight leading-none mt-0.5 sm:mt-1 truncate max-w-full text-center ${isConfigOpen ? 'font-black' : 'font-medium'}`}>
                     {item.label}
                   </span>
                 </button>
@@ -72,18 +72,18 @@ export default function BottomNav() {
               <Link
                 key={item.path || idx}
                 to={item.path!}
-                className={`flex flex-col items-center justify-center py-1 transition-all group ${
+                className={`flex flex-col items-center justify-center py-0.5 sm:py-1 transition-all group ${
                   isActive
                     ? 'text-primary font-bold'
                     : 'text-light-text-muted dark:text-text-muted hover:text-primary'
                 }`}
               >
-                <div className={`p-1.5 rounded-full transition-all ${
+                <div className={`p-1 sm:p-1.5 rounded-full transition-all ${
                   isActive ? 'bg-primary/10 shadow-xs' : 'group-hover:bg-primary/5'
                 }`}>
-                  <Icon size={20} strokeWidth={isActive ? 2.5 : 2} />
+                  <Icon size={18} className="sm:w-5 sm:h-5" strokeWidth={isActive ? 2.5 : 2} />
                 </div>
-                <span className={`text-[10px] tracking-tight leading-none mt-1 truncate max-w-full text-center ${isActive ? 'font-black' : 'font-medium'}`}>
+                <span className={`text-[9px] sm:text-[10px] tracking-tight leading-none mt-0.5 sm:mt-1 truncate max-w-full text-center ${isActive ? 'font-black' : 'font-medium'}`}>
                   {item.label}
                 </span>
               </Link>
