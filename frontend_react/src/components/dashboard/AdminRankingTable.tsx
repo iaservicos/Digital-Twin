@@ -141,7 +141,8 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
   };
 
   return (
-    <BentoCard className="p-5 md:p-6 shadow-xl space-y-5">
+    <>
+      <BentoCard className="p-5 md:p-6 shadow-xl space-y-5">
       
       {/* 1. CABEÇALHO DO RANKING & TÍTULO */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-light-borderStrong/60 dark:border-border/60">
@@ -488,6 +489,8 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
         </div>
       )}
 
+      </BentoCard>
+
       {/* Modal de Extração dos Resultados (PDF & XLSX) */}
       <ModalExportacaoRanking
         isOpen={isExportModalOpen}
@@ -496,7 +499,6 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
         initialSupervisorId={selectedSupervisor !== 'all' ? selectedSupervisor : undefined}
         initialBaseAtp={selectedEquipe !== 'all' ? selectedEquipe : undefined}
       />
-
-    </BentoCard>
+    </>
   );
 };

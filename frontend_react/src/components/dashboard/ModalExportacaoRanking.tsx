@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   X, 
   FileSpreadsheet, 
@@ -331,12 +332,12 @@ export default function ModalExportacaoRanking({
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(13);
     doc.setTextColor(255, 255, 255);
-    doc.text('PROGRAMA BRILHA+ • RELATÓRIO OFICIAL DE RESULTADOS E PREMIAÇÃO', 14, 11);
+    doc.text('PROGRAMA BRILHA+ • RELATÓRIO OFICIAL DE RESULTADOS E PREMIAÇÃO', 12, 10.5);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(224, 242, 254);
-    doc.text(`Período de Apuração: ${mesLabel}  |  Emissão: ${dataEmissao}  |  Auditoria Oficial Digital Twin Positivo`, 14, 18);
+    doc.text(`Período de Apuração: ${mesLabel}  |  Emissão: ${dataEmissao}  |  Auditoria Oficial Digital Twin Positivo`, 12, 17.5);
 
     // Badge de Abrangência
     const textoFiltros = stats.isGlobal
@@ -346,73 +347,78 @@ export default function ModalExportacaoRanking({
     doc.setFontSize(8);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(0, 229, 255);
-    doc.text(textoFiltros, 283, 15, { align: 'right' });
+    doc.text(textoFiltros, 285, 14, { align: 'right' });
 
-    // 2. Quadro Resumo Executivo (Cards em A4 Paisagem)
-    const cardY = 30;
+    // 2. Quadro Resumo Executivo (Cards Perfeitamente Alinhados de 12mm a 285mm - Total 273mm)
+    const cardY = 29;
     const cardH = 14;
-    const cardW = 52;
-    const gap = 5;
+    const gap = 4;
+    const startX = 12;
 
-    // Card 1: Técnicos Avaliados
+    // Card 1: Técnicos Avaliados (Largura: 51mm)
+    const c1W = 51;
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(203, 213, 225);
-    doc.roundedRect(14, cardY, cardW, cardH, 2, 2, 'FD');
-    doc.setFontSize(7);
+    doc.roundedRect(startX, cardY, c1W, cardH, 2, 2, 'FD');
+    doc.setFontSize(6.8);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(100, 116, 139);
-    doc.text('TOTAL AVALIADOS NO RECORTE', 17, cardY + 5);
-    doc.setFontSize(11);
+    doc.text('TOTAL AVALIADOS NO RECORTE', startX + 3.5, cardY + 4.8);
+    doc.setFontSize(10.5);
     doc.setTextColor(15, 23, 42);
-    doc.text(`${stats.total} técnicos`, 17, cardY + 11);
+    doc.text(`${stats.total} técnicos`, startX + 3.5, cardY + 11.2);
 
-    // Card 2: Técnicos Elegíveis
-    const c2X = 14 + cardW + gap;
+    // Card 2: Técnicos Elegíveis (Largura: 55mm)
+    const c2X = startX + c1W + gap;
+    const c2W = 55;
     doc.setFillColor(236, 253, 245);
     doc.setDrawColor(167, 243, 208);
-    doc.roundedRect(c2X, cardY, cardW, cardH, 2, 2, 'FD');
-    doc.setFontSize(7);
+    doc.roundedRect(c2X, cardY, c2W, cardH, 2, 2, 'FD');
+    doc.setFontSize(6.8);
     doc.setTextColor(4, 120, 87);
-    doc.text('TÉCNICOS ELEGÍVEIS (≥ 70 PTS)', c2X + 3, cardY + 5);
-    doc.setFontSize(11);
-    doc.text(`${stats.totalElegiveis} (${stats.pctElegiveis.toFixed(1)}%)`, c2X + 3, cardY + 11);
+    doc.text('TÉCNICOS ELEGÍVEIS (>= 70 PTS)', c2X + 3.5, cardY + 4.8);
+    doc.setFontSize(10.5);
+    doc.text(`${stats.totalElegiveis} (${stats.pctElegiveis.toFixed(1).replace('.', ',')}%)`, c2X + 3.5, cardY + 11.2);
 
-    // Card 3: Premiação Total Estimada
-    const c3X = c2X + cardW + gap;
+    // Card 3: Premiação Total Estimada (Largura: 55mm)
+    const c3X = c2X + c2W + gap;
+    const c3W = 55;
     doc.setFillColor(254, 243, 199);
     doc.setDrawColor(253, 230, 138);
-    doc.roundedRect(c3X, cardY, cardW, cardH, 2, 2, 'FD');
-    doc.setFontSize(7);
+    doc.roundedRect(c3X, cardY, c3W, cardH, 2, 2, 'FD');
+    doc.setFontSize(6.8);
     doc.setTextColor(180, 83, 9);
-    doc.text('PREMIAÇÃO ESTIMADA TOTAL', c3X + 3, cardY + 5);
-    doc.setFontSize(11);
-    doc.text(`R$ ${stats.totalPremio.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`, c3X + 3, cardY + 11);
+    doc.text('PREMIAÇÃO ESTIMADA TOTAL', c3X + 3.5, cardY + 4.8);
+    doc.setFontSize(10.5);
+    doc.text(`R$ ${stats.totalPremio.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, c3X + 3.5, cardY + 11.2);
 
-    // Card 4: Média dos Elegíveis
-    const c4X = c3X + cardW + gap;
+    // Card 4: Média dos Elegíveis (Largura: 48mm)
+    const c4X = c3X + c3W + gap;
+    const c4W = 48;
     doc.setFillColor(240, 249, 255);
     doc.setDrawColor(186, 230, 253);
-    doc.roundedRect(c4X, cardY, cardW, cardH, 2, 2, 'FD');
-    doc.setFontSize(7);
+    doc.roundedRect(c4X, cardY, c4W, cardH, 2, 2, 'FD');
+    doc.setFontSize(6.8);
     doc.setTextColor(3, 105, 161);
-    doc.text('MÉDIA DOS ELEGÍVEIS', c4X + 3, cardY + 5);
-    doc.setFontSize(11);
-    doc.text(`${stats.mediaElegiveis.toFixed(1)} pts`, c4X + 3, cardY + 11);
+    doc.text('MÉDIA DOS ELEGÍVEIS', c4X + 3.5, cardY + 4.8);
+    doc.setFontSize(10.5);
+    doc.text(`${stats.mediaElegiveis.toFixed(1).replace('.', ',')} pts`, c4X + 3.5, cardY + 11.2);
 
-    // Card 5: Maior Nota
-    const c5X = c4X + cardW + gap;
+    // Card 5: Maior Nota (Largura: 48mm)
+    const c5X = c4X + c4W + gap;
+    const c5W = 48;
     const topScore = filteredData.length > 0 ? filteredData[0].score : 0;
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(203, 213, 225);
-    doc.roundedRect(c5X, cardY, cardW - 10, cardH, 2, 2, 'FD');
-    doc.setFontSize(7);
+    doc.roundedRect(c5X, cardY, c5W, cardH, 2, 2, 'FD');
+    doc.setFontSize(6.8);
     doc.setTextColor(100, 116, 139);
-    doc.text('MAIOR PONTUAÇÃO', c5X + 3, cardY + 5);
-    doc.setFontSize(11);
+    doc.text('MAIOR PONTUAÇÃO', c5X + 3.5, cardY + 4.8);
+    doc.setFontSize(10.5);
     doc.setTextColor(15, 23, 42);
-    doc.text(`${topScore.toFixed(1)} pts`, c5X + 3, cardY + 11);
+    doc.text(`${topScore.toFixed(1).replace('.', ',')} pts`, c5X + 3.5, cardY + 11.2);
 
-    // 3. Tabela Formatada de Resultados
+    // 3. Tabela Formatada de Resultados (Largura total: 273mm alinhada com as margens 12mm - 285mm)
     const tableColumns = [
       { header: '#', dataKey: 'posicao' },
       { header: 'Matrícula', dataKey: 'matricula' },
@@ -436,17 +442,18 @@ export default function ModalExportacaoRanking({
       regiao: t.regiao,
       base: toTitleCase(t.base),
       supervisor: toTitleCase(t.supervisor),
-      slaPct: `${t.slaPct.toFixed(1)}%`,
-      reincIndPct: `${t.reincIndPct.toFixed(1)}%`,
-      perdasPct: `${t.perdasPct.toFixed(1)}%`,
-      pecasPct: `${t.pecasPct.toFixed(1)}%`,
-      score: t.score.toFixed(1),
+      slaPct: `${t.slaPct.toFixed(1).replace('.', ',')}%`,
+      reincIndPct: `${t.reincIndPct.toFixed(1).replace('.', ',')}%`,
+      perdasPct: `${t.perdasPct.toFixed(1).replace('.', ',')}%`,
+      pecasPct: `${t.pecasPct.toFixed(1).replace('.', ',')}%`,
+      score: t.score.toFixed(1).replace('.', ','),
       status: t.status,
-      premio: t.premio > 0 ? `R$ ${t.premio.toFixed(2)}` : '-'
+      premio: t.premio > 0 ? `R$ ${t.premio.toFixed(2).replace('.', ',')}` : '-'
     }));
 
     autoTable(doc, {
       startY: cardY + cardH + 5,
+      margin: { top: 28, left: 12, right: 12, bottom: 12 },
       columns: tableColumns,
       body: tableRows,
       theme: 'grid',
@@ -465,24 +472,35 @@ export default function ModalExportacaoRanking({
         halign: 'center'
       },
       columnStyles: {
-        posicao: { halign: 'center', cellWidth: 10, fontStyle: 'bold' },
-        matricula: { halign: 'center', cellWidth: 18 },
+        posicao: { halign: 'center', cellWidth: 9, fontStyle: 'bold' },
+        matricula: { halign: 'center', cellWidth: 17 },
         name: { halign: 'left', cellWidth: 46, fontStyle: 'bold' },
-        regiao: { halign: 'center', cellWidth: 20 },
+        regiao: { halign: 'center', cellWidth: 18 },
         base: { halign: 'left', cellWidth: 32 },
-        supervisor: { halign: 'left', cellWidth: 34 },
+        supervisor: { halign: 'left', cellWidth: 32 },
         slaPct: { halign: 'right', cellWidth: 15 },
-        reincIndPct: { halign: 'right', cellWidth: 16 },
-        perdasPct: { halign: 'right', cellWidth: 16 },
-        pecasPct: { halign: 'right', cellWidth: 16 },
-        score: { halign: 'right', cellWidth: 18, fontStyle: 'bold' },
-        status: { halign: 'center', cellWidth: 20, fontStyle: 'bold' },
-        premio: { halign: 'right', cellWidth: 22, fontStyle: 'bold' }
+        reincIndPct: { halign: 'right', cellWidth: 15 },
+        perdasPct: { halign: 'right', cellWidth: 15 },
+        pecasPct: { halign: 'right', cellWidth: 15 },
+        score: { halign: 'right', cellWidth: 17, fontStyle: 'bold' },
+        status: { halign: 'center', cellWidth: 19, fontStyle: 'bold' },
+        premio: { halign: 'right', cellWidth: 23, fontStyle: 'bold' }
       },
       alternateRowStyles: {
         fillColor: [248, 250, 252]
       },
       didParseCell: (data) => {
+        // Alinhamento dos cabeçalhos estritamente idêntico ao alinhamento dos dados da coluna
+        if (data.section === 'head') {
+          const colKey = data.column.dataKey as string;
+          if (['name', 'base', 'supervisor'].includes(colKey)) {
+            data.cell.styles.halign = 'left';
+          } else if (['slaPct', 'reincIndPct', 'perdasPct', 'pecasPct', 'score', 'premio'].includes(colKey)) {
+            data.cell.styles.halign = 'right';
+          } else {
+            data.cell.styles.halign = 'center';
+          }
+        }
         if (data.section === 'body') {
           // Destaque para Status Elegível / Inelegível
           if (data.column.dataKey === 'status') {
@@ -503,18 +521,17 @@ export default function ModalExportacaoRanking({
         }
       },
       didDrawPage: (data) => {
-        // Rodapé em todas as páginas
+        // Rodapé em todas as páginas alinhado a 12mm
         const pageCount = (doc as any).internal.getNumberOfPages();
         doc.setFontSize(7);
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(148, 163, 184);
         doc.text(
           `Página ${data.pageNumber} de ${pageCount}  •  Programa Brilha+  •  Positivo Tecnologia  •  Documento gerado em ${dataEmissao}`,
-          14,
-          205
+          12,
+          204
         );
-      },
-      margin: { top: 28, left: 14, right: 14, bottom: 12 }
+      }
     });
 
     return doc;
@@ -558,10 +575,13 @@ export default function ModalExportacaoRanking({
 
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 lg:left-64 z-40 flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-md animate-fade-in">
+  return createPortal(
+    <div 
+      className="fixed inset-0 lg:left-64 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-md animate-fade-in"
+      onClick={onClose}
+    >
       <div 
-        className="glass-bento border border-light-border dark:border-border rounded-2xl w-full max-w-3xl flex flex-col shadow-2xl overflow-hidden transition-all"
+        className="glass-bento border border-light-border dark:border-border rounded-2xl w-full max-w-3xl flex flex-col shadow-2xl overflow-hidden transition-all max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* CABEÇALHO DO MODAL */}
@@ -818,7 +838,8 @@ export default function ModalExportacaoRanking({
         </div>
 
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
