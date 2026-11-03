@@ -45,6 +45,7 @@ export interface ChartDataPoint {
 
 export interface PecasDistribuicaoPayload {
   totalAtendimentos: number;
+  totalComputadores?: number;
   totalPecasElegiveis: number;
   percentualConsumo: number;
   categorias: { key: string; label: string; qtd: number; pct: number }[];

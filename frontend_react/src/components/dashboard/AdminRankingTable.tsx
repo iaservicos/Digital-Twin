@@ -16,10 +16,12 @@ import {
   Clock,
   RefreshCw,
   ShieldAlert,
-  ArrowRight
+  ArrowRight,
+  FileSpreadsheet
 } from 'lucide-react';
 import { toTitleCase } from '../../utils/stringFormatters';
 import { BentoCard } from '../ui/BentoCard';
+import ModalExportacaoRanking from './ModalExportacaoRanking';
 
 interface AdminRankingTableProps {
   tecnicosVisiveis: any[];
@@ -49,6 +51,7 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [kpiSort, setKpiSort] = useState<'PONTOS' | 'SLA' | 'PECAS' | 'REINCIDENCIA' | 'PERDAS' | 'PROD'>('PONTOS');
   const [elegibilidadeFilter, setElegibilidadeFilter] = useState<'TODOS' | 'ELEGIVEIS' | 'INELEGIVEIS'>('TODOS');
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 15;
 
@@ -159,19 +162,30 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
           </div>
         </div>
 
-        {/* Busca Rápida na Tabela */}
-        <div className="relative w-full lg:w-72">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-light-text-muted dark:text-text-muted pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Filtrar técnico na tabela..."
-            value={searchTerm}
-            onChange={(e) => {
-              setSearchTerm(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="w-full glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full pl-10 pr-4 py-2.5 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner placeholder:text-light-text-muted dark:placeholder:text-text-muted/60"
-          />
+        {/* Ações e Busca Rápida na Tabela */}
+        <div className="flex items-center gap-2.5 w-full lg:w-auto">
+          <button
+            onClick={() => setIsExportModalOpen(true)}
+            className="px-3.5 py-2 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 rounded-full text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shadow-xs whitespace-nowrap"
+            title="Exportar resultados oficiais da campanha em Excel (.xlsx) e PDF com filtros customizados"
+          >
+            <FileSpreadsheet size={15} />
+            <span>Extrair Resultados</span>
+          </button>
+
+          <div className="relative w-full lg:w-72">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-light-text-muted dark:text-text-muted pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Filtrar técnico na tabela..."
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full pl-10 pr-4 py-2.5 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner placeholder:text-light-text-muted dark:placeholder:text-text-muted/60"
+            />
+          </div>
         </div>
       </div>
 
@@ -473,6 +487,15 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
           </div>
         </div>
       )}
+
+      {/* Modal de Extração dos Resultados (PDF & XLSX) */}
+      <ModalExportacaoRanking
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        rankingData={rankingOriginal}
+        initialSupervisorId={selectedSupervisor !== 'all' ? selectedSupervisor : undefined}
+        initialBaseAtp={selectedEquipe !== 'all' ? selectedEquipe : undefined}
+      />
 
     </BentoCard>
   );

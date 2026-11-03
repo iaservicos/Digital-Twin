@@ -13,6 +13,7 @@ import {
   ConsumoPecasCard,
   TreinamentosCard
 } from './cards';
+import { ModalExplicacaoPecas } from './ModalExplicacaoPecas';
 import { SegmentoFilterPill, SegmentoType } from '../common/SegmentoFilterPill';
 
 interface DashboardBentoDesktopProps {
@@ -24,6 +25,7 @@ interface DashboardBentoDesktopProps {
   setSelectedSegmento?: (seg: SegmentoType) => void;
   onOpenDetailsModal: () => void;
   onOpenSlaExplicacaoModal?: () => void;
+  onOpenPecasExplicacaoModal?: () => void;
   onOpenSlaModal: () => void;
   onOpenReincidentesModal: () => void;
   onOpenPecasModal: () => void;
@@ -42,6 +44,7 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
   setSelectedSegmento,
   onOpenDetailsModal,
   onOpenSlaExplicacaoModal,
+  onOpenPecasExplicacaoModal,
   onOpenSlaModal,
   onOpenReincidentesModal,
   onOpenPecasModal,
@@ -64,6 +67,7 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
   const [slaMode, setSlaMode] = useState<'individual' | 'equipe'>('equipe');
   const [reincidenciaMode, setReincidenciaMode] = useState<'individual' | 'equipe'>('individual');
   const [selectedDate, setSelectedDate] = useState<string>('');
+  const [isPecasExplicacaoModalOpen, setIsPecasExplicacaoModalOpen] = useState(false);
 
   const percentualSla = displayMetricas.percentualSla || 0;
   const percentualReincidencia = displayMetricas.percentualReincidencia || 0;
@@ -312,9 +316,12 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
           className="xl:col-span-1"
           totalPecasElegiveis={pecasDistribuicao.totalPecasElegiveis}
           percentualConsumo={pecasDistribuicao.percentualConsumo}
+          totalComputadores={pecasDistribuicao.totalComputadores}
+          totalAtendimentos={pecasDistribuicao.totalAtendimentos}
           pontosPecas={displayMetricas?.pontosPecas}
           pecasChart={pecasDistribuicao.categorias}
           onOpenPecasModal={onOpenPecasModal}
+          onOpenExplicacaoModal={() => setIsPecasExplicacaoModalOpen(true)}
         />
 
         {/* LINHA 2 - CARD 4 (COL-SPAN-1): Treinamentos */}
@@ -322,6 +329,20 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
           className="xl:col-span-1"
         />
       </div>
+
+      {/* MODAL RESUMIDO DE DETALHAMENTO & CÁLCULO DE CONSUMO DE PEÇAS */}
+      <ModalExplicacaoPecas
+        isOpen={isPecasExplicacaoModalOpen}
+        onClose={() => setIsPecasExplicacaoModalOpen(false)}
+        percentualConsumo={pecasDistribuicao.percentualConsumo}
+        pontosPecas={displayMetricas?.pontosPecas}
+        totalPecasElegiveis={pecasDistribuicao.totalPecasElegiveis}
+        totalComputadores={pecasDistribuicao.totalComputadores || pecasDistribuicao.totalAtendimentos}
+        totalAtendimentos={pecasDistribuicao.totalAtendimentos}
+        tecnicoNome={displayMetricas?.tecnico || displayMetricas?.nomeCompleto || user?.nomeCompleto}
+        selectedMonth={selectedMonth}
+        onOpenListagemPecas={onOpenPecasModal}
+      />
     </div>
   );
 };

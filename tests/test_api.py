@@ -130,3 +130,27 @@ def test_protecao_inviolavel_conta_marcio():
     # Deve retornar 403 Forbidden ou 400 Bad Request se a rota existir ou ser barrado
     if resp_inactivate.status_code != 404:
         assert resp_inactivate.status_code in (400, 403), "Conta do moderador nunca pode ser inativada"
+
+
+def test_export_ranking_xlsx():
+    """Valida a exportação oficial do ranking em Excel (.xlsx) com filtros dinâmicos."""
+    import io
+    import openpyxl
+
+    # 1. Extração Global (sem filtros / tudo)
+    resp = client.get("/api/v1/dashboard/export/ranking/xlsx?mesAno=2026-10-01")
+    assert resp.status_code == 200, f"Falha na exportação: {resp.text}"
+    assert "spreadsheetml.sheet" in resp.headers["content-type"]
+    assert "Resultado_Campanha_BrilhaMais" in resp.headers["content-disposition"]
+
+    # Valida estrutura da planilha Excel
+    wb = openpyxl.load_workbook(io.BytesIO(resp.content))
+    assert "Elegíveis & Premiação" in wb.sheetnames
+    assert "Ranking Completo" in wb.sheetnames
+    ws_elegiveis = wb["Elegíveis & Premiação"]
+    assert ws_elegiveis.max_row >= 7  # Cabeçalho + pelo menos 1 técnico elegível
+
+    # 2. Extração Filtrada por Região
+    resp_sul = client.get("/api/v1/dashboard/export/ranking/xlsx?mesAno=2026-10-01&regiao=SUL")
+    assert resp_sul.status_code == 200
+    assert "Regiao_SUL" in resp_sul.headers["content-disposition"]

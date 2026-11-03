@@ -13,12 +13,14 @@ import {
   ChevronRight, 
   ArrowUpRight, 
   Sparkles, 
-  Crown 
+  Crown,
+  FileSpreadsheet
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuthStore } from '../store/authStore';
 import { toTitleCase, formatLocalEquipe } from '../utils/stringFormatters';
 import { BentoCard } from '../components/ui/BentoCard';
+import ModalExportacaoRanking from '../components/dashboard/ModalExportacaoRanking';
 
 export default function RankingScreen() {
   const { user } = useAuthStore();
@@ -39,6 +41,8 @@ export default function RankingScreen() {
   const [selectedTecnico, setSelectedTecnico] = useState<any | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [elegibilidadeFilter, setElegibilidadeFilter] = useState<'TODOS' | 'ELEGIVEIS' | 'INELEGIVEIS'>('TODOS');
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const itemsPerPage = 15;
 
   useEffect(() => {
@@ -98,16 +102,30 @@ export default function RankingScreen() {
   const top2 = rankingData[1] || null;
   const top3 = rankingData[2] || null;
 
-  // Filtragem por busca rápida
+  // Contadores de Elegibilidade
+  const countTotal = rankingData.length;
+  const countElegiveis = useMemo(() => rankingData.filter(i => i.elegivel).length, [rankingData]);
+  const countInelegiveis = useMemo(() => rankingData.filter(i => !i.elegivel).length, [rankingData]);
+
+  // Filtragem por busca rápida e elegibilidade
   const filteredRanking = useMemo(() => {
-    if (!searchTerm.trim()) return rankingData;
+    let list = rankingData;
+
+    // Filtro de elegibilidade
+    if (elegibilidadeFilter === 'ELEGIVEIS') {
+      list = list.filter(item => item.elegivel);
+    } else if (elegibilidadeFilter === 'INELEGIVEIS') {
+      list = list.filter(item => !item.elegivel);
+    }
+
+    if (!searchTerm.trim()) return list;
     const q = searchTerm.toLowerCase().trim();
-    return rankingData.filter(item => 
+    return list.filter(item => 
       (item.name && item.name.toLowerCase().includes(q)) ||
       (item.matricula && String(item.matricula).includes(q)) ||
       (item.base && item.base.toLowerCase().includes(q))
     );
-  }, [rankingData, searchTerm]);
+  }, [rankingData, searchTerm, elegibilidadeFilter]);
 
   // Paginação
   const totalPages = Math.max(1, Math.ceil(filteredRanking.length / itemsPerPage));
@@ -382,8 +400,8 @@ export default function RankingScreen() {
       {/* ========================================================================= */}
       <BentoCard className="p-5 md:p-6 shadow-xl space-y-4">
         
-        {/* Cabeçalho da Tabela e Busca */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-light-borderStrong/60 dark:border-border/60">
+        {/* Cabeçalho da Tabela, Filtros e Ações de Extração */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-light-borderStrong/60 dark:border-border/60">
           <div>
             <h3 className="text-lg font-black text-light-text-main dark:text-text-main tracking-tight flex items-center gap-2">
               <Medal size={20} className="text-primary" />
@@ -396,19 +414,72 @@ export default function RankingScreen() {
             </p>
           </div>
 
-          <div className="relative w-full sm:w-72">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Buscar técnico, matrícula ou base..."
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full pl-10 pr-4 py-2.5 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner placeholder:text-light-text-muted dark:placeholder:text-text-muted/60"
-            />
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Botão de Extração Oficial */}
+            <button
+              onClick={() => setIsExportModalOpen(true)}
+              className="px-3.5 py-2 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 rounded-full text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shadow-xs whitespace-nowrap"
+              title="Exportar resultados oficiais da campanha em Excel (.xlsx) e PDF com filtros customizados"
+            >
+              <FileSpreadsheet size={15} />
+              <span>Extrair Resultados</span>
+            </button>
+
+            {/* Busca Rápida */}
+            <div className="relative w-full sm:w-64">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Buscar técnico, matrícula..."
+                value={searchTerm}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="w-full glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full pl-9 pr-4 py-2 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner placeholder:text-light-text-muted dark:placeholder:text-text-muted/60"
+              />
+            </div>
           </div>
+        </div>
+
+        {/* Barra de Filtros de Elegibilidade (Pills Rápidas) */}
+        <div className="flex items-center justify-between gap-3 text-xs flex-wrap">
+          <div className="flex items-center gap-1.5 p-1 bg-light-background dark:bg-input-bg/70 rounded-xl border border-light-borderStrong/60 dark:border-border/60 text-xs">
+            <button
+              onClick={() => { setElegibilidadeFilter('TODOS'); setCurrentPage(1); }}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                elegibilidadeFilter === 'TODOS'
+                  ? 'bg-primary text-slate-950 font-black shadow-xs'
+                  : 'text-light-text-muted dark:text-text-muted hover:text-light-text-main dark:hover:text-text-main'
+              }`}
+            >
+              Todos ({countTotal})
+            </button>
+            <button
+              onClick={() => { setElegibilidadeFilter('ELEGIVEIS'); setCurrentPage(1); }}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                elegibilidadeFilter === 'ELEGIVEIS'
+                  ? 'bg-emerald-500 text-slate-950 font-black shadow-xs'
+                  : 'text-light-text-muted dark:text-text-muted hover:text-light-text-main dark:hover:text-text-main'
+              }`}
+            >
+              🏆 Elegíveis ({countElegiveis})
+            </button>
+            <button
+              onClick={() => { setElegibilidadeFilter('INELEGIVEIS'); setCurrentPage(1); }}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                elegibilidadeFilter === 'INELEGIVEIS'
+                  ? 'bg-rose-500 text-white font-black shadow-xs'
+                  : 'text-light-text-muted dark:text-text-muted hover:text-light-text-main dark:hover:text-text-main'
+              }`}
+            >
+              Inelegíveis ({countInelegiveis})
+            </button>
+          </div>
+
+          <span className="text-[11px] text-light-text-muted dark:text-text-muted font-medium">
+            Exibindo <strong>{filteredRanking.length}</strong> de {countTotal} colaboradores
+          </span>
         </div>
 
         {/* Tabela de Ranking */}
@@ -688,6 +759,13 @@ export default function RankingScreen() {
           </div>
         </div>
       )}
+
+      {/* Modal de Extração Parametrizada dos Resultados (PDF & XLSX) */}
+      <ModalExportacaoRanking
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        rankingData={rankingData}
+      />
 
     </div>
   );

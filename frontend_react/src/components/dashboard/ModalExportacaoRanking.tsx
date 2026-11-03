@@ -1,0 +1,824 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { 
+  X, 
+  FileSpreadsheet, 
+  FileText, 
+  Printer, 
+  SlidersHorizontal, 
+  CheckCircle2, 
+  XCircle, 
+  Trophy, 
+  Users, 
+  MapPin, 
+  Building2, 
+  Award, 
+  Sparkles,
+  Download,
+  AlertCircle,
+  Loader2
+} from 'lucide-react';
+import { api } from '../../services/api';
+import { toTitleCase, formatLocalEquipe } from '../../utils/stringFormatters';
+
+interface ModalExportacaoRankingProps {
+  isOpen: boolean;
+  onClose: () => void;
+  rankingData: any[];
+  selectedMonth?: string;
+  initialSupervisorId?: number | string;
+  initialBaseAtp?: string;
+  initialRegiao?: string;
+}
+
+interface SupervisorOption {
+  idSupervisor: number;
+  nomeCompleto: string;
+}
+
+interface BaseOption {
+  ctCodigo: string;
+  nomeAtp: string;
+  cidade: string;
+  uf: string;
+  regiao?: string;
+}
+
+// Mapa Macro-Regiões
+const MAPA_UF_REGIAO: Record<string, string> = {
+  PR: 'Sul', SC: 'Sul', RS: 'Sul',
+  SP: 'Sudeste', RJ: 'Sudeste', MG: 'Sudeste', ES: 'Sudeste',
+  BA: 'Nordeste', PE: 'Nordeste', CE: 'Nordeste', RN: 'Nordeste',
+  PB: 'Nordeste', AL: 'Nordeste', SE: 'Nordeste', MA: 'Nordeste', PI: 'Nordeste',
+  GO: 'Centro-Oeste', MT: 'Centro-Oeste', MS: 'Centro-Oeste', DF: 'Centro-Oeste',
+  AM: 'Norte', PA: 'Norte', RO: 'Norte', AC: 'Norte', TO: 'Norte', AP: 'Norte', RR: 'Norte'
+};
+
+const REGIOES_BRASIL = ['Todas', 'Sul', 'Sudeste', 'Nordeste', 'Centro-Oeste', 'Norte'];
+
+export default function ModalExportacaoRanking({
+  isOpen,
+  onClose,
+  rankingData,
+  selectedMonth,
+  initialSupervisorId,
+  initialBaseAtp,
+  initialRegiao
+}: ModalExportacaoRankingProps) {
+  // Filtros de seleção
+  const [selectedSupervisor, setSelectedSupervisor] = useState<string>(initialSupervisorId ? String(initialSupervisorId) : 'TODOS');
+  const [selectedRegiao, setSelectedRegiao] = useState<string>(initialRegiao || 'Todas');
+  const [selectedBase, setSelectedBase] = useState<string>(initialBaseAtp || 'TODAS');
+  const [selectedElegibilidade, setSelectedElegibilidade] = useState<'TODOS' | 'ELEGIVEIS' | 'INELEGIVEIS'>('TODOS');
+
+  // Listas de opções
+  const [supervisoresList, setSupervisoresList] = useState<SupervisorOption[]>([]);
+  const [basesList, setBasesList] = useState<BaseOption[]>([]);
+  const [loadingExportXlsx, setLoadingExportXlsx] = useState(false);
+  const [loadingExportPdf, setLoadingExportPdf] = useState(false);
+
+  // Sincroniza props iniciais quando o modal abre
+  useEffect(() => {
+    if (isOpen) {
+      if (initialSupervisorId && initialSupervisorId !== 'all') {
+        setSelectedSupervisor(String(initialSupervisorId));
+      } else {
+        setSelectedSupervisor('TODOS');
+      }
+      if (initialBaseAtp && initialBaseAtp !== 'all') {
+        setSelectedBase(initialBaseAtp);
+      } else {
+        setSelectedBase('TODAS');
+      }
+      if (initialRegiao && initialRegiao !== 'Todas') {
+        setSelectedRegiao(initialRegiao);
+      } else {
+        setSelectedRegiao('Todas');
+      }
+    }
+  }, [isOpen, initialSupervisorId, initialBaseAtp, initialRegiao]);
+
+  // Carrega lista de supervisores e bases cadastrados
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const loadOptions = async () => {
+      try {
+        const [resSup, resBases] = await Promise.all([
+          api.get('/supervisores').catch(() => ({ data: [] })),
+          api.get('/bases').catch(() => ({ data: [] }))
+        ]);
+
+        if (Array.isArray(resSup.data)) {
+          setSupervisoresList(resSup.data);
+        }
+        if (Array.isArray(resBases.data)) {
+          setBasesList(resBases.data);
+        }
+      } catch (err) {
+        console.warn('Erro ao carregar opções de filtros:', err);
+      }
+    };
+
+    loadOptions();
+  }, [isOpen]);
+
+  // Normalização e extração de dados enriquecidos do ranking recebido
+  const enrichedRanking = useMemo(() => {
+    return rankingData.map((item, idx) => {
+      const raw = item.rawDto || item.rawObj || item;
+      const score = Number(item.score ?? item.pontosTotal ?? 0);
+      const elegivel = Boolean(item.elegivel);
+      const ctCode = raw.ctCodigoBase || (raw.ctBases && raw.ctBases[0]) || '';
+      const baseLabel = item.base || raw.localEquipe || 'Base Operacional';
+      
+      // Resolução de Região
+      let reg = raw.base_regiao || raw.regiao || '';
+      if (!reg && raw.base_uf) {
+        reg = MAPA_UF_REGIAO[raw.base_uf.toUpperCase()] || '';
+      }
+      if (!reg && raw.uf) {
+        reg = MAPA_UF_REGIAO[raw.uf.toUpperCase()] || '';
+      }
+      if (!reg) reg = 'Sudeste'; // Fallback conservador
+
+      // Supervisor
+      const supervisorNome = raw.nomeGestor || raw.supervisor || raw.nomeSupervisor || 'Supervisão Geral';
+      const idGestor = raw.idGestor || raw.idSupervisor || 0;
+
+      // Premiação
+      let premio = 0;
+      let faixaPremio = 'Inelegível';
+      if (elegivel) {
+        if (score >= 90.0) {
+          premio = 300;
+          faixaPremio = '1º Prêmio (R$ 300)';
+        } else if (score >= 80.0) {
+          premio = 200;
+          faixaPremio = '2º Prêmio (R$ 200)';
+        } else if (score >= 70.0) {
+          premio = 100;
+          faixaPremio = '3º Prêmio (R$ 100)';
+        }
+      }
+
+      return {
+        posicao: item.posicaoRanking || idx + 1,
+        idTecnico: item.idTecnico || raw.id_tecnico,
+        matricula: item.matricula || raw.matricula || '-',
+        name: item.name || raw.tecnico || raw.nomeCompleto || 'Técnico',
+        regiao: reg,
+        base: baseLabel,
+        ctCode: String(ctCode),
+        supervisor: supervisorNome,
+        idGestor: Number(idGestor),
+        score: score,
+        slaPct: Number(item.percentualSla ?? raw.percentualSla ?? 0),
+        slaPts: Number(raw.pontosSla ?? 0),
+        reincEqPct: Number(raw.percentualReincidenciaEquipe ?? 0),
+        reincEqPts: Number(raw.pontosReincidenciaEquipe ?? 0),
+        reincIndPct: Number(item.percentualReincidencia ?? raw.percentualReincidencia ?? 0),
+        reincIndPts: Number(raw.pontosReincidencia ?? 0),
+        perdasPct: Number(item.percentualPerdidos ?? raw.percentualPerdidos ?? 0),
+        perdasPts: Number(raw.pontosPerdidos ?? 0),
+        pecasPct: Number(item.percentualEficienciaPecas ?? raw.percentualEficienciaPecas ?? 0),
+        pecasPts: Number(raw.pontosPecas ?? 0),
+        chamados: Number(raw.quantidadeProdutividade ?? raw.total_chamados ?? 0),
+        elegivel: elegivel,
+        status: elegivel ? 'ELEGÍVEL' : 'INELEGÍVEL',
+        premio: premio,
+        faixaPremio: faixaPremio,
+        motivo: raw.motivoInelegibilidade || (!elegivel ? 'Nota < 70,0 pts' : 'Requisitos atingidos')
+      };
+    });
+  }, [rankingData]);
+
+  // Aplicação dos 4 seletores sobre o ranking enriquecido
+  const filteredData = useMemo(() => {
+    return enrichedRanking.filter(t => {
+      // 1. Filtro de Gestão (Supervisor)
+      if (selectedSupervisor !== 'TODOS') {
+        const supIdNum = Number(selectedSupervisor);
+        if (t.idGestor !== supIdNum && !t.supervisor.toLowerCase().includes(selectedSupervisor.toLowerCase())) {
+          return false;
+        }
+      }
+
+      // 2. Filtro de Região
+      if (selectedRegiao !== 'Todas') {
+        if (t.regiao.toLowerCase() !== selectedRegiao.toLowerCase()) {
+          return false;
+        }
+      }
+
+      // 3. Filtro de Base ATP
+      if (selectedBase !== 'TODAS') {
+        const matchBase = 
+          t.ctCode === selectedBase ||
+          t.base.toLowerCase().includes(selectedBase.toLowerCase()) ||
+          selectedBase.toLowerCase().includes(t.base.toLowerCase());
+        if (!matchBase) return false;
+      }
+
+      // 4. Filtro de Elegibilidade
+      if (selectedElegibilidade === 'ELEGIVEIS' && !t.elegivel) return false;
+      if (selectedElegibilidade === 'INELEGIVEIS' && t.elegivel) return false;
+
+      return true;
+    });
+  }, [enrichedRanking, selectedSupervisor, selectedRegiao, selectedBase, selectedElegibilidade]);
+
+  // Estatísticas do recorte selecionado
+  const stats = useMemo(() => {
+    const total = filteredData.length;
+    const elegiveis = filteredData.filter(t => t.elegivel);
+    const totalElegiveis = elegiveis.length;
+    const pctElegiveis = total > 0 ? (totalElegiveis / total) * 100 : 0;
+    const totalPremio = elegiveis.reduce((acc, t) => acc + t.premio, 0);
+    const mediaElegiveis = totalElegiveis > 0 
+      ? elegiveis.reduce((acc, t) => acc + t.score, 0) / totalElegiveis 
+      : 0;
+
+    const isGlobal = 
+      selectedSupervisor === 'TODOS' && 
+      selectedRegiao === 'Todas' && 
+      selectedBase === 'TODAS' && 
+      selectedElegibilidade === 'TODOS';
+
+    return {
+      total,
+      totalElegiveis,
+      pctElegiveis,
+      totalPremio,
+      mediaElegiveis,
+      isGlobal
+    };
+  }, [filteredData, selectedSupervisor, selectedRegiao, selectedBase, selectedElegibilidade]);
+
+  // Handler: Download XLSX via Backend
+  const handleDownloadXlsx = async () => {
+    setLoadingExportXlsx(true);
+    try {
+      const params: Record<string, string> = {};
+      if (selectedMonth && selectedMonth !== 'Média Final') {
+        params.mesAno = selectedMonth;
+      }
+      if (selectedSupervisor !== 'TODOS') {
+        params.supervisorId = selectedSupervisor;
+      }
+      if (selectedRegiao !== 'Todas') {
+        params.regiao = selectedRegiao;
+      }
+      if (selectedBase !== 'TODAS') {
+        params.baseAtp = selectedBase;
+      }
+      if (selectedElegibilidade !== 'TODOS') {
+        params.elegibilidade = selectedElegibilidade;
+      }
+
+      const response = await api.get('/dashboard/export/ranking/xlsx', {
+        params,
+        responseType: 'blob'
+      });
+
+      // Dispara download no navegador
+      const blob = new Blob([response.data], { 
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' 
+      });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      
+      const mesLabel = selectedMonth || 'Geral';
+      const slug = stats.isGlobal ? 'Geral' : 'Recorte';
+      link.download = `Resultado_Campanha_BrilhaMais_${slug}_${mesLabel}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Erro ao baixar planilha Excel:', err);
+      alert('Não foi possível gerar a planilha Excel. Tente novamente.');
+    } finally {
+      setLoadingExportXlsx(false);
+    }
+  };
+
+  // Helper: Geração do Dossiê PDF Vetorial A4 Paisagem (com Dynamic Import)
+  const generatePdfDocument = async () => {
+    const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+      import('jspdf'),
+      import('jspdf-autotable')
+    ]);
+
+    const doc = new jsPDF({
+      orientation: 'landscape',
+      unit: 'mm',
+      format: 'a4'
+    });
+
+    const mesLabel = selectedMonth || 'Outubro 2026';
+    const dataEmissao = new Date().toLocaleString('pt-BR');
+
+    // 1. Cabeçalho Corporativo Positivo
+    doc.setFillColor(11, 25, 44); // #0B192C
+    doc.rect(0, 0, 297, 24, 'F');
+
+    // Faixa Ciano de Acento
+    doc.setFillColor(0, 229, 255); // #00E5FF
+    doc.rect(0, 24, 297, 1.5, 'F');
+
+    // Título Principal
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(255, 255, 255);
+    doc.text('PROGRAMA BRILHA+ • RELATÓRIO OFICIAL DE RESULTADOS E PREMIAÇÃO', 14, 11);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(224, 242, 254);
+    doc.text(`Período de Apuração: ${mesLabel}  |  Emissão: ${dataEmissao}  |  Auditoria Oficial Digital Twin Positivo`, 14, 18);
+
+    // Badge de Abrangência
+    const textoFiltros = stats.isGlobal
+      ? 'Abrangência: Nacional Completa (100% da Operação)'
+      : `Filtros: Gestão: ${selectedSupervisor === 'TODOS' ? 'Todas' : 'Filtrada'} • Região: ${selectedRegiao} • Base: ${selectedBase === 'TODAS' ? 'Todas' : selectedBase} • Status: ${selectedElegibilidade}`;
+    
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(0, 229, 255);
+    doc.text(textoFiltros, 283, 15, { align: 'right' });
+
+    // 2. Quadro Resumo Executivo (Cards em A4 Paisagem)
+    const cardY = 30;
+    const cardH = 14;
+    const cardW = 52;
+    const gap = 5;
+
+    // Card 1: Técnicos Avaliados
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(14, cardY, cardW, cardH, 2, 2, 'FD');
+    doc.setFontSize(7);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(100, 116, 139);
+    doc.text('TOTAL AVALIADOS NO RECORTE', 17, cardY + 5);
+    doc.setFontSize(11);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`${stats.total} técnicos`, 17, cardY + 11);
+
+    // Card 2: Técnicos Elegíveis
+    const c2X = 14 + cardW + gap;
+    doc.setFillColor(236, 253, 245);
+    doc.setDrawColor(167, 243, 208);
+    doc.roundedRect(c2X, cardY, cardW, cardH, 2, 2, 'FD');
+    doc.setFontSize(7);
+    doc.setTextColor(4, 120, 87);
+    doc.text('TÉCNICOS ELEGÍVEIS (≥ 70 PTS)', c2X + 3, cardY + 5);
+    doc.setFontSize(11);
+    doc.text(`${stats.totalElegiveis} (${stats.pctElegiveis.toFixed(1)}%)`, c2X + 3, cardY + 11);
+
+    // Card 3: Premiação Total Estimada
+    const c3X = c2X + cardW + gap;
+    doc.setFillColor(254, 243, 199);
+    doc.setDrawColor(253, 230, 138);
+    doc.roundedRect(c3X, cardY, cardW, cardH, 2, 2, 'FD');
+    doc.setFontSize(7);
+    doc.setTextColor(180, 83, 9);
+    doc.text('PREMIAÇÃO ESTIMADA TOTAL', c3X + 3, cardY + 5);
+    doc.setFontSize(11);
+    doc.text(`R$ ${stats.totalPremio.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`, c3X + 3, cardY + 11);
+
+    // Card 4: Média dos Elegíveis
+    const c4X = c3X + cardW + gap;
+    doc.setFillColor(240, 249, 255);
+    doc.setDrawColor(186, 230, 253);
+    doc.roundedRect(c4X, cardY, cardW, cardH, 2, 2, 'FD');
+    doc.setFontSize(7);
+    doc.setTextColor(3, 105, 161);
+    doc.text('MÉDIA DOS ELEGÍVEIS', c4X + 3, cardY + 5);
+    doc.setFontSize(11);
+    doc.text(`${stats.mediaElegiveis.toFixed(1)} pts`, c4X + 3, cardY + 11);
+
+    // Card 5: Maior Nota
+    const c5X = c4X + cardW + gap;
+    const topScore = filteredData.length > 0 ? filteredData[0].score : 0;
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(c5X, cardY, cardW - 10, cardH, 2, 2, 'FD');
+    doc.setFontSize(7);
+    doc.setTextColor(100, 116, 139);
+    doc.text('MAIOR PONTUAÇÃO', c5X + 3, cardY + 5);
+    doc.setFontSize(11);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`${topScore.toFixed(1)} pts`, c5X + 3, cardY + 11);
+
+    // 3. Tabela Formatada de Resultados
+    const tableColumns = [
+      { header: '#', dataKey: 'posicao' },
+      { header: 'Matrícula', dataKey: 'matricula' },
+      { header: 'Nome do Técnico', dataKey: 'name' },
+      { header: 'Região', dataKey: 'regiao' },
+      { header: 'Base ATP', dataKey: 'base' },
+      { header: 'Supervisor', dataKey: 'supervisor' },
+      { header: 'SLA (%)', dataKey: 'slaPct' },
+      { header: 'Reinc. (%)', dataKey: 'reincIndPct' },
+      { header: 'Perdas (%)', dataKey: 'perdasPct' },
+      { header: 'Peças (%)', dataKey: 'pecasPct' },
+      { header: 'Total (pts)', dataKey: 'score' },
+      { header: 'Status', dataKey: 'status' },
+      { header: 'Premiação (R$)', dataKey: 'premio' }
+    ];
+
+    const tableRows = filteredData.map(t => ({
+      posicao: String(t.posicao),
+      matricula: t.matricula,
+      name: toTitleCase(t.name),
+      regiao: t.regiao,
+      base: toTitleCase(t.base),
+      supervisor: toTitleCase(t.supervisor),
+      slaPct: `${t.slaPct.toFixed(1)}%`,
+      reincIndPct: `${t.reincIndPct.toFixed(1)}%`,
+      perdasPct: `${t.perdasPct.toFixed(1)}%`,
+      pecasPct: `${t.pecasPct.toFixed(1)}%`,
+      score: t.score.toFixed(1),
+      status: t.status,
+      premio: t.premio > 0 ? `R$ ${t.premio.toFixed(2)}` : '-'
+    }));
+
+    autoTable(doc, {
+      startY: cardY + cardH + 5,
+      columns: tableColumns,
+      body: tableRows,
+      theme: 'grid',
+      styles: {
+        fontSize: 7.5,
+        cellPadding: 1.8,
+        textColor: [15, 23, 42],
+        lineColor: [226, 232, 240],
+        lineWidth: 0.1
+      },
+      headStyles: {
+        fillColor: [11, 25, 44],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 7.5,
+        halign: 'center'
+      },
+      columnStyles: {
+        posicao: { halign: 'center', cellWidth: 10, fontStyle: 'bold' },
+        matricula: { halign: 'center', cellWidth: 18 },
+        name: { halign: 'left', cellWidth: 46, fontStyle: 'bold' },
+        regiao: { halign: 'center', cellWidth: 20 },
+        base: { halign: 'left', cellWidth: 32 },
+        supervisor: { halign: 'left', cellWidth: 34 },
+        slaPct: { halign: 'right', cellWidth: 15 },
+        reincIndPct: { halign: 'right', cellWidth: 16 },
+        perdasPct: { halign: 'right', cellWidth: 16 },
+        pecasPct: { halign: 'right', cellWidth: 16 },
+        score: { halign: 'right', cellWidth: 18, fontStyle: 'bold' },
+        status: { halign: 'center', cellWidth: 20, fontStyle: 'bold' },
+        premio: { halign: 'right', cellWidth: 22, fontStyle: 'bold' }
+      },
+      alternateRowStyles: {
+        fillColor: [248, 250, 252]
+      },
+      didParseCell: (data) => {
+        if (data.section === 'body') {
+          // Destaque para Status Elegível / Inelegível
+          if (data.column.dataKey === 'status') {
+            if (data.cell.raw === 'ELEGÍVEL') {
+              data.cell.styles.textColor = [5, 150, 105]; // verde
+            } else {
+              data.cell.styles.textColor = [225, 29, 72]; // vermelho
+            }
+          }
+          // Destaque para Pontuação Total
+          if (data.column.dataKey === 'score') {
+            data.cell.styles.textColor = [15, 23, 42];
+          }
+          // Destaque para Premiação
+          if (data.column.dataKey === 'premio' && data.cell.raw !== '-') {
+            data.cell.styles.textColor = [4, 120, 87];
+          }
+        }
+      },
+      didDrawPage: (data) => {
+        // Rodapé em todas as páginas
+        const pageCount = (doc as any).internal.getNumberOfPages();
+        doc.setFontSize(7);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(148, 163, 184);
+        doc.text(
+          `Página ${data.pageNumber} de ${pageCount}  •  Programa Brilha+  •  Positivo Tecnologia  •  Documento gerado em ${dataEmissao}`,
+          14,
+          205
+        );
+      },
+      margin: { top: 28, left: 14, right: 14, bottom: 12 }
+    });
+
+    return doc;
+  };
+
+  // Handler: Download PDF Direto
+  const handleDownloadPdf = async () => {
+    setLoadingExportPdf(true);
+    try {
+      const doc = await generatePdfDocument();
+      const mesLabel = selectedMonth || 'Geral';
+      const slug = stats.isGlobal ? 'Geral' : 'Recorte';
+      doc.save(`Resultado_Campanha_BrilhaMais_${slug}_${mesLabel}.pdf`);
+    } catch (err) {
+      console.error('Erro ao gerar PDF:', err);
+      alert('Não foi possível gerar o arquivo PDF. Tente novamente.');
+    } finally {
+      setLoadingExportPdf(false);
+    }
+  };
+
+  // Handler: Visualizar / Imprimir PDF
+  const handlePrintPdf = async () => {
+    try {
+      const doc = await generatePdfDocument();
+      const blobUrl = doc.output('bloburl');
+      window.open(blobUrl, '_blank');
+    } catch (err) {
+      console.error('Erro ao abrir visualização de impressão:', err);
+      alert('Não foi possível abrir a impressão. Tente o download direto em PDF.');
+    }
+  };
+
+  // Reseta todos os seletores para o padrão "extrair tudo"
+  const handleLimparFiltros = () => {
+    setSelectedSupervisor('TODOS');
+    setSelectedRegiao('Todas');
+    setSelectedBase('TODAS');
+    setSelectedElegibilidade('TODOS');
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 lg:left-64 z-40 flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-md animate-fade-in">
+      <div 
+        className="glass-bento border border-light-border dark:border-border rounded-2xl w-full max-w-3xl flex flex-col shadow-2xl overflow-hidden transition-all"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* CABEÇALHO DO MODAL */}
+        <div className="px-5 py-4 border-b border-light-border dark:border-border bg-light-background/80 dark:bg-input-bg/70 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-primary/10 border border-primary/25 text-primary flex items-center justify-center shadow-xs">
+              <FileSpreadsheet size={22} />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-base sm:text-lg font-black text-light-text-main dark:text-text-main tracking-tight">
+                  Extrair Resultados da Campanha
+                </h3>
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                  PDF & XLSX
+                </span>
+              </div>
+              <p className="text-xs text-light-text-muted dark:text-text-muted mt-0.5">
+                Saída oficial de encerramento, pontuação por KPI e premiação para RH, auditoria e gestão.
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={onClose}
+            className="p-1.5 text-light-text-muted hover:text-light-text-main dark:text-text-muted dark:hover:text-text-main hover:bg-light-buttonBgHover dark:hover:bg-buttonBgHover rounded-xl transition-colors cursor-pointer"
+            title="Fechar"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        {/* CORPO DO MODAL: FILTROS + RESUMO */}
+        <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto scrollbar-hide">
+          
+          {/* BARRA DE FILTROS PARAMETRIZADOS (4 SELETORES) */}
+          <div className="bg-light-background dark:bg-input-bg/50 border border-light-borderStrong/60 dark:border-border/60 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between pb-2 border-b border-light-borderStrong/40 dark:border-border/40">
+              <span className="text-xs font-bold text-light-text-main dark:text-text-main flex items-center gap-2">
+                <SlidersHorizontal size={14} className="text-primary" />
+                Seletores de Extração (Filtros Opcionais)
+              </span>
+              {!stats.isGlobal && (
+                <button
+                  onClick={handleLimparFiltros}
+                  className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
+                >
+                  Limpar Seleção (Extrair Tudo)
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              
+              {/* 1. SELETOR DE GESTÃO (SUPERVISOR) */}
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-light-text-muted dark:text-text-muted flex items-center gap-1.5">
+                  <Users size={12} className="text-primary" />
+                  Gestão (Supervisor)
+                </label>
+                <select
+                  value={selectedSupervisor}
+                  onChange={(e) => setSelectedSupervisor(e.target.value)}
+                  className="w-full bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border text-light-text-main dark:text-text-main rounded-xl p-2 text-xs font-semibold focus:border-primary outline-none transition-all cursor-pointer"
+                >
+                  <option value="TODOS">Todos os Supervisores (Nacional)</option>
+                  {supervisoresList.map(s => (
+                    <option key={s.idSupervisor} value={String(s.idSupervisor)}>
+                      {toTitleCase(s.nomeCompleto)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 2. SELETOR DE REGIÃO */}
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-light-text-muted dark:text-text-muted flex items-center gap-1.5">
+                  <MapPin size={12} className="text-primary" />
+                  Região Geográfica
+                </label>
+                <select
+                  value={selectedRegiao}
+                  onChange={(e) => setSelectedRegiao(e.target.value)}
+                  className="w-full bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border text-light-text-main dark:text-text-main rounded-xl p-2 text-xs font-semibold focus:border-primary outline-none transition-all cursor-pointer"
+                >
+                  {REGIOES_BRASIL.map(r => (
+                    <option key={r} value={r}>
+                      {r === 'Todas' ? 'Todas as Regiões' : `Região ${r}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 3. SELETOR DE BASE ATP */}
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-light-text-muted dark:text-text-muted flex items-center gap-1.5">
+                  <Building2 size={12} className="text-primary" />
+                  Base Operacional (ATP)
+                </label>
+                <select
+                  value={selectedBase}
+                  onChange={(e) => setSelectedBase(e.target.value)}
+                  className="w-full bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border text-light-text-main dark:text-text-main rounded-xl p-2 text-xs font-semibold focus:border-primary outline-none transition-all cursor-pointer"
+                >
+                  <option value="TODAS">Todas as Bases Operacionais</option>
+                  {basesList.map(b => (
+                    <option key={b.ctCodigo} value={b.ctCodigo}>
+                      {formatLocalEquipe(b.cidade || b.nomeAtp)} ({b.uf})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 4. SELETOR DE ELEGIBILIDADE */}
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-light-text-muted dark:text-text-muted flex items-center gap-1.5">
+                  <Award size={12} className="text-primary" />
+                  Elegibilidade da Campanha
+                </label>
+                <select
+                  value={selectedElegibilidade}
+                  onChange={(e) => setSelectedElegibilidade(e.target.value as any)}
+                  className="w-full bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border text-light-text-main dark:text-text-main rounded-xl p-2 text-xs font-semibold focus:border-primary outline-none transition-all cursor-pointer"
+                >
+                  <option value="TODOS">Todos os Colaboradores (Base Completa)</option>
+                  <option value="ELEGIVEIS">🏆 Apenas Técnicos Elegíveis (≥ 70 pts)</option>
+                  <option value="INELEGIVEIS">✕ Apenas Inelegíveis / Não Pontuados</option>
+                </select>
+              </div>
+
+            </div>
+          </div>
+
+          {/* PAINEL DE METRICAS EM TEMPO REAL DO RECORTE */}
+          <div className="p-4 rounded-2xl bg-gradient-to-br from-primary/10 via-light-surface to-light-surface dark:from-primary/10 dark:via-surface dark:to-surface border border-primary/20 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-black text-light-text-main dark:text-text-main uppercase tracking-wider">
+                  Prévia do Recorte Selecionado
+                </span>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  stats.isGlobal 
+                    ? 'bg-primary/20 text-primary border border-primary/30' 
+                    : 'bg-amber-500/20 text-amber-500 border border-amber-500/30'
+                }`}>
+                  {stats.isGlobal ? 'Extração Global (100% da Base)' : 'Recorte com Filtros'}
+                </span>
+              </div>
+              <span className="text-[11px] text-light-text-muted dark:text-text-muted">
+                Período: <strong>{selectedMonth || 'Outubro 2026'}</strong>
+              </span>
+            </div>
+
+            {/* CARDS DE IMPACTO */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="p-2.5 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-borderStrong/60 dark:border-border">
+                <span className="text-[10px] uppercase font-bold text-light-text-muted dark:text-text-muted block">
+                  Técnicos no Filtro
+                </span>
+                <span className="text-lg font-black text-light-text-main dark:text-text-main mt-0.5 block">
+                  {stats.total}
+                </span>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+                <span className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 block">
+                  Elegíveis (≥ 70 pts)
+                </span>
+                <span className="text-lg font-black text-emerald-600 dark:text-emerald-400 mt-0.5 block">
+                  {stats.totalElegiveis} <span className="text-xs font-normal">({stats.pctElegiveis.toFixed(1)}%)</span>
+                </span>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25">
+                <span className="text-[10px] uppercase font-bold text-amber-600 dark:text-amber-400 block">
+                  Premiação Estimada
+                </span>
+                <span className="text-lg font-black text-amber-600 dark:text-amber-400 mt-0.5 block">
+                  R$ {stats.totalPremio.toLocaleString('pt-BR', { minimumFractionDigits: 0 })}
+                </span>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-primary/10 border border-primary/25">
+                <span className="text-[10px] uppercase font-bold text-primary block">
+                  Média dos Elegíveis
+                </span>
+                <span className="text-lg font-black text-primary mt-0.5 block">
+                  {stats.mediaElegiveis.toFixed(1)} <span className="text-xs font-normal">pts</span>
+                </span>
+              </div>
+            </div>
+
+            {stats.total === 0 && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs flex items-center gap-2">
+                <AlertCircle size={16} />
+                <span>Nenhum técnico encontrado para a combinação de filtros selecionada.</span>
+              </div>
+            )}
+          </div>
+
+        </div>
+
+        {/* RODAPÉ DO MODAL: BOTÕES DE AÇÃO */}
+        <div className="px-5 py-3.5 border-t border-light-border dark:border-border bg-light-background/80 dark:bg-input-bg/70 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <button
+            onClick={handlePrintPdf}
+            disabled={stats.total === 0}
+            className="w-full sm:w-auto px-4 py-2 text-xs font-bold rounded-xl bg-light-surface-elevated hover:bg-light-buttonBgHover text-light-text-secondary dark:bg-surface-elevated dark:text-text-muted dark:hover:text-text-main border border-light-borderStrong dark:border-border flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+            title="Visualizar documento em tela cheia e imprimir"
+          >
+            <Printer size={15} />
+            <span>Visualizar / Imprimir</span>
+          </button>
+
+          <div className="flex items-center gap-2.5 w-full sm:w-auto">
+            {/* BOTÃO EXCEL (.XLSX) */}
+            <button
+              onClick={handleDownloadXlsx}
+              disabled={loadingExportXlsx || stats.total === 0}
+              className="flex-1 sm:flex-initial px-4 py-2.5 text-xs font-black rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+            >
+              {loadingExportXlsx ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" />
+                  <span>Gerando Excel...</span>
+                </>
+              ) : (
+                <>
+                  <FileSpreadsheet size={15} />
+                  <span>Baixar Excel (.xlsx)</span>
+                </>
+              )}
+            </button>
+
+            {/* BOTÃO PDF (.PDF) */}
+            <button
+              onClick={handleDownloadPdf}
+              disabled={loadingExportPdf || stats.total === 0}
+              className="flex-1 sm:flex-initial px-4 py-2.5 text-xs font-black rounded-xl bg-primary hover:bg-primary/90 text-slate-950 shadow-md shadow-primary/20 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+            >
+              {loadingExportPdf ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" />
+                  <span>Gerando PDF...</span>
+                </>
+              ) : (
+                <>
+                  <FileText size={15} />
+                  <span>Baixar Relatório PDF</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  );
+}
+

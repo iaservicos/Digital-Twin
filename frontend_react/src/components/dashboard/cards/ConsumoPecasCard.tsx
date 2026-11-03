@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { BentoCard } from '../../ui/BentoCard';
-import { ArrowUpRight, CheckCircle2, XCircle } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, XCircle, AlertCircle } from 'lucide-react';
 
 export interface ConsumoPecasCardProps {
   totalPecasElegiveis: number;
@@ -8,7 +8,10 @@ export interface ConsumoPecasCardProps {
   pontosPecas?: number;
   pecasChart: { key?: string; label?: string; nome?: string; qtd: number; pct: number }[];
   onOpenPecasModal: () => void;
+  onOpenExplicacaoModal?: () => void;
   className?: string;
+  totalComputadores?: number;
+  totalAtendimentos?: number;
 }
 
 export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
@@ -17,7 +20,10 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
   pontosPecas,
   pecasChart,
   onOpenPecasModal,
-  className = ''
+  onOpenExplicacaoModal,
+  className = '',
+  totalComputadores,
+  totalAtendimentos
 }) => {
   const maxPecaQtd = useMemo(() => {
     return Math.max(...pecasChart.map((p) => p.qtd), 1);
@@ -55,17 +61,33 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenPecasModal();
-          }}
-          className="w-[1.75rem] h-[1.75rem] sm:w-[2rem] sm:h-[2rem] rounded-full bg-light-surface-elevated dark:bg-surface-elevated hover:bg-primary/20 text-light-text-muted dark:text-text-muted hover:text-primary flex items-center justify-center transition-colors cursor-pointer border border-light-border dark:border-border shrink-0"
-          title="Ver detalhamento de peças da campanha"
-        >
-          <ArrowUpRight size={15} />
-        </button>
+        <div className="flex items-center gap-[0.375rem] shrink-0">
+          {onOpenExplicacaoModal && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenExplicacaoModal();
+              }}
+              className="w-[1.75rem] h-[1.75rem] sm:w-[2rem] sm:h-[2rem] rounded-full bg-light-surface-elevated dark:bg-surface-elevated hover:bg-amber-500/20 text-light-text-muted dark:text-text-muted hover:text-amber-500 flex items-center justify-center transition-colors cursor-pointer border border-light-border dark:border-border shrink-0"
+              title="Detalhamento do indicador"
+            >
+              <AlertCircle size={15} />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenPecasModal();
+            }}
+            className="w-[1.75rem] h-[1.75rem] sm:w-[2rem] sm:h-[2rem] rounded-full bg-light-surface-elevated dark:bg-surface-elevated hover:bg-primary/20 text-light-text-muted dark:text-text-muted hover:text-primary flex items-center justify-center transition-colors cursor-pointer border border-light-border dark:border-border shrink-0"
+            title="Ver detalhamento de peças da campanha"
+          >
+            <ArrowUpRight size={15} />
+          </button>
+        </div>
       </div>
 
       {/* Métrica em Destaque: Porcentagem Total e Status */}
@@ -74,12 +96,12 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
           <p className={`text-[1.625rem] sm:text-[1.875rem] 2xl:text-[2.25rem] font-black tracking-tight leading-none ${statusColorClass}`}>
             {percentualConsumo !== undefined ? `${percentualConsumo.toFixed(1)}%` : '0.0%'}
           </p>
-          <span className="text-[0.6875rem] sm:text-[0.75rem] text-light-text-muted dark:text-text-muted font-semibold">
-            ({totalPecasElegiveis} {totalPecasElegiveis === 1 ? 'peça trocada' : 'peças trocadas'})
-          </span>
         </div>
-        <p className="text-[0.625rem] sm:text-[0.6875rem] text-light-text-muted dark:text-text-muted font-medium mt-[0.25rem] leading-snug">
-          Taxa de Consumo em Atendimentos
+        <p 
+          className="text-[0.625rem] sm:text-[0.6875rem] text-light-text-muted dark:text-text-muted font-medium mt-[0.25rem] leading-snug"
+          title={totalComputadores && totalAtendimentos && totalAtendimentos > totalComputadores ? `Avaliados ${totalComputadores} computadores (${totalPecasElegiveis} peças trocadas). ${totalAtendimentos - totalComputadores} atendimentos de urnas foram desconsiderados da meta.` : undefined}
+        >
+          Consumo de peças
         </p>
       </div>
 

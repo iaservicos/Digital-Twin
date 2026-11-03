@@ -131,7 +131,7 @@ export const TecnicoMetricsUI: React.FC<TecnicoMetricsUIProps> = ({
         tecnicoNome={displayMetricas.tecnico || displayMetricas.nomeCompleto || user?.nomeCompleto}
         selectedMonth={selectedMonth}
         percentualConsumo={percentualConsumo}
-        pontosPecas={displayMetricas.pontosPecas || 12.5}
+        pontosPecas={displayMetricas.pontosPecas ?? 0}
       />
 
       <ModalDetalhesPontuacao 

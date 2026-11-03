@@ -11,6 +11,7 @@ import {
   ConsumoPecasCard,
   TreinamentosCard
 } from './cards';
+import { ModalExplicacaoPecas } from './ModalExplicacaoPecas';
 
 interface TeamSummary {
   volumeChamados: number;
@@ -40,6 +41,7 @@ interface AdminDashboardBentoProps {
   onOpenPerdasModal: () => void;
   onOpenReincidentesModal: () => void;
   onOpenPecasModal: () => void;
+  onOpenPecasExplicacaoModal?: () => void;
 }
 
 export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
@@ -56,7 +58,8 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
   onOpenHistoricoModal,
   onOpenPerdasModal,
   onOpenReincidentesModal,
-  onOpenPecasModal
+  onOpenPecasModal,
+  onOpenPecasExplicacaoModal
 }) => {
   const percentualSla = teamSummary.slaMedia;
   const percentualReincidencia = teamSummary.reincidenciaMedia;
@@ -64,6 +67,7 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
 
   const [slaMode, setSlaMode] = useState<'individual' | 'equipe'>('equipe');
   const [selectedDate, setSelectedDate] = useState<string>('');
+  const [isPecasExplicacaoModalOpen, setIsPecasExplicacaoModalOpen] = useState(false);
 
   // Metadados reais da campanha ativa do backend
   const [campanhaInfo, setCampanhaInfo] = useState<{
@@ -229,9 +233,12 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
           className="xl:col-span-1"
           totalPecasElegiveis={pecasDistribuicao.totalPecasElegiveis}
           percentualConsumo={pecasDistribuicao.percentualConsumo}
+          totalComputadores={pecasDistribuicao.totalComputadores}
+          totalAtendimentos={pecasDistribuicao.totalAtendimentos}
           pontosPecas={pontosPecas}
           pecasChart={pecasDistribuicao.categorias}
           onOpenPecasModal={onOpenPecasModal}
+          onOpenExplicacaoModal={() => setIsPecasExplicacaoModalOpen(true)}
         />
 
         {/* LINHA 2 - CARD 4 (COL-SPAN-1): Treinamentos */}
@@ -239,6 +246,20 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
           className="xl:col-span-1"
         />
       </div>
+
+      {/* MODAL RESUMIDO DE DETALHAMENTO & CÁLCULO DE CONSUMO DE PEÇAS */}
+      <ModalExplicacaoPecas
+        isOpen={isPecasExplicacaoModalOpen}
+        onClose={() => setIsPecasExplicacaoModalOpen(false)}
+        percentualConsumo={pecasDistribuicao.percentualConsumo}
+        pontosPecas={pontosPecas}
+        totalPecasElegiveis={pecasDistribuicao.totalPecasElegiveis}
+        totalComputadores={pecasDistribuicao.totalComputadores || pecasDistribuicao.totalAtendimentos}
+        totalAtendimentos={pecasDistribuicao.totalAtendimentos}
+        tecnicoNome={operacaoNome || (selectedEquipe !== 'all' ? selectedEquipe : 'Operação')}
+        selectedMonth={selectedMonth}
+        onOpenListagemPecas={onOpenPecasModal}
+      />
     </div>
   );
 };
