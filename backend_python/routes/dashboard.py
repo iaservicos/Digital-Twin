@@ -5,9 +5,6 @@ from typing import Optional, List, Dict, Any, Tuple
 from datetime import date, datetime
 from fastapi import APIRouter, Query, HTTPException, Request
 from fastapi.responses import StreamingResponse
-import openpyxl
-from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-from openpyxl.utils import get_column_letter
 try:
     from core.database import get_db_cursor
     from core.security import decode_access_token
@@ -445,7 +442,17 @@ def export_ranking_xlsx(
         periodo_label = formatar_label_mes(data_ref)
         data_emissao_str = datetime.now().strftime("%d/%m/%Y às %H:%M")
 
-        # 5. Construção da Planilha Excel com openpyxl
+        # 5. Construção da Planilha Excel com openpyxl (importação isolada/resiliente)
+        try:
+            import openpyxl
+            from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+            from openpyxl.utils import get_column_letter
+        except ImportError:
+            raise HTTPException(
+                status_code=500,
+                detail="A biblioteca openpyxl não está instalada no servidor para gerar planilhas Excel."
+            )
+
         wb = openpyxl.Workbook()
 
         # Cores Oficiais Positivo & Brilha+
