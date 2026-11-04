@@ -248,22 +248,43 @@ def extrair_componente_laudo(texto: Optional[str], defeito: Optional[str] = None
 
 # ==============================================================================
 # CLÁUSULA UNIFICADA DE EXPURGO DE REINCIDÊNCIAS INVÁLIDAS
-# Expulsa: Urnas, Improdutivos, Cancelados, Orçamentos, Erros de Abertura e Sem Defeito
+# Expulsa: Varejo, Prioritários '-', Urnas, Improdutivos, Cancelados, Orçamentos,
+# Bancadas/Centros de Trabalho, Logística, N1 e Sem Defeito / Falha Não Encontrada
 # ==============================================================================
 SQL_EXCLUSAO_REINCIDENTES_INVALIDOS = """
     NOT (
-        -- 1. Projetos especiais e Urnas
-        UPPER(COALESCE(r.projeto_rrc, '')) IN ('H3-02956', 'H3-03509')
+        -- 1. Segmentos fora do escopo corporativo/governo
+        (r.segmento_rrc IS NOT NULL AND r.segmento_rrc NOT IN ('PI-GOVERNO', 'PI-CORPORA'))
+        
+        -- 2. Prioritários inválidos (exclui não prioritários '-')
+        OR (r.prioritario IS NOT NULL AND r.prioritario NOT IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'PLATAFORMA', 'LOCAÃ‡ÃƒO'))
+
+        -- 3. Projetos especiais e Urnas
+        OR UPPER(COALESCE(r.projeto_rrc, '')) IN ('H3-02956', 'H3-03509')
         OR UPPER(COALESCE(r.projeto_anterior, '')) IN ('H3-02956', 'H3-03509')
         OR UPPER(COALESCE(r.equipamento, '')) LIKE '%%URNA%%'
 
-        -- 2. Status ou defeito improdutivo, cancelado, orçamento
-        OR UPPER(COALESCE(r.encdesc_anterio, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED')
-        OR UPPER(COALESCE(r.encdesc_rrc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED')
+        -- 4. Centros de trabalho, bancadas, códigos numéricos ou sem técnico anterior
+        OR r.tecnico_nome_anterior IS NULL
+        OR TRIM(r.tecnico_nome_anterior) = ''
+        OR r.tecnico_nome_anterior ~ '^[0-9]'
+        OR UPPER(r.tecnico_nome_anterior) LIKE '11S%%'
+        OR UPPER(r.tecnico_nome_anterior) LIKE '2OLA%%'
+        OR UPPER(r.tecnico_nome_anterior) LIKE '%%BANCADA%%'
+        OR UPPER(r.tecnico_nome_anterior) LIKE '%%LABORATORIO%%'
+        OR UPPER(r.tecnico_nome_anterior) = 'N1 POSITIVO'
+
+        -- 5. Status ou defeito improdutivo, cancelado, orçamento, garantia all covered, FNE
+        OR UPPER(COALESCE(r.encdesc_anterio, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA')
+        OR UPPER(COALESCE(r.encdesc_rrc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA')
         OR UPPER(COALESCE(r.defeito_anterior, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO')
         OR UPPER(COALESCE(r.defeito_rrc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO')
 
-        -- 3. Textos indicando improdutivo, cancelado, erro de abertura
+        -- 6. Ocorrências não técnicas (Logística, N1, Sem Defeito, Periféricos)
+        OR UPPER(COALESCE(r.ocorrencia_chamado_anterior, '')) IN ('EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'RESOLUCAO NO N1', 'TRANSFERENCIA ENTRE BASES', 'BACKUP EM TRANSPORTE', 'INDISPONIBILIDADE DO CLIENTE', 'TROCA DE PERIFÉRICOS', 'TROCA DE PERIFERICOS')
+        OR UPPER(COALESCE(r.ocorrencia_chamado_rrc, '')) IN ('EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'RESOLUCAO NO N1', 'TRANSFERENCIA ENTRE BASES', 'BACKUP EM TRANSPORTE', 'INDISPONIBILIDADE DO CLIENTE', 'TROCA DE PERIFÉRICOS', 'TROCA DE PERIFERICOS')
+
+        -- 7. Textos indicando improdutivo, cancelado, erro de abertura, orçamento
         OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%IMPRODUTIV%%'
         OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%CANCELAD%%'
         OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%ERRO NA ABERTURA%%'
@@ -278,31 +299,38 @@ SQL_EXCLUSAO_REINCIDENTES_INVALIDOS = """
         OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%ORÇAMENTO%%'
         OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%ORCAMENTO%%'
 
-        -- 4. Status na tabela chamados
+        -- 8. Sem defeito / Falha Não Encontrada (FNE) em laudo (independente de flag de peça)
+        OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%FALHA NÃO ENCONTRADA%%'
+        OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%FALHA NAO ENCONTRADA%%'
+        OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%FNE -%%'
+        OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%EQUIPAMENTO OPERACIONAL, SEM DEFEITO%%'
+        OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%SEM DEFEITO%%'
+        OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%FALHA NÃO ENCONTRADA%%'
+        OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%FALHA NAO ENCONTRADA%%'
+        OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%FNE -%%'
+        OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%EQUIPAMENTO OPERACIONAL, SEM DEFEITO%%'
+        OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%SEM DEFEITO%%'
+
+        -- 9. Status na tabela chamados (caso exista na base)
         OR EXISTS (
             SELECT 1 FROM chamados ch 
             WHERE ch.chamado = r.chamado_anterior 
-              AND UPPER(COALESCE(ch.encdesc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED')
+              AND (
+                  UPPER(COALESCE(ch.encdesc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA')
+                  OR UPPER(COALESCE(ch.ocorrencia_chamado, '')) IN ('EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'TRANSFERENCIA ENTRE BASES', 'BACKUP EM TRANSPORTE')
+              )
         )
         OR EXISTS (
             SELECT 1 FROM chamados ch 
             WHERE ch.chamado = r.chamado_rrc 
-              AND UPPER(COALESCE(ch.encdesc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED')
+              AND (
+                  UPPER(COALESCE(ch.encdesc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA')
+                  OR UPPER(COALESCE(ch.ocorrencia_chamado, '')) IN ('EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'TRANSFERENCIA ENTRE BASES', 'BACKUP EM TRANSPORTE')
+              )
         )
 
-        -- 5. Sem defeito / sem falha quando não há peça
-        OR (
-            COALESCE(UPPER(TRIM(r.aplicado_peca_anterior)), 'NÃO') IN ('NÃO', 'NAO', 'N')
-            AND COALESCE(UPPER(TRIM(r.aplicado_peca_rrc)), 'NÃO') IN ('NÃO', 'NAO', 'N')
-            AND (
-                UPPER(COALESCE(r.defeito_anterior, '')) IN ('SEM DEFEITO', 'DEFEITO NÃO LOCALIZADO')
-                OR UPPER(COALESCE(r.defeito_rrc, '')) IN ('SEM DEFEITO', 'DEFEITO NÃO LOCALIZADO')
-                OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%SEM DEFEITO%%'
-                OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%%DEFEITO N%%O LOCALIZADO%%'
-                OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%SEM DEFEITO%%'
-                OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%%DEFEITO N%%O LOCALIZADO%%'
-            )
-        )
+        -- 10. Janela regulamentar de até 90 dias (3 meses)
+        OR (r.meses_rrc IS NOT NULL AND r.meses_rrc NOT IN (1, 2, 3))
     )
 """
 

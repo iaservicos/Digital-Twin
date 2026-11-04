@@ -109,7 +109,7 @@ export const ReincidenciasCard: React.FC<ReincidenciasCardProps> = ({
       <div className="pt-[0.375rem]">
         <div className="flex items-baseline gap-[0.375rem] sm:gap-[0.5rem] flex-wrap">
           <p className={`text-[1.625rem] sm:text-[1.875rem] 2xl:text-[2.25rem] font-black tracking-tight leading-none ${statusColorClass}`}>
-            {percentualReincidencia.toFixed(1)}%
+            {percentualReincidencia.toFixed(2)}%
           </p>
           {reincidenciaQtd !== undefined && (
             <span className="text-[0.6875rem] sm:text-[0.75rem] text-light-text-muted dark:text-text-muted font-semibold">

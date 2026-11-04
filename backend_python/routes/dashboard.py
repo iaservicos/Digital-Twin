@@ -1711,8 +1711,8 @@ def get_tecnico_reincidentes_semanais(
         equipe_val = resolver_codigo_atp(cur, equipe)
 
         where_conds = [
-            "r.ft_rrc >= %s",
-            "r.ft_rrc <= %s",
+            "COALESCE(r.encerramento_rrc, r.ft_rrc) >= %s",
+            "COALESCE(r.encerramento_rrc, r.ft_rrc) <= %s",
             SQL_EXCLUSAO_REINCIDENTES_INVALIDOS.strip()
         ]
         params: List[Any] = [d_ini, d_fim]
@@ -2042,8 +2042,8 @@ def get_tecnico_reincidentes(
         sup_id = safe_int(idSupervisor)
 
         where_conds = [
-            "r.ft_rrc >= %s", 
-            "r.ft_rrc <= %s",
+            "COALESCE(r.encerramento_rrc, r.ft_rrc) >= %s", 
+            "COALESCE(r.encerramento_rrc, r.ft_rrc) <= %s",
             SQL_EXCLUSAO_REINCIDENTES_INVALIDOS.strip()
         ]
         params: List[Any] = [d_ini, d_fim]

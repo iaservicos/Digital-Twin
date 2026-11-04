@@ -861,23 +861,23 @@ export default function ProfileScreen() {
                   <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 text-xs font-semibold text-text-main">
                     <div className="bg-surface-elevated px-2.5 py-1.5 rounded-xl border border-border text-center">
                       <span className="text-[9px] text-text-muted block uppercase">SLA</span>
-                      <span className="text-primary font-bold">{myRankingInCampaign.percentualSla.toFixed(1)}%</span>
+                      <span className="text-primary font-bold">{myRankingInCampaign.percentualSla.toFixed(2)}%</span>
                     </div>
                     <div className="bg-surface-elevated px-2.5 py-1.5 rounded-xl border border-border text-center">
                       <span className="text-[9px] text-text-muted block uppercase">Reinc. Equipe</span>
-                      <span className="text-indigo-400 font-bold">{myRankingInCampaign.percentualReincidenciaEquipe.toFixed(1)}%</span>
+                      <span className="text-indigo-400 font-bold">{myRankingInCampaign.percentualReincidenciaEquipe.toFixed(2)}%</span>
                     </div>
                     <div className="bg-surface-elevated px-2.5 py-1.5 rounded-xl border border-border text-center">
                       <span className="text-[9px] text-text-muted block uppercase">Reinc. Indiv.</span>
-                      <span className="text-violet-400 font-bold">{myRankingInCampaign.percentualReincidencia.toFixed(1)}%</span>
+                      <span className="text-violet-400 font-bold">{myRankingInCampaign.percentualReincidencia.toFixed(2)}%</span>
                     </div>
                     <div className="bg-surface-elevated px-2.5 py-1.5 rounded-xl border border-border text-center">
                       <span className="text-[9px] text-text-muted block uppercase">Perdas</span>
-                      <span className="text-amber-400 font-bold">{myRankingInCampaign.percentualPerdidos.toFixed(1)}%</span>
+                      <span className="text-amber-400 font-bold">{myRankingInCampaign.percentualPerdidos.toFixed(2)}%</span>
                     </div>
                     <div className="bg-surface-elevated px-2.5 py-1.5 rounded-xl border border-border text-center">
                       <span className="text-[9px] text-text-muted block uppercase">Peças</span>
-                      <span className="text-emerald-400 font-bold">{myRankingInCampaign.percentualEficienciaPecas.toFixed(1)}%</span>
+                      <span className="text-emerald-400 font-bold">{myRankingInCampaign.percentualEficienciaPecas.toFixed(2)}%</span>
                     </div>
                     <div className="bg-surface-elevated px-2.5 py-1.5 rounded-xl border border-border text-center">
                       <span className="text-[9px] text-text-muted block uppercase">Status</span>
@@ -1011,19 +1011,19 @@ export default function ProfileScreen() {
                               {r.score.toFixed(1)}
                             </td>
                             <td className="py-2 px-2.5 text-center">
-                              {r.percentualSla.toFixed(1)}%
+                              {r.percentualSla.toFixed(2)}%
                             </td>
                             <td className="py-2 px-2.5 text-center text-indigo-300">
-                              {r.percentualReincidenciaEquipe.toFixed(1)}%
+                              {r.percentualReincidenciaEquipe.toFixed(2)}%
                             </td>
                             <td className="py-2 px-2.5 text-center text-violet-300">
-                              {r.percentualReincidencia.toFixed(1)}%
+                              {r.percentualReincidencia.toFixed(2)}%
                             </td>
                             <td className="py-2 px-2.5 text-center text-amber-300">
-                              {r.percentualPerdidos.toFixed(1)}%
+                              {r.percentualPerdidos.toFixed(2)}%
                             </td>
                             <td className="py-2 px-2.5 text-center text-emerald-300">
-                              {r.percentualEficienciaPecas.toFixed(1)}%
+                              {r.percentualEficienciaPecas.toFixed(2)}%
                             </td>
                             <td className="py-2 px-3 text-center">
                               <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${

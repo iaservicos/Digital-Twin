@@ -261,7 +261,7 @@ export default function RankingScreen() {
                     2º Lugar
                   </span>
                   <span className="text-[9px] sm:text-[10px] text-text-muted mt-0.5 hidden xs:inline-block">
-                    SLA: {top2.percentualSla.toFixed(1)}%
+                    SLA: {top2.percentualSla.toFixed(2)}%
                   </span>
                 </div>
               </div>
@@ -325,10 +325,10 @@ export default function RankingScreen() {
                     Campeão
                   </span>
                   <span className="text-[9px] sm:text-xs text-text-main font-semibold mt-0.5 sm:mt-1 hidden xs:inline-block">
-                    SLA: {top1.percentualSla.toFixed(1)}%
+                    SLA: {top1.percentualSla.toFixed(2)}%
                   </span>
                   <span className="text-[8px] sm:text-[10px] text-emerald-400 font-bold mt-0.5 hidden xs:inline-block">
-                    Peças: {top1.percentualEficienciaPecas.toFixed(1)}%
+                    Peças: {top1.percentualEficienciaPecas.toFixed(2)}%
                   </span>
                 </div>
               </div>
@@ -385,7 +385,7 @@ export default function RankingScreen() {
                     3º Lugar
                   </span>
                   <span className="text-[9px] sm:text-[10px] text-text-muted mt-0.5 hidden xs:inline-block">
-                    SLA: {top3.percentualSla.toFixed(1)}%
+                    SLA: {top3.percentualSla.toFixed(2)}%
                   </span>
                 </div>
               </div>
@@ -572,7 +572,7 @@ export default function RankingScreen() {
                             ? 'bg-primary/15 text-primary border border-primary/30' 
                             : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
                         }`}>
-                          {usr.percentualSla?.toFixed(1)}%
+                          {usr.percentualSla?.toFixed(2)}%
                         </span>
                       </td>
 
@@ -583,7 +583,7 @@ export default function RankingScreen() {
                             ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
                             : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
                         }`}>
-                          {usr.percentualEficienciaPecas?.toFixed(1)}%
+                          {usr.percentualEficienciaPecas?.toFixed(2)}%
                         </span>
                       </td>
 
@@ -711,16 +711,16 @@ export default function RankingScreen() {
                           {h.mes}
                         </td>
                         <td className="p-3 text-center">
-                          <span className="font-bold text-text-main">{h.percentualSla?.toFixed(1)}%</span>
+                          <span className="font-bold text-text-main">{h.percentualSla?.toFixed(2)}%</span>
                         </td>
                         <td className="p-3 text-center">
-                          <span className="font-bold text-text-main">{h.percentualReincidencia?.toFixed(1)}%</span>
+                          <span className="font-bold text-text-main">{h.percentualReincidencia?.toFixed(2)}%</span>
                         </td>
                         <td className="p-3 text-center">
-                          <span className="font-bold text-text-main">{h.percentualEficienciaPecas?.toFixed(1)}%</span>
+                          <span className="font-bold text-text-main">{h.percentualEficienciaPecas?.toFixed(2)}%</span>
                         </td>
                         <td className="p-3 text-center">
-                          <span className="font-bold text-text-main">{h.percentualPerdidos?.toFixed(1)}%</span>
+                          <span className="font-bold text-text-main">{h.percentualPerdidos?.toFixed(2)}%</span>
                         </td>
                         <td className="p-3 text-center font-black text-sm text-primary">
                           {h.pontosTotal}

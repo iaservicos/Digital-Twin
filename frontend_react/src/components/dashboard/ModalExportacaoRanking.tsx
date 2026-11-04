@@ -378,7 +378,7 @@ export default function ModalExportacaoRanking({
     doc.setTextColor(4, 120, 87);
     doc.text('TÉCNICOS ELEGÍVEIS (>= 70 PTS)', c2X + 3.5, cardY + 4.8);
     doc.setFontSize(10.5);
-    doc.text(`${stats.totalElegiveis} (${stats.pctElegiveis.toFixed(1).replace('.', ',')}%)`, c2X + 3.5, cardY + 11.2);
+    doc.text(`${stats.totalElegiveis} (${stats.pctElegiveis.toFixed(2).replace('.', ',')}%)`, c2X + 3.5, cardY + 11.2);
 
     // Card 3: Premiação Total Estimada (Largura: 55mm)
     const c3X = c2X + c2W + gap;
@@ -442,10 +442,10 @@ export default function ModalExportacaoRanking({
       regiao: t.regiao,
       base: toTitleCase(t.base),
       supervisor: toTitleCase(t.supervisor),
-      slaPct: `${t.slaPct.toFixed(1).replace('.', ',')}%`,
-      reincIndPct: `${t.reincIndPct.toFixed(1).replace('.', ',')}%`,
-      perdasPct: `${t.perdasPct.toFixed(1).replace('.', ',')}%`,
-      pecasPct: `${t.pecasPct.toFixed(1).replace('.', ',')}%`,
+      slaPct: `${t.slaPct.toFixed(2).replace('.', ',')}%`,
+      reincIndPct: `${t.reincIndPct.toFixed(2).replace('.', ',')}%`,
+      perdasPct: `${t.perdasPct.toFixed(2).replace('.', ',')}%`,
+      pecasPct: `${t.pecasPct.toFixed(2).replace('.', ',')}%`,
       score: t.score.toFixed(1).replace('.', ','),
       status: t.status,
       premio: t.premio > 0 ? `R$ ${t.premio.toFixed(2).replace('.', ',')}` : '-'
@@ -751,7 +751,7 @@ export default function ModalExportacaoRanking({
                   Elegíveis (≥ 70 pts)
                 </span>
                 <span className="text-lg font-black text-emerald-600 dark:text-emerald-400 mt-0.5 block">
-                  {stats.totalElegiveis} <span className="text-xs font-normal">({stats.pctElegiveis.toFixed(1)}%)</span>
+                  {stats.totalElegiveis} <span className="text-xs font-normal">({stats.pctElegiveis.toFixed(2)}%)</span>
                 </span>
               </div>
 

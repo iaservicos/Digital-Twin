@@ -94,7 +94,7 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
       <div className="pt-[0.375rem]">
         <div className="flex items-baseline gap-[0.375rem] sm:gap-[0.5rem] flex-wrap">
           <p className={`text-[1.625rem] sm:text-[1.875rem] 2xl:text-[2.25rem] font-black tracking-tight leading-none ${statusColorClass}`}>
-            {percentualConsumo !== undefined ? `${percentualConsumo.toFixed(1)}%` : '0.0%'}
+            {percentualConsumo !== undefined ? `${percentualConsumo.toFixed(2)}%` : '0.00%'}
           </p>
         </div>
         <p 

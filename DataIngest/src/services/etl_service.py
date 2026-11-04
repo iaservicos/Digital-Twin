@@ -451,12 +451,12 @@ class ETLService:
         return res_chamados
 
     def sync_step_reincidentes(self, data_inicio: str = None, data_fim: str = None, limit_per_table: int = None) -> dict:
-        """Etapa 2 atômica: Extrai e grava a tabela de reincidentes (~4s)."""
+        """Etapa 2 atômica: Extrai e grava a tabela de reincidentes com regras homologadas (~4s)."""
         data_inicio, data_fim = self.resolve_periodo(data_inicio, data_fim)
         clean_inicio = data_inicio.replace("'", "''")
         clean_fim = data_fim.replace("'", "''")
-        date_clause_rrc_pg = f" AND ((encerramento_rrc >= '{clean_inicio} 00:00:00' AND encerramento_rrc <= '{clean_fim} 23:59:59') OR (ft_rrc >= '{clean_inicio} 00:00:00' AND ft_rrc <= '{clean_fim} 23:59:59'))"
-        date_clause_rrc = f"{date_clause_rrc_pg} AND (DATEDIFF(abertura_rrc, encerramento_anterior) <= 90 OR encerramento_anterior IS NULL)"
+        date_clause_rrc_pg = f" AND ((encerramento_rrc >= '{clean_inicio} 00:00:00' AND encerramento_rrc <= '{clean_fim} 23:59:59') OR (encerramento_rrc IS NULL AND ft_rrc >= '{clean_inicio} 00:00:00' AND ft_rrc <= '{clean_fim} 23:59:59'))"
+        date_clause_rrc = date_clause_rrc_pg
         limit_clause = f" LIMIT {limit_per_table}" if limit_per_table else ""
 
         sync_status_tracker["status"] = "processing"
@@ -475,11 +475,54 @@ class ETLService:
             aplicado_peca_anterior, defeito_anterior, texto_encerrado_anterior, ocorrencia_chamado_anterior,
             defeito_rrc, texto_encerrado_rrc, texto_abertura_rrc, texto_abertura_anterior, ocorrencia_chamado_rrc,
             aplicado_peca_rrc, trocou_plm_anterior, trocou_plm_rrc, encerramento_anterior, encerramento_rrc,
-            abertura_anterior, abertura_rrc, meses_rrc, classificacao, material_descricao_rrc, serie, segmento_rrc
+            abertura_anterior, abertura_rrc, meses_rrc, classificacao, material_descricao_rrc, serie, segmento_rrc,
+            encdesc_rrc, encdesc_anterio, prioritario, material_rrc, tipo_rrc, tipo_anterior,
+            cliente_nome_rrc, cliente_uf_rrc, cliente_cidade_rrc
         """
+
+        reinc_business_rules = """
+            AND segmento_rrc IN ('PI-GOVERNO', 'PI-CORPORA')
+            AND prioritario IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'PLATAFORMA', 'LOCAÃ‡ÃƒO')
+            AND UPPER(COALESCE(encdesc_rrc, '')) = 'ENCERRAMENTO'
+            AND UPPER(COALESCE(encdesc_anterio, '')) = 'ENCERRAMENTO'
+            AND NOT (
+                UPPER(COALESCE(projeto_rrc, '')) IN ('H3-02956', 'H3-03509')
+                OR UPPER(COALESCE(projeto_anterior, '')) IN ('H3-02956', 'H3-03509')
+            )
+            AND meses_rrc IN (1, 2, 3)
+            AND tecnico_nome_anterior IS NOT NULL 
+            AND TRIM(tecnico_nome_anterior) != ''
+            AND NOT (
+                tecnico_nome_anterior RLIKE '^[0-9]' 
+                OR UPPER(tecnico_nome_anterior) LIKE '11S%' 
+                OR UPPER(tecnico_nome_anterior) LIKE '2OLA%'
+                OR UPPER(tecnico_nome_anterior) LIKE '%BANCADA%'
+                OR UPPER(tecnico_nome_anterior) = 'N1 POSITIVO'
+            )
+            AND UPPER(COALESCE(ocorrencia_chamado_anterior, '')) NOT IN (
+                'EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'TRANSFERENCIA ENTRE BASES', 
+                'BACKUP EM TRANSPORTE', 'INDISPONIBILIDADE DO CLIENTE', 'TROCA DE PERIFÉRICOS'
+            )
+            AND UPPER(COALESCE(ocorrencia_chamado_rrc, '')) NOT IN (
+                'EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'TRANSFERENCIA ENTRE BASES', 
+                'BACKUP EM TRANSPORTE', 'INDISPONIBILIDADE DO CLIENTE', 'TROCA DE PERIFÉRICOS'
+            )
+            AND NOT (
+                UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%FALHA NÃO ENCONTRADA%'
+                OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%FALHA NAO ENCONTRADA%'
+                OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%FNE -%'
+                OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%EQUIPAMENTO OPERACIONAL, SEM DEFEITO%'
+                OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%FALHA NÃO ENCONTRADA%'
+                OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%FALHA NAO ENCONTRADA%'
+                OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%FNE -%'
+                OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%EQUIPAMENTO OPERACIONAL, SEM DEFEITO%'
+            )
+        """
+
         q_reincidentes = " ".join([
             "SELECT", cols_reinc.strip(),
-            "FROM reincidentes WHERE chamado_rrc IS NOT NULL", date_clause_rrc, limit_clause, ";"
+            "FROM reincidentes WHERE chamado_rrc IS NOT NULL",
+            date_clause_rrc, reinc_business_rules.strip(), limit_clause, ";"
         ])
         res_reincidentes = self.run_pipeline(query=q_reincidentes, target_table="reincidentes")
         if res_reincidentes.get("status") == "FAILED":
@@ -669,11 +712,54 @@ class ETLService:
                 aplicado_peca_anterior, defeito_anterior, texto_encerrado_anterior, ocorrencia_chamado_anterior,
                 defeito_rrc, texto_encerrado_rrc, texto_abertura_rrc, texto_abertura_anterior, ocorrencia_chamado_rrc,
                 aplicado_peca_rrc, trocou_plm_anterior, trocou_plm_rrc, encerramento_anterior, encerramento_rrc,
-                abertura_anterior, abertura_rrc, meses_rrc, classificacao, material_descricao_rrc, serie, segmento_rrc
+                abertura_anterior, abertura_rrc, meses_rrc, classificacao, material_descricao_rrc, serie, segmento_rrc,
+                encdesc_rrc, encdesc_anterio, prioritario, material_rrc, tipo_rrc, tipo_anterior,
+                cliente_nome_rrc, cliente_uf_rrc, cliente_cidade_rrc
             """
+
+            reinc_business_rules = """
+                AND segmento_rrc IN ('PI-GOVERNO', 'PI-CORPORA')
+                AND prioritario IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'PLATAFORMA', 'LOCAÃ‡ÃƒO')
+                AND UPPER(COALESCE(encdesc_rrc, '')) = 'ENCERRAMENTO'
+                AND UPPER(COALESCE(encdesc_anterio, '')) = 'ENCERRAMENTO'
+                AND NOT (
+                    UPPER(COALESCE(projeto_rrc, '')) IN ('H3-02956', 'H3-03509')
+                    OR UPPER(COALESCE(projeto_anterior, '')) IN ('H3-02956', 'H3-03509')
+                )
+                AND meses_rrc IN (1, 2, 3)
+                AND tecnico_nome_anterior IS NOT NULL 
+                AND TRIM(tecnico_nome_anterior) != ''
+                AND NOT (
+                    tecnico_nome_anterior RLIKE '^[0-9]' 
+                    OR UPPER(tecnico_nome_anterior) LIKE '11S%' 
+                    OR UPPER(tecnico_nome_anterior) LIKE '2OLA%'
+                    OR UPPER(tecnico_nome_anterior) LIKE '%BANCADA%'
+                    OR UPPER(tecnico_nome_anterior) = 'N1 POSITIVO'
+                )
+                AND UPPER(COALESCE(ocorrencia_chamado_anterior, '')) NOT IN (
+                    'EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'TRANSFERENCIA ENTRE BASES', 
+                    'BACKUP EM TRANSPORTE', 'INDISPONIBILIDADE DO CLIENTE', 'TROCA DE PERIFÉRICOS'
+                )
+                AND UPPER(COALESCE(ocorrencia_chamado_rrc, '')) NOT IN (
+                    'EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'TRANSFERENCIA ENTRE BASES', 
+                    'BACKUP EM TRANSPORTE', 'INDISPONIBILIDADE DO CLIENTE', 'TROCA DE PERIFÉRICOS'
+                )
+                AND NOT (
+                    UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%FALHA NÃO ENCONTRADA%'
+                    OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%FALHA NAO ENCONTRADA%'
+                    OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%FNE -%'
+                    OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%EQUIPAMENTO OPERACIONAL, SEM DEFEITO%'
+                    OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%FALHA NÃO ENCONTRADA%'
+                    OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%FALHA NAO ENCONTRADA%'
+                    OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%FNE -%'
+                    OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%EQUIPAMENTO OPERACIONAL, SEM DEFEITO%'
+                )
+            """
+
             q_reincidentes = " ".join([
                 "SELECT", cols_reinc.strip(),
-                "FROM reincidentes WHERE chamado_rrc IS NOT NULL", date_clause_rrc, limit_clause, ";"
+                "FROM reincidentes WHERE chamado_rrc IS NOT NULL",
+                date_clause_rrc, reinc_business_rules.strip(), limit_clause, ";"
             ])
             res_reincidentes = self.run_pipeline(query=q_reincidentes, target_table="reincidentes")
             results["reincidentes"] = res_reincidentes

@@ -304,7 +304,7 @@ export default function ModalChamadosPecas({
             <span className="text-light-text-muted dark:text-text-muted font-medium uppercase text-[10px] block">Taxa Consumo On-Site</span>
             <div className="flex items-baseline gap-2 mt-1">
               <span className={`text-xl font-black ${percentualConsumo <= 25.0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                {percentualConsumo.toFixed(1)}%
+                {percentualConsumo.toFixed(2)}%
               </span>
               <span className="text-[10px] text-light-text-muted dark:text-text-muted font-semibold">Meta: ≤ 25.0%</span>
             </div>

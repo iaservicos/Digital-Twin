@@ -334,7 +334,7 @@ export default function ModalChamadosReincidentes({
             <span className="text-light-text-muted dark:text-text-muted font-medium uppercase text-[10px] block">Taxa Reincidência</span>
             <div className="flex items-baseline gap-2 mt-1">
               <span className={`text-xl font-black ${taxaFinal <= 7.0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                {taxaFinal.toFixed(1)}%
+                {taxaFinal.toFixed(2)}%
               </span>
               <span className="text-[10px] text-light-text-muted dark:text-text-muted font-semibold">Meta: ≤ 7.0%</span>
             </div>

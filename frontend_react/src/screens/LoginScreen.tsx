@@ -134,7 +134,7 @@ export default function LoginScreen() {
                 type="text"
                 required
                 autoComplete="username"
-                className="dark-autofill w-full glass-bento border border-light-border dark:border-white/10 text-light-text-main dark:text-text-main rounded-full pl-11 pr-4 py-3.5 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all placeholder:text-light-text-muted dark:placeholder:text-text-muted text-sm shadow-inner"
+                className="dark-autofill w-full glass-bento border border-transparent hover:border-primary/60 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/30 transition-all text-light-text-main dark:text-text-main rounded-full pl-11 pr-4 py-3.5 placeholder:text-light-text-muted dark:placeholder:text-text-muted text-sm shadow-inner"
                 placeholder="Matrícula"
               />
             </div>
@@ -148,7 +148,7 @@ export default function LoginScreen() {
                 type={showPassword ? "text" : "password"}
                 required
                 autoComplete="current-password"
-                className="dark-autofill w-full glass-bento border border-light-border dark:border-white/10 text-light-text-main dark:text-text-main rounded-full pl-11 pr-11 py-3.5 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all placeholder:text-light-text-muted dark:placeholder:text-text-muted text-sm shadow-inner"
+                className="dark-autofill w-full glass-bento border border-transparent hover:border-primary/60 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/30 transition-all text-light-text-main dark:text-text-main rounded-full pl-11 pr-11 py-3.5 placeholder:text-light-text-muted dark:placeholder:text-text-muted text-sm shadow-inner"
                 placeholder="Senha"
               />
               <button

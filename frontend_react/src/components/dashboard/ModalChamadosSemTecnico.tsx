@@ -316,7 +316,7 @@ export const ModalChamadosSemTecnico: React.FC<ModalChamadosSemTecnicoProps> = (
                               ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
                               : 'bg-red-500/10 text-red-500 border border-red-500/20'
                           }`}>
-                            {r.percSla !== undefined ? `${r.percSla.toFixed(1)}%` : '0.0%'}
+                            {r.percSla !== undefined ? `${r.percSla.toFixed(2)}%` : '0.00%'}
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right">
