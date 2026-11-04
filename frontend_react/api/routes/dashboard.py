@@ -2,7 +2,7 @@ import logging
 import re
 import io
 from typing import Optional, List, Dict, Any, Tuple
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Query, HTTPException, Request
 from fastapi.responses import StreamingResponse
 try:
@@ -1673,9 +1673,18 @@ def get_tecnico_perdas_semanais(
                 where_conds.append("c.assistencia_centro_trabalho = ANY(%s)")
                 params.append(cts)
 
+        cur_monday = (d_ini - timedelta(days=d_ini.weekday())).date()
+        fim_date = d_fim.date()
+        semanas_dict = {}
+        sem_num = 1
+        while cur_monday <= fim_date:
+            semanas_dict[cur_monday] = {"label": f"Sem {sem_num}", "value": 0}
+            cur_monday += timedelta(days=7)
+            sem_num += 1
+
         where_clause = " AND ".join(where_conds)
         cur.execute(f"""
-            SELECT date_trunc('week', c.ft) AS semana_inicio, COUNT(*) AS qtd
+            SELECT date_trunc('week', c.ft)::date AS semana_inicio, COUNT(*) AS qtd
             FROM tb_chamado c
             WHERE {where_clause}
             GROUP BY semana_inicio
@@ -1683,13 +1692,19 @@ def get_tecnico_perdas_semanais(
         """, tuple(params))
         rows = cur.fetchall()
 
-        result = []
-        for idx, r in enumerate(rows):
-            result.append({
-                "label": f"Sem {idx + 1}",
-                "value": int(r["qtd"] or 0)
-            })
+        for r in rows:
+            sem_data = r.get("semana_inicio")
+            if sem_data:
+                key = sem_data.date() if isinstance(sem_data, datetime) else sem_data
+                if isinstance(key, str):
+                    try:
+                        key = datetime.strptime(key[:10], "%Y-%m-%d").date()
+                    except Exception:
+                        pass
+                if key in semanas_dict:
+                    semanas_dict[key]["value"] = int(r["qtd"] or 0)
 
+        result = list(semanas_dict.values())
         while len(result) < 4:
             result.append({
                 "label": f"Sem {len(result) + 1}",
@@ -1742,9 +1757,18 @@ def get_tecnico_reincidentes_semanais(
         else:
             where_conds.append("r.ct_anterior IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP'))")
 
+        cur_monday = (d_ini - timedelta(days=d_ini.weekday())).date()
+        fim_date = d_fim.date()
+        semanas_dict = {}
+        sem_num = 1
+        while cur_monday <= fim_date:
+            semanas_dict[cur_monday] = {"label": f"Sem {sem_num}", "value": 0}
+            cur_monday += timedelta(days=7)
+            sem_num += 1
+
         where_clause = " AND ".join(where_conds)
         cur.execute(f"""
-            SELECT date_trunc('week', r.ft_rrc) AS semana_inicio, COUNT(*) AS qtd
+            SELECT date_trunc('week', COALESCE(r.encerramento_rrc, r.ft_rrc))::date AS semana_inicio, COUNT(*) AS qtd
             FROM reincidentes r
             WHERE {where_clause}
             GROUP BY semana_inicio
@@ -1752,13 +1776,19 @@ def get_tecnico_reincidentes_semanais(
         """, tuple(params))
         rows = cur.fetchall()
 
-        result = []
-        for idx, r in enumerate(rows):
-            result.append({
-                "label": f"Sem {idx + 1}",
-                "value": int(r["qtd"] or 0)
-            })
+        for r in rows:
+            sem_data = r.get("semana_inicio")
+            if sem_data:
+                key = sem_data.date() if isinstance(sem_data, datetime) else sem_data
+                if isinstance(key, str):
+                    try:
+                        key = datetime.strptime(key[:10], "%Y-%m-%d").date()
+                    except Exception:
+                        pass
+                if key in semanas_dict:
+                    semanas_dict[key]["value"] = int(r["qtd"] or 0)
 
+        result = list(semanas_dict.values())
         while len(result) < 4:
             result.append({
                 "label": f"Sem {len(result) + 1}",

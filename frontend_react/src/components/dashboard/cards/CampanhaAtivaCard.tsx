@@ -251,7 +251,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
         key: 'perdas',
         label: 'Perdas',
         labelShort: 'Perdas',
-        tipo: 'Individual',
+        tipo: 'Equipe',
         pts: Number(pontosPerdidos || 0),
         max: 21.0,
         color: 'from-amber-500 to-yellow-400',
@@ -272,7 +272,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
         label: 'Treinamentos',
         labelShort: 'Trein.',
         tipo: 'Individual',
-        pts: pontosTreinamento !== undefined ? Number(pontosTreinamento) : null,
+        pts: pontosTreinamento !== undefined && pontosTreinamento !== null ? Number(pontosTreinamento) : 0.0,
         max: 'Fase 2',
         color: 'from-indigo-500 to-violet-600',
         meta: 'Módulo Educacional'
@@ -492,9 +492,8 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
                 cx="50"
                 cy="50"
                 r={radius}
-                className={`transition-all duration-1000 ease-out ${
-                  isElegivelVal ? 'text-emerald-500' : 'text-rose-500'
-                }`}
+                className={`transition-all duration-1000 ease-out ${isElegivelVal ? 'text-emerald-500' : 'text-rose-500'
+                  }`}
                 strokeWidth="7.5"
                 strokeDasharray={`${activeLength} ${circumference}`}
                 strokeDashoffset={0}
@@ -575,23 +574,24 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
 
             <div className="grid grid-cols-6 gap-[0.25rem] sm:gap-[0.5rem] items-end min-h-[7.5rem] sm:min-h-[8.5rem] xl:min-h-[9.5rem] pt-[0.25rem]">
               {kpiPoints.map((kpi) => {
-                const maxNum = typeof kpi.max === 'number' ? kpi.max : 10;
+                const maxEscala = 33.5; // Teto da maior pontuação individual da matriz oficial (SLA = 33.5 pts)
                 const ptsNum = typeof kpi.pts === 'number' ? kpi.pts : 0;
-                const fillPct =
-                  kpi.pts === null
-                    ? 30
-                    : Math.max(12, Math.min(100, Math.round((ptsNum / maxNum) * 100)));
+                const fillPct = ptsNum <= 0 ? 0 : Math.min(100, Math.round((ptsNum / maxEscala) * 100));
 
                 return (
                   <div key={kpi.key} className="flex flex-col items-center justify-end h-full group min-w-0">
                     <span className="text-[0.625rem] sm:text-[0.6875rem] font-black text-light-text-main dark:text-text-main group-hover:text-primary transition-colors truncate">
-                      {kpi.pts !== null ? kpi.pts.toFixed(1) : 'Fase 2'}
+                      {ptsNum.toFixed(1)}
                     </span>
-                    <div className="w-full bg-light-surface-elevated/80 dark:bg-surface-elevated/50 rounded-t-[0.375rem] p-[0.0625rem] flex items-end justify-center h-[5rem] sm:h-[5.75rem] xl:h-[6.5rem] my-[0.25rem]">
-                      <div
-                        className={`w-full rounded-t-[0.25rem] bg-gradient-to-t ${kpi.color} transition-all duration-700 ease-out`}
-                        style={{ height: `${fillPct}%` }}
-                      />
+                    <div className="w-[80%] bg-light-surface-elevated/80 dark:bg-surface-elevated/50 rounded-t-[0.375rem] p-[0.0625rem] flex items-end justify-center h-[5rem] sm:h-[5.75rem] xl:h-[6.5rem] my-[0.25rem]">
+                      {fillPct > 0 ? (
+                        <div
+                          className={`w-full rounded-t-[0.25rem] bg-gradient-to-t ${kpi.color} transition-all duration-700 ease-out`}
+                          style={{ height: `${fillPct}%` }}
+                        />
+                      ) : (
+                        <div className="w-full h-[2px] bg-light-text-muted/20 dark:bg-text-muted/20 rounded-full" />
+                      )}
                     </div>
                     <span
                       className="text-[0.5625rem] sm:text-[0.625rem] font-bold text-light-text-main dark:text-text-main truncate text-center max-w-full leading-tight"
@@ -606,7 +606,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
                         : 'text-light-text-muted dark:text-text-muted'
                         }`}
                     >
-                      ({kpi.tipo === 'Equipe' ? 'Eq' : 'Ind'})
+                      ({kpi.tipo === 'Equipe' ? 'Equipe' : 'Individual'})
                     </span>
                   </div>
                 );
@@ -735,12 +735,12 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
           >
             {isElegivelVal ? (
               <span className="inline-flex items-center gap-[0.3125rem] px-[0.5625rem] py-[0.1875rem] rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-bold text-[0.6875rem] shadow-xs">
-                <CheckCircle2 size={12} />
+                <CheckCircle2 size={14} />
                 <span>Elegível</span>
               </span>
             ) : (
               <span className="inline-flex items-center gap-[0.3125rem] px-[0.5625rem] py-[0.1875rem] rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 font-bold text-[0.6875rem] shadow-xs">
-                <XCircle size={12} />
+                <XCircle size={14} />
                 <span>Inelegível</span>
               </span>
             )}

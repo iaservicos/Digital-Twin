@@ -168,18 +168,24 @@ export default function CartesianWaveChart({
         />
 
         {/* Rótulos do Eixo X (Semanas ou Dias) */}
-        {points.map((pt, idx) => (
-          <text
-            key={`x-label-${idx}`}
-            x={pt.x}
-            y={viewBoxHeight - 4}
-            textAnchor="middle"
-            className="fill-light-text-muted dark:fill-text-muted"
-            style={{ fontSize: '8px', fontWeight: 600 }}
-          >
-            {pt.label}
-          </text>
-        ))}
+        {points.map((pt, idx) => {
+          // Prevenção contra sobreposição se houver muitos pontos
+          const shouldShowLabel = points.length <= 6 || idx === 0 || idx === points.length - 1 || idx % 2 === 0;
+          if (!shouldShowLabel) return null;
+
+          return (
+            <text
+              key={`x-label-${idx}`}
+              x={pt.x}
+              y={viewBoxHeight - 4}
+              textAnchor="middle"
+              className="fill-light-text-muted dark:fill-text-muted"
+              style={{ fontSize: '8px', fontWeight: 600 }}
+            >
+              {pt.label}
+            </text>
+          );
+        })}
 
         {/* Pontos discretos nos nós da curva */}
         {showPoints &&

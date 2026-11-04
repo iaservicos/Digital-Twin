@@ -53,25 +53,18 @@ export const SlaTotalCard: React.FC<SlaTotalCardProps> = ({
     }
   }, [slaMode, selectedSegmento, slaTotal, slaGov, slaCorp, slaIndividualTotal, slaIndividualGov, slaIndividualCorp]);
 
-  // Pontos de SLA calculados conforme a regra oficial:
-  // Meta: >= 90% (Gatilho da Equipe)
-  // >= 100%: 33.5 pts
-  // 90% a 99.99%: 29.0 pts
-  // < 90%: 0.0 pts
+  // Pontos de SLA calculados conforme a regra oficial da Campanha Brilha+:
+  // O SLA é um indicador de Equipe, logo a pontuação oficial atribuída ao técnico
+  // é sempre calculada e exibida por Equipe (independente do modo de visualização do toggle).
   const pontosCalculados = useMemo(() => {
-    if (slaMode === 'equipe') {
-      if (pontosSla !== undefined && pontosSla !== null) {
-        return Number(pontosSla);
-      }
-    } else {
-      if (pontosSlaIndividual !== undefined && pontosSlaIndividual !== null) {
-        return Number(pontosSlaIndividual);
-      }
+    if (pontosSla !== undefined && pontosSla !== null && Number(pontosSla) > 0) {
+      return Number(pontosSla);
     }
-    if (slaExibicao >= 100.0) return 33.5;
-    if (slaExibicao >= 90.0) return 29.0;
+    const slaReferencia = slaTotal ?? slaExibicao;
+    if (slaReferencia >= 100.0) return 33.5;
+    if (slaReferencia >= 90.0) return 29.0;
     return 0.0;
-  }, [slaMode, pontosSla, pontosSlaIndividual, slaExibicao]);
+  }, [pontosSla, slaTotal, slaExibicao]);
 
   // Gauge circular radial calibrado em proporção harmônica e respiro interno (em REM)
   const radius = 40;
