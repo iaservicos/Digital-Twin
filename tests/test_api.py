@@ -53,7 +53,7 @@ def test_cadastro_senha_padrao_e_duplicidade():
     create_resp = client.post("/api/v1/tecnicos", json={
         "matricula": test_mat,
         "nomeCompleto": "Técnico Teste Automatizado",
-        "codigoBaseAtp": "2791006",
+        "codigoBaseAtp": "2791007",
         "senha": "brilha123",
         "cargo": "Técnico de Testes",
         "role": "PADRAO"
@@ -64,7 +64,7 @@ def test_cadastro_senha_padrao_e_duplicidade():
     dup_resp = client.post("/api/v1/tecnicos", json={
         "matricula": test_mat,
         "nomeCompleto": "Outro Técnico Duplicado",
-        "codigoBaseAtp": "2791006",
+        "codigoBaseAtp": "2791007",
         "senha": "Brilha@123"
     }, headers=headers)
     assert dup_resp.status_code == 400
@@ -75,6 +75,11 @@ def test_cadastro_senha_padrao_e_duplicidade():
     if test_id:
         del_resp = client.delete(f"/api/v1/tecnicos/{test_id}", headers=headers)
         assert del_resp.status_code == 403
+
+        # Teardown: Remove o técnico de teste com perfil de Moderador para não poluir o banco
+        mod_token = create_access_token(data={"sub": "72916", "matricula": "72916", "role": "MODERADOR"})
+        del_mod_resp = client.delete(f"/api/v1/tecnicos/{test_id}", headers={"Authorization": f"Bearer {mod_token}"})
+        assert del_mod_resp.status_code == 200, f"Falha no teardown ao limpar técnico de teste: {del_mod_resp.text}"
 
 
 def test_sessao_e_auditoria():

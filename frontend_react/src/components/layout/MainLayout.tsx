@@ -1,11 +1,23 @@
+import { useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import TopBar from './TopBar';
 import BottomNav from './BottomNav';
 import { DesktopSidebar } from './DesktopSidebar';
 import DatabricksSyncFloatingWidget from './DatabricksSyncFloatingWidget';
 import InteractiveWaterRippleGrid from './InteractiveWaterRippleGrid';
+import { useAlertStore } from '../../store/alertStore';
+import { NotificationDrawer } from '../alerts/NotificationDrawer';
+import { ModalNovoAlerta } from '../alerts/ModalNovoAlerta';
+import { HelpCenterModal } from '../help/HelpCenterModal';
+import { GuidedTour } from '../tour/GuidedTour';
 
 export default function MainLayout() {
+  const { fetchAlertas } = useAlertStore();
+
+  useEffect(() => {
+    fetchAlertas();
+  }, [fetchAlertas]);
+
   return (
     <div className="h-screen w-screen overflow-hidden relative font-sans transition-colors flex flex-col lg:flex-row bg-light-background dark:bg-background">
       {/* Background Grid Estático (Dark e Light) */}
@@ -34,6 +46,12 @@ export default function MainLayout() {
       <div className="block lg:hidden relative z-20">
         <BottomNav />
       </div>
+
+      {/* Modais Globais de Alertas, Suporte e Tour */}
+      <NotificationDrawer />
+      <ModalNovoAlerta />
+      <HelpCenterModal />
+      <GuidedTour />
     </div>
   );
 }

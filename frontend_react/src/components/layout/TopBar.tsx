@@ -1,10 +1,12 @@
 import { useAuthStore } from '../../store/authStore';
 import { useThemeStore } from '../../store/themeStore';
+import { useAlertStore } from '../../store/alertStore';
 import { 
   Sun, 
   Moon, 
   Bell, 
-  User
+  User,
+  HelpCircle
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -23,6 +25,7 @@ export default function TopBar() {
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [isAjudaOpen, setIsAjudaOpen] = useState(false);
   const { campanhas, selectedCampanha, setCampanhas, setSelectedCampanha } = useCampanhaStore();
+  const { openDrawer, totalNaoLidos, openHelpCenter } = useAlertStore();
 
   useEffect(() => {
     const fetchCampanhas = async () => {
@@ -112,14 +115,32 @@ export default function TopBar() {
           {theme === 'dark' ? <Sun size={18} className="sm:w-5 sm:h-5" /> : <Moon size={18} className="sm:w-5 sm:h-5" />}
         </button>
 
+        {/* Central de Ajuda & Regras */}
+        <button
+          type="button"
+          onClick={() => openHelpCenter('regras')}
+          className="p-1.5 sm:p-2 rounded-full text-light-text-muted hover:text-light-text-secondary dark:text-text-muted dark:hover:text-text-main transition-colors cursor-pointer"
+          title="Central de Ajuda, Regras e Atendimento"
+        >
+          <HelpCircle size={18} className="sm:w-5 sm:h-5" />
+        </button>
+
         {/* Notificações */}
         <button 
           type="button"
+          onClick={openDrawer}
           className="relative p-1.5 sm:p-2 rounded-full text-light-text-muted hover:text-light-text-secondary dark:text-text-muted dark:hover:text-text-main transition-colors cursor-pointer"
+          title="Central de Alertas e Notificações"
         >
           <Bell size={18} className="sm:w-5 sm:h-5" />
-          {/* Badge vermelho de notificação */}
-          <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
+          {/* Badge dinâmico de notificação */}
+          {totalNaoLidos > 0 ? (
+            <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[9px] font-black rounded-full flex items-center justify-center shadow-sm animate-pulse">
+              {totalNaoLidos}
+            </span>
+          ) : (
+            <span className="absolute top-1 right-1 w-2 h-2 bg-primary/40 rounded-full"></span>
+          )}
         </button>
 
         {/* Separador */}

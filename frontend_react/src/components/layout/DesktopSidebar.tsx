@@ -8,10 +8,13 @@ import {
   User,
   Sun,
   Moon,
-  LogOut
+  LogOut,
+  Bell,
+  HelpCircle
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { useThemeStore } from '../../store/themeStore';
+import { useAlertStore } from '../../store/alertStore';
 import { toTitleCase } from '../../utils/stringFormatters';
 
 export const DesktopSidebar: React.FC = () => {
@@ -19,6 +22,7 @@ export const DesktopSidebar: React.FC = () => {
   const location = useLocation();
   const { user, logout } = useAuthStore();
   const { theme, setTheme } = useThemeStore();
+  const { openDrawer, openHelpCenter, totalNaoLidos } = useAlertStore();
 
   const isAdmin = user?.cargo === 'Administrador' || user?.cargo === 'Admin' || user?.cargo === 'Super Administrador' || ['ADMINISTRADOR', 'ADMIN'].includes((user?.role || '').toUpperCase());
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
@@ -137,6 +141,33 @@ export const DesktopSidebar: React.FC = () => {
               <span>Configurações</span>
             </button>
           )}
+
+          {/* Central de Ajuda & Regras */}
+          <button
+            onClick={() => openHelpCenter('regras')}
+            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover"
+            title="Manual de Regras, FAQ e Suporte"
+          >
+            <HelpCircle size={18} className="text-light-text-muted dark:text-text-muted" />
+            <span>Central de Ajuda</span>
+          </button>
+
+          {/* Notificações / Alertas */}
+          <button
+            onClick={openDrawer}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover"
+            title="Central de Alertas e Notificações"
+          >
+            <div className="flex items-center gap-3">
+              <Bell size={18} className="text-light-text-muted dark:text-text-muted" />
+              <span>Notificações</span>
+            </div>
+            {totalNaoLidos > 0 && (
+              <span className="min-w-[18px] h-4 px-1.5 bg-rose-500 text-white text-[9px] font-black rounded-full flex items-center justify-center animate-pulse">
+                {totalNaoLidos}
+              </span>
+            )}
+          </button>
 
           {/* Perfil */}
           <button

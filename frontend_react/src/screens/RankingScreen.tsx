@@ -55,29 +55,48 @@ export default function RankingScreen() {
           const normalize = (str: string) => str ? str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim() : '';
           
           let myPosition: number | string = '--';
-          const mappedData = response.data.map((r: any) => {
-            const isMe = (user?.nomeCompleto && r.tecnico && normalize(r.tecnico) === normalize(user.nomeCompleto)) ||
-                         (user?.matricula && r.matricula && String(r.matricula) === String(user.matricula));
-            
-            if (isMe) myPosition = r.posicaoRanking;
-            
-            return {
-              id: r.matricula || r.idTecnico || r.tecnico || Math.random().toString(),
-              idTecnico: r.idTecnico,
-              matricula: r.matricula,
-              name: r.tecnico,
-              score: r.pontosTotal || 0,
-              base: formatLocalEquipe(r.localEquipe) || 'Base Operacional',
-              fotoPerfil: r.fotoPerfil || (isMe ? user?.fotoPerfil : null),
-              percentualSla: r.percentualSla || 0,
-              percentualEficienciaPecas: r.percentualEficienciaPecas || 0,
-              percentualReincidencia: r.percentualReincidencia || 0,
-              elegivel: Boolean(r.elegivel),
-              isMe: isMe,
-              posicaoRanking: r.posicaoRanking,
-              rawDto: r
-            };
-          });
+          const mappedData = response.data
+            .filter((r: any) => {
+              // Estritamente técnicos válidos (Ativo e Emprestado)
+              const status = r.statusColaborador || r.status;
+              if (status) {
+                const s = String(status).trim().toLowerCase();
+                return s === 'ativo' || s === 'emprestado';
+              }
+              return true;
+            })
+            .map((r: any) => {
+              const isMe = (user?.nomeCompleto && r.tecnico && normalize(r.tecnico) === normalize(user.nomeCompleto)) ||
+                           (user?.matricula && r.matricula && String(r.matricula) === String(user.matricula));
+              
+              if (isMe) myPosition = r.posicaoRanking;
+              
+              return {
+                id: r.matricula || r.idTecnico || r.tecnico || Math.random().toString(),
+                idTecnico: r.idTecnico,
+                matricula: r.matricula,
+                name: r.tecnico,
+                score: r.pontosTotal || 0,
+                base: formatLocalEquipe(r.base || r.localEquipe) || 'Base Operacional',
+                fotoPerfil: r.fotoPerfil || (isMe ? user?.fotoPerfil : null),
+                percentualSla: r.percentualSla || 0,
+                percentualEficienciaPecas: r.percentualEficienciaPecas || 0,
+                percentualReincidencia: r.percentualReincidencia || 0,
+                reincEqPct: r.reincEqPct ?? r.percentualReincidenciaEquipe ?? 0,
+                reincIndPct: r.reincIndPct ?? r.percentualReincidencia ?? 0,
+                chamados: r.chamados ?? r.quantidadeProdutividade ?? 0,
+                percentualPerdidos: r.percentualPerdidos ?? 0,
+                elegivel: Boolean(r.elegivel),
+                isMe: isMe,
+                posicaoRanking: r.posicaoRanking,
+                idGestor: r.idGestor,
+                nomeGestor: r.nomeGestor,
+                supervisor: r.supervisor || r.nomeGestor,
+                statusColaborador: r.statusColaborador,
+                regiao: r.regiao,
+                rawDto: r
+              };
+            });
           
           // Garante ordenação decrescente por score / posicaoRanking
           mappedData.sort((a: any, b: any) => (a.posicaoRanking || 999) - (b.posicaoRanking || 999));
@@ -569,7 +588,7 @@ export default function RankingScreen() {
                       <td className="py-3 px-4 text-center">
                         <span className={`inline-flex px-2 py-0.5 rounded-full font-bold text-[11px] ${
                           usr.percentualSla >= 90.0 
-                            ? 'bg-primary/15 text-primary border border-primary/30' 
+                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
                             : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
                         }`}>
                           {usr.percentualSla?.toFixed(2)}%
@@ -579,9 +598,9 @@ export default function RankingScreen() {
                       {/* Peças */}
                       <td className="py-3 px-4 text-center">
                         <span className={`inline-flex px-2 py-0.5 rounded-full font-bold text-[11px] ${
-                          usr.percentualEficienciaPecas >= 85.0 
+                          usr.percentualEficienciaPecas <= 25.0 
                             ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
-                            : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                            : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
                         }`}>
                           {usr.percentualEficienciaPecas?.toFixed(2)}%
                         </span>

@@ -30,13 +30,13 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
   }, [pecasChart]);
 
   // Pontuação oficial conforme regra de negócio:
-  // Meta: <= 25.0% de consumo -> 13.5 pts | > 25.0% -> 0.0 pts
+  // Meta: <= 25.0% de consumo -> 15.0 pts | > 25.0% -> 0.0 pts
   const pontosCalculados = useMemo(() => {
     if (pontosPecas !== undefined && pontosPecas !== null) {
       return Number(pontosPecas);
     }
     if (percentualConsumo !== undefined) {
-      return percentualConsumo <= 25.0 ? 13.5 : 0.0;
+      return percentualConsumo <= 25.0 ? 15.0 : 0.0;
     }
     return 0.0;
   }, [pontosPecas, percentualConsumo]);
@@ -52,7 +52,7 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
     <BentoCard
       hoverable
       className={`min-h-auto sm:min-h-[22.5rem] 2xl:min-h-[25rem] flex flex-col justify-between ${className}`}
-      title="Detalhamento de consumo de peças da campanha em atendimentos on-site (Tela LCD, SSD, HD e PLM — Máx: 13,5 pts)"
+      title="Detalhamento de consumo de peças da campanha em atendimentos on-site (Tela LCD, SSD, HD e PLM — Máx: 15,0 pts)"
     >
       <div className="flex items-center justify-between gap-[0.375rem] flex-wrap sm:flex-nowrap">
         <div className="flex items-center gap-[0.375rem]">
@@ -97,7 +97,7 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
             {percentualConsumo !== undefined ? `${percentualConsumo.toFixed(2)}%` : '0.00%'}
           </p>
         </div>
-        <p 
+        <p
           className="text-[0.625rem] sm:text-[0.6875rem] text-light-text-muted dark:text-text-muted font-medium mt-[0.25rem] leading-snug"
           title={totalComputadores && totalAtendimentos && totalAtendimentos > totalComputadores ? `Avaliados ${totalComputadores} computadores (${totalPecasElegiveis} peças trocadas). ${totalAtendimentos - totalComputadores} atendimentos de urnas foram desconsiderados da meta.` : undefined}
         >
@@ -105,44 +105,52 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
         </p>
       </div>
 
-      {/* Histograma Vertical das 4 Peças: Tela LCD, SSD, HD e PLM */}
-      <div className="flex items-end justify-between gap-[0.5rem] sm:gap-[0.75rem] h-[7rem] 2xl:h-[8rem] pt-[0.25rem] pb-[0.25rem]">
+      {/* Histograma Vertical de Traços Segmentados 2.5D: Tela LCD, SSD, HD e PLM */}
+      <div className="flex items-end justify-between gap-[0.5rem] sm:gap-[0.75rem] h-[8.5rem] 2xl:h-[9.5rem] my-auto pt-[0.25rem] pb-[0.25rem]">
         {pecasChart.map((peca) => {
+          const TOTAL_SEGMENTS = 10;
           const isHighlight = peca.qtd > 0 && peca.qtd === maxPecaQtd;
-          const barHeightPct =
-            peca.qtd === 0
-              ? 10
-              : Math.max(16, Math.min(75, Math.round((peca.qtd / (maxPecaQtd || 1)) * 62) + 12));
+
+          // Se maxPecaQtd <= TOTAL_SEGMENTS, cada traço iluminado corresponde a exatamente 1 peça usada
+          // Caso contrário, escala proporcionalmente respeitando o teto de slots
+          const activeSegments =
+            peca.qtd <= 0
+              ? 0
+              : maxPecaQtd <= TOTAL_SEGMENTS
+                ? peca.qtd
+                : Math.min(TOTAL_SEGMENTS, Math.max(1, Math.round((peca.qtd / maxPecaQtd) * TOTAL_SEGMENTS)));
+
           const displayName = peca.label || peca.nome || peca.key || '';
 
           return (
             <div key={peca.key || displayName} className="flex-1 flex flex-col items-center justify-end h-full group min-w-0">
-              <span className="text-[0.625rem] sm:text-[0.6875rem] font-black text-light-text-main dark:text-text-main group-hover:text-primary transition-colors truncate">
+              {/* Quantidade Absoluta no Topo com Espaçamento Confortável */}
+              <span className="text-[0.875rem] sm:text-[1rem] 2xl:text-[1.125rem] font-black text-light-text-main dark:text-text-main group-hover:text-primary transition-colors truncate leading-none mb-[0.625rem] sm:mb-[0.75rem]">
                 {peca.qtd}
               </span>
-              <span 
-                className="text-[0.5rem] sm:text-[0.5625rem] text-light-text-muted dark:text-text-muted font-bold mb-[0.1875rem]"
-                title={`Mix de distribuição: ${peca.pct}% do total de peças (${peca.qtd}/${totalPecasElegiveis})`}
-              >
-                {peca.pct}%
-              </span>
 
-              {/* Barra com Gradiente */}
-              <div className="w-full bg-light-surface-elevated/70 dark:bg-surface-elevated/40 rounded-t-[0.5rem] p-[0.125rem] flex items-end justify-center h-[4.25rem] 2xl:h-[5rem]">
-                <div
-                  className={`w-full rounded-t-[0.375rem] transition-all duration-700 ease-out ${
-                    isHighlight
-                      ? 'bg-gradient-to-t from-primary/80 to-primary shadow-glow-primary-sm'
-                      : peca.qtd > 0
-                      ? 'bg-gradient-to-t from-primary/40 to-primary/70 group-hover:from-primary/60 group-hover:to-primary'
-                      : 'bg-light-chart-track dark:bg-chart-track/50'
-                  }`}
-                  style={{ height: `${barHeightPct}%` }}
-                />
+              {/* Pilar de Traços Segmentados (Estilo Equalizador LED) */}
+              <div className="w-full max-w-[2.25rem] sm:max-w-[2.5rem] bg-light-surface-elevated/90 dark:bg-surface-elevated/80 border border-light-border dark:border-white/10 rounded-[0.375rem] p-[0.25rem] flex flex-col-reverse gap-[0.1875rem] h-[4.5rem] 2xl:h-[5.25rem] justify-start shadow-[inset_0_2px_5px_rgba(0,0,0,0.5)] dark:shadow-[inset_0_2px_6px_rgba(0,0,0,0.8)] group-hover:border-primary/50 transition-all">
+                {Array.from({ length: TOTAL_SEGMENTS }).map((_, idx) => {
+                  const isActive = idx < activeSegments;
+                  return (
+                    <div
+                      key={idx}
+                      className={`w-full h-[0.28rem] rounded-[1.5px] transition-all duration-500 ${
+                        isActive
+                          ? isHighlight
+                            ? 'bg-gradient-to-r from-primary via-cyan-300 to-primary border-t-[1.5px] border-white/70 border-b-[2px] border-black/60 shadow-[0_0_8px_rgba(95,149,152,0.9),0_2px_3px_rgba(0,0,0,0.5)] opacity-100'
+                            : 'bg-gradient-to-r from-primary/90 via-cyan-400/90 to-primary/90 border-t-[1.5px] border-white/50 border-b-[2px] border-black/50 shadow-[0_0_5px_rgba(95,149,152,0.7),0_2px_3px_rgba(0,0,0,0.4)] opacity-95'
+                          : 'bg-light-chart-track/20 dark:bg-white/[0.03] border-t border-white/[0.04] border-b border-black/30'
+                      }`}
+                    />
+                  );
+                })}
               </div>
 
+              {/* Nome da Categoria de Peça sem Quebra nem Corte */}
               <span
-                className="text-[0.5625rem] sm:text-[0.625rem] font-bold text-light-text-muted dark:text-text-muted truncate max-w-[3.5rem] sm:max-w-[4rem] text-center mt-[0.25rem]"
+                className="text-[0.625rem] sm:text-[0.6875rem] 2xl:text-[0.75rem] font-bold text-light-text-muted dark:text-text-muted text-center mt-[0.5rem] sm:mt-[0.625rem] leading-tight truncate w-full px-0.5"
                 title={displayName}
               >
                 {displayName}
@@ -169,11 +177,10 @@ export const ConsumoPecasCard: React.FC<ConsumoPecasCardProps> = ({
 
         {/* Pontuação */}
         <span
-          className={`font-black shrink-0 ${
-            pontosCalculados > 0 ? 'text-primary' : 'text-amber-500 dark:text-amber-400'
-          }`}
+          className={`font-black shrink-0 ${pontosCalculados > 0 ? 'text-primary' : 'text-rose-500 dark:text-rose-400'
+            }`}
         >
-          {pontosCalculados.toFixed(1)} / 13,5 pts
+          {pontosCalculados.toFixed(1)} / 15,0 pts
         </span>
       </div>
     </BentoCard>

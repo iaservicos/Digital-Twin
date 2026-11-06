@@ -261,11 +261,27 @@ export default function AdminDashboardScreen() {
     }
   }, [equipesDisponiveis, selectedEquipe]);
 
-  // 3. Lógica de Técnicos Visíveis (base/supervisor)
+  // 3. Lógica de Técnicos Visíveis (base/supervisor - estritamente operacionais ativos/emprestados)
   const tecnicosVisiveis = useMemo(() => {
     let lista = todosTecnicos.filter(t => {
+      // 1. Status do colaborador: estritamente Ativo ou Emprestado
+      const status = (t.statusColaborador || (t.ativo ? 'Ativo' : 'Inativo')).trim().toLowerCase();
+      if (status !== 'ativo' && status !== 'emprestado') return false;
+      if (t.ativo === false) return false;
+
+      // 2. Excluir papéis de gestão
       const r = (t.role || '').toUpperCase();
-      return r.includes('PADRAO') || r.includes('TECNICO') || r === '';
+      if (['SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR'].includes(r)) return false;
+
+      // 3. Excluir cargos de supervisão/coordenação/liderança/gerência
+      const cargo = (t.cargo || '').toUpperCase();
+      if (cargo.includes('SUPERVISOR') || cargo.includes('COORDENADOR') || cargo.includes('GERENTE') || cargo.includes('LIDER')) return false;
+
+      // 4. Excluir contas de sistema/admin
+      const mat = String(t.matricula || '').toUpperCase();
+      if (['ADMIN', '72916-SUP', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP'].includes(mat)) return false;
+
+      return true;
     });
     
     // Filtra pelas bases permitidas (base principal ou polos adicionais autorizados)
@@ -280,12 +296,9 @@ export default function AdminDashboardScreen() {
     return lista.sort((a, b) => (a.nomeCompleto || '').localeCompare(b.nomeCompleto || ''));
   }, [todosTecnicos, selectedEquipe, supervisorEfetivoId]);
 
-  // 3.1 Colaboradores Participantes Elegíveis da Campanha (Regra Estrita: Ativo e Emprestado pontuam)
+  // 3.1 Colaboradores Participantes Elegíveis da Campanha
   const tecnicosParticipantesAtivos = useMemo(() => {
-    return tecnicosVisiveis.filter(t => {
-      const status = (t.statusColaborador || 'Ativo').trim();
-      return status === 'Ativo' || status === 'Emprestado';
-    });
+    return tecnicosVisiveis;
   }, [tecnicosVisiveis]);
 
   // Técnico selecionado atualmente como objeto
@@ -458,10 +471,10 @@ export default function AdminDashboardScreen() {
   // Metricas agregadas da Operação para abrir o ModalDetalhesPontuacao
   const operationalMetricas = useMemo(() => {
     if (!teamSummary) return null;
-    const slaPontos = teamSummary.slaMedia >= 100 ? 33.5 : (teamSummary.slaMedia >= 90 ? 29.0 : 0.0);
-    const reincPontos = teamSummary.reincidenciaMedia <= 7.0 ? 16.0 : 0.0;
-    const perdasPontos = teamSummary.perdasMedia <= 1.0 ? 21.0 : (teamSummary.perdasMedia <= 2.0 ? 16.0 : 0.0);
-    const pecasPontos = teamSummary.pecasMedia <= 25.0 ? 13.5 : 0.0;
+    const slaPontos = teamSummary.slaMedia >= 100 ? 35.0 : (teamSummary.slaMedia >= 90 ? 30.0 : 0.0);
+    const reincPontos = teamSummary.reincidenciaMedia <= 7.0 ? 15.0 : (teamSummary.reincidenciaMedia <= 10.0 ? 10.0 : 0.0);
+    const perdasPontos = teamSummary.perdasMedia <= 1.0 ? 20.0 : (teamSummary.perdasMedia <= 2.0 ? 15.0 : 0.0);
+    const pecasPontos = teamSummary.pecasMedia <= 25.0 ? 15.0 : 0.0;
     const tot = Number((slaPontos + perdasPontos + reincPontos + reincPontos + pecasPontos).toFixed(1));
     return {
       tecnico: isModerador ? 'Operação Geral' : (supervisorLogado?.nomeCompleto || 'Equipe de Supervisão'),
@@ -888,7 +901,7 @@ export default function AdminDashboardScreen() {
         tecnicoNome={escopoNomeOperacao}
         selectedMonth={selectedMonth}
         percentualSla={teamSummary?.slaMedia || 0}
-        pontosSla={(teamSummary?.slaMedia || 0) >= 100 ? 33.5 : (teamSummary?.slaMedia || 0) >= 90 ? 29.0 : 0}
+        pontosSla={(teamSummary?.slaMedia || 0) >= 100 ? 35.0 : (teamSummary?.slaMedia || 0) >= 90 ? 30.0 : 0}
         initialTipo={selectedTecnicoIdentifier !== 'all' ? 'individual' : 'equipe'}
         equipe={selectedEquipe !== 'all' ? selectedEquipe : undefined}
         idSupervisor={supervisorEfetivoId !== 'all' ? Number(supervisorEfetivoId) : undefined}

@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { BentoCard } from '../../ui/BentoCard';
 import { ArrowUpRight, CheckCircle2, XCircle } from 'lucide-react';
 import { SegmentoType } from '../../common/SegmentoFilterPill';
+import { ThermometerSlaGauge } from '../ThermometerSlaGauge';
 
 export interface SlaTotalCardProps {
   slaTotal: number;
@@ -61,18 +62,10 @@ export const SlaTotalCard: React.FC<SlaTotalCardProps> = ({
       return Number(pontosSla);
     }
     const slaReferencia = slaTotal ?? slaExibicao;
-    if (slaReferencia >= 100.0) return 33.5;
-    if (slaReferencia >= 90.0) return 29.0;
+    if (slaReferencia >= 100.0) return 35.0;
+    if (slaReferencia >= 90.0) return 30.0;
     return 0.0;
   }, [pontosSla, slaTotal, slaExibicao]);
-
-  // Gauge circular radial calibrado em proporção harmônica e respiro interno (em REM)
-  const radius = 40;
-  const circumference = 2 * Math.PI * radius; // ~251.33
-  const gap = 10; // Respiro visual entre as pontas arredondadas dos arcos
-  const usableLength = circumference - gap * 2;
-  const activeLength = Math.max(0, Math.min(usableLength, (Math.min(slaExibicao, 100) / 100) * usableLength));
-  const trackLength = Math.max(0, usableLength - activeLength);
 
   return (
     <BentoCard
@@ -141,49 +134,15 @@ export const SlaTotalCard: React.FC<SlaTotalCardProps> = ({
         </div>
       </div>
 
-      {/* Gauge Circular Central Calibrado em REM com Porcentagem e Status */}
-      <div className="flex flex-col items-center justify-center my-auto py-[0.375rem]">
-        <div className="relative w-[9rem] h-[9rem] sm:w-[10.5rem] sm:h-[10.5rem] xl:w-[11.5rem] xl:h-[11.5rem] 2xl:w-[12.5rem] 2xl:h-[12.5rem] flex items-center justify-center">
-          <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
-            {/* Trilha Inativa (Restante com gap nas pontas) */}
-            <circle
-              cx="50"
-              cy="50"
-              r={radius}
-              className="text-light-chart-track dark:text-chart-track transition-all duration-1000 ease-out"
-              strokeWidth="8"
-              stroke="currentColor"
-              fill="transparent"
-              strokeLinecap="round"
-              strokeDasharray={`${trackLength} ${circumference}`}
-              strokeDashoffset={-(activeLength + gap)}
-            />
-            {/* Arco Ativo de SLA (Progresso com gap e pontas arredondadas) */}
-            <circle
-              cx="50"
-              cy="50"
-              r={radius}
-              className={`transition-all duration-1000 ease-out ${
-                slaExibicao >= 90.0
-                  ? 'text-primary drop-shadow-glow-primary'
-                  : 'text-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.5)]'
-              }`}
-              strokeWidth="8"
-              strokeDasharray={`${activeLength} ${circumference}`}
-              strokeDashoffset={0}
-              strokeLinecap="round"
-              stroke="currentColor"
-              fill="transparent"
-            />
-          </svg>
-          <div className="absolute inset-0 flex items-center justify-center text-center select-none pointer-events-none">
-            <span className={`text-[1.75rem] sm:text-[2rem] 2xl:text-[2.25rem] font-black tracking-tight leading-none ${
-              slaExibicao >= 90.0 ? 'text-emerald-500 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'
-            }`}>
-              {slaExibicao.toFixed(2)}%
-            </span>
-          </div>
-        </div>
+      {/* Visualização de SLA: Termômetro com Porcentagem Dinâmica Integrada (100% Centralizado) */}
+      <div className="flex items-center justify-center my-auto py-1 w-full">
+        <ThermometerSlaGauge
+          value={slaExibicao}
+          target={90.0}
+          max={100.0}
+          height="15.5rem"
+          label={slaMode === 'equipe' ? 'Taxa da Operação' : 'Taxa Individual'}
+        />
       </div>
 
       {/* Rodapé Padronizado: Pílula de Status com Meta + Pontuação */}
@@ -206,10 +165,10 @@ export const SlaTotalCard: React.FC<SlaTotalCardProps> = ({
           className={`font-black shrink-0 ${
             pontosCalculados > 0
               ? 'text-primary'
-              : 'text-amber-500 dark:text-amber-400'
+              : 'text-rose-500 dark:text-rose-400'
           }`}
         >
-          {pontosCalculados.toFixed(1)} / 33,5 pts
+          {pontosCalculados.toFixed(1)} / 35,0 pts
         </span>
       </div>
     </BentoCard>

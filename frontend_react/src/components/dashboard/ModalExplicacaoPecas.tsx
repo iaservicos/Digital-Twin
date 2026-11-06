@@ -39,7 +39,7 @@ export const ModalExplicacaoPecas: React.FC<ModalExplicacaoPecasProps> = ({
   if (!isOpen) return null;
 
   const metaPercentual = 25.0;
-  const pesoMaximo = 13.5;
+  const pesoMaximo = 15.0;
 
   // Chamados avaliados (computadores e notebooks, fallback para totalAtendimentos)
   const chamadosAvaliados = totalComputadores > 0 ? totalComputadores : (totalAtendimentos || 0);
@@ -89,7 +89,7 @@ export const ModalExplicacaoPecas: React.FC<ModalExplicacaoPecasProps> = ({
                   </span>
                 )}
                 <span className="text-xs text-light-text-muted dark:text-text-muted font-medium">
-                  • Peso: 13,5 pts
+                  • Peso: 15,0 pts
                 </span>
               </div>
               <h2 className="text-base sm:text-lg font-bold text-light-text-main dark:text-text-main leading-tight mt-0.5">
@@ -167,7 +167,7 @@ export const ModalExplicacaoPecas: React.FC<ModalExplicacaoPecasProps> = ({
                   {notaFormatada}
                 </span>
                 <span className="text-xs text-light-text-muted dark:text-text-muted font-bold ml-1">
-                  / 13,5
+                  / 15,0
                 </span>
               </div>
               <span className={`text-[0.6875rem] font-semibold ${atingiuMeta ? 'text-emerald-500 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'}`}>
@@ -212,7 +212,7 @@ export const ModalExplicacaoPecas: React.FC<ModalExplicacaoPecasProps> = ({
               <div className="leading-relaxed">
                 {atingiuMeta ? (
                   <span>
-                    <strong>Dentro da Meta:</strong> A taxa de <strong>{taxaFormatada}%</strong> respeitou o teto máximo estipulado (≤ 25,0%). Pontuação atribuída: <strong>13,5 pontos</strong>.
+                    <strong>Dentro da Meta:</strong> A taxa de <strong>{taxaFormatada}%</strong> respeitou o teto máximo estipulado (≤ 25,0%). Pontuação atribuída: <strong>15,0 pontos</strong>.
                   </span>
                 ) : (
                   <span>
@@ -232,7 +232,7 @@ export const ModalExplicacaoPecas: React.FC<ModalExplicacaoPecasProps> = ({
               <li className="flex items-start gap-2">
                 <span className="text-primary font-bold">•</span>
                 <span>
-                  <strong>Meta Binária:</strong> Taxa de consumo <strong>≤ 25,0%</strong> garante <strong>13,5 pontos</strong> (nota total). Acima de <strong>25,0%</strong> zera a pontuação (<strong>0,0 pontos</strong>).
+                  <strong>Meta Binária:</strong> Taxa de consumo <strong>≤ 25,0%</strong> garante <strong>15,0 pontos</strong> (nota total). Acima de <strong>25,0%</strong> zera a pontuação (<strong>0,0 pontos</strong>).
                 </span>
               </li>
               <li className="flex items-start gap-2">

@@ -223,7 +223,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
         labelShort: 'SLA',
         tipo: 'Equipe',
         pts: Number(pontosSla || 0),
-        max: 33.5,
+        max: 35.0,
         color: 'from-emerald-500 to-teal-400',
         meta: '≥ 90.0% (Gatilho)'
       },
@@ -233,7 +233,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
         labelShort: 'Reinc.',
         tipo: 'Equipe',
         pts: Number(pontosReincidenciaEquipe || 0),
-        max: 16.0,
+        max: 15.0,
         color: 'from-cyan-500 to-blue-500',
         meta: '≤ 7.0%'
       },
@@ -243,7 +243,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
         labelShort: 'Reinc.',
         tipo: 'Individual',
         pts: Number(pontosReincidencia || 0),
-        max: 16.0,
+        max: 15.0,
         color: 'from-sky-400 to-cyan-500',
         meta: '≤ 7.0%'
       },
@@ -253,7 +253,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
         labelShort: 'Perdas',
         tipo: 'Equipe',
         pts: Number(pontosPerdidos || 0),
-        max: 21.0,
+        max: 20.0,
         color: 'from-amber-500 to-yellow-400',
         meta: '≤ 1.0%'
       },
@@ -263,7 +263,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
         labelShort: 'Peças',
         tipo: 'Individual',
         pts: Number(pontosPecas || 0),
-        max: 13.5,
+        max: 15.0,
         color: 'from-purple-500 to-indigo-500',
         meta: '≤ 25.0%'
       },
@@ -574,7 +574,7 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
 
             <div className="grid grid-cols-6 gap-[0.25rem] sm:gap-[0.5rem] items-end min-h-[7.5rem] sm:min-h-[8.5rem] xl:min-h-[9.5rem] pt-[0.25rem]">
               {kpiPoints.map((kpi) => {
-                const maxEscala = 33.5; // Teto da maior pontuação individual da matriz oficial (SLA = 33.5 pts)
+                const maxEscala = 35.0; // Teto da maior pontuação individual da matriz oficial (SLA = 35.0 pts)
                 const ptsNum = typeof kpi.pts === 'number' ? kpi.pts : 0;
                 const fillPct = ptsNum <= 0 ? 0 : Math.min(100, Math.round((ptsNum / maxEscala) * 100));
 
@@ -734,13 +734,13 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
             title="Critérios oficiais de elegibilidade e premiação (Nota de corte: ≥ 70,0 pts)"
           >
             {isElegivelVal ? (
-              <span className="inline-flex items-center gap-[0.3125rem] px-[0.5625rem] py-[0.1875rem] rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-bold text-[0.6875rem] shadow-xs">
-                <CheckCircle2 size={14} />
+              <span className="inline-flex items-center gap-[0.375rem] px-[0.6875rem] py-[0.25rem] rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-bold text-[0.825rem] shadow-xs">
+                <CheckCircle2 size={17} />
                 <span>Elegível</span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-[0.3125rem] px-[0.5625rem] py-[0.1875rem] rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 font-bold text-[0.6875rem] shadow-xs">
-                <XCircle size={14} />
+              <span className="inline-flex items-center gap-[0.375rem] px-[0.6875rem] py-[0.25rem] rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 font-bold text-[0.825rem] shadow-xs">
+                <XCircle size={17} />
                 <span>Inelegível</span>
               </span>
             )}

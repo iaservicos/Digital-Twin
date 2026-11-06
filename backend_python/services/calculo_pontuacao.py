@@ -83,12 +83,12 @@ class CalculoPontuacaoService:
         return atp_str or uf_str or "OUTROS"
 
     # =========================================================================
-    # 1. KPI 1: SLA DA EQUIPE (Peso: 32.5 pts)
+    # 1. KPI 1: SLA DA EQUIPE (Peso: 35.0 pts)
     # =========================================================================
     def _calcular_sla_equipe(self, cur: Any, ano_mes_str: str) -> Dict[str, Dict[str, Any]]:
         """
         Calcula o SLA por Base ATP: Chamados com sla_status = 'DENTRO' / Total de Chamados da Base.
-        Meta: >= 100% -> 33.5 pts | >= 90% -> 29.0 pts | < 90% -> 0.0 pts (Gatilho).
+        Meta: >= 100% -> 35.0 pts | >= 90% -> 30.0 pts | < 90% -> 0.0 pts (Gatilho).
         Prioridade: se chamados_sla possuir registros para o mês com ct_codigo, calcula diretamente da tabela oficial de SLA.
         Fallback inteligente: se chamados_sla não tiver registros com ct_codigo para o mês, utiliza tb_chamado/chamados.
         """
@@ -123,9 +123,9 @@ class CalculoPontuacaoService:
                 perc = float((row["perc_sla"] if isinstance(row, dict) else row[4]) or 0.0)
                 tot = int((row["total_chamados_base"] if isinstance(row, dict) else row[2]) or 0)
                 if perc >= 100.0:
-                    pontos = 33.5
+                    pontos = 35.0
                 elif perc >= 90.0:
-                    pontos = 29.0
+                    pontos = 30.0
                 else:
                     pontos = 0.0
                 dados_sla = {
@@ -204,9 +204,9 @@ class CalculoPontuacaoService:
             perc = float((row["perc_sla"] if isinstance(row, dict) else row[3]) or 0.0)
             tot = int((row["total_chamados_base"] if isinstance(row, dict) else row[1]) or 0)
             if perc >= 100.0:
-                pontos = 33.5
+                pontos = 35.0
             elif perc >= 90.0:
-                pontos = 29.0
+                pontos = 30.0
             else:
                 pontos = 0.0
             resultado[base] = {
@@ -252,7 +252,7 @@ class CalculoPontuacaoService:
         """
         Calcula as Perdas por Base ATP: 
         Chamados com 'PERFORMANCE FALHA GESTAO' ou 'TRANSFERENCIA ENTRE BASES' / Total de Chamados da Base.
-        Meta: <= 1.0% -> 21.0 pts | <= 2.0% -> 16.0 pts | > 2.0% -> 0.0 pts.
+        Meta: <= 1.0% -> 20.0 pts | <= 2.0% -> 15.0 pts | > 2.0% -> 0.0 pts.
         Fallback inteligente: se tb_chamado não tiver registros para o mês, utiliza chamados.
         """
         cur.execute(f"""
@@ -298,9 +298,9 @@ class CalculoPontuacaoService:
             ct = str(row.get("ct_codigo") or "").strip()
             perc = float(row["perc_perdas"] or 0.0)
             if perc <= 1.0:
-                pontos = 21.0
+                pontos = 20.0
             elif perc <= 2.0:
-                pontos = 16.0
+                pontos = 15.0
             else:
                 pontos = 0.0
             dados_perda = {
@@ -348,7 +348,7 @@ class CalculoPontuacaoService:
         Onde:
           - TCBCT (Reincidencia): Total de chamados por Base CT na coluna ct_anterior (validado por encerramento_rrc)
           - TCAC (EncerradosRRC): Total de chamados por Base CT na coluna assistencia_codigo (validado por COALESCE(encerramento, ft))
-        Meta: <= 7.0% -> 16.0 pts | <= 10.0% -> 11.0 pts | > 10.0% -> 0.0 pts.
+        Meta: <= 7.0% -> 15.0 pts | <= 10.0% -> 10.0 pts | > 10.0% -> 0.0 pts.
         Desconsidera chamados de Urna Eletrônica (TSE) no numerador e no denominador.
         """
         # 1. Obter TCAC (Denominador oficial de chamados por Base CT a partir de tb_encerrados_rrc)
@@ -530,7 +530,9 @@ class CalculoPontuacaoService:
             if tcac == 0:
                 pontos = 0.0
             elif perc <= 7.0:
-                pontos = 16.0
+                pontos = 15.0
+            elif perc <= 10.0:
+                pontos = 10.0
             else:
                 pontos = 0.0
 
@@ -544,7 +546,7 @@ class CalculoPontuacaoService:
         return resultado, tcac_dict, fonte_rrc_denominador
 
     # =========================================================================
-    # 4. KPI 4: REINCIDÊNCIA INDIVIDUAL (Peso: 16.0 pts)
+    # 4. KPI 4: REINCIDÊNCIA INDIVIDUAL (Peso: 15.0 pts)
     # =========================================================================
     def _calcular_reincidencia_individual(
         self, 
@@ -672,7 +674,9 @@ class CalculoPontuacaoService:
             if ch_tec == 0:
                 pontos = 0.0
             elif perc <= 7.0:
-                pontos = 16.0
+                pontos = 15.0
+            elif perc <= 10.0:
+                pontos = 10.0
             else:
                 pontos = 0.0
 
@@ -686,7 +690,7 @@ class CalculoPontuacaoService:
         return resultado
 
     # =========================================================================
-    # 5. KPI 5: CONSUMO DE PEÇAS INDIVIDUAL (Peso: 13.5 pts)
+    # 5. KPI 5: CONSUMO DE PEÇAS INDIVIDUAL (Peso: 15.0 pts)
     # =========================================================================
     def _calcular_consumo_pecas_individual(self, cur: Any, ano_mes_str: str, tec_chamados_dict: Dict[str, int]) -> Tuple[Dict[str, Dict[str, float]], str]:
         """
@@ -846,7 +850,7 @@ class CalculoPontuacaoService:
             if total_ch == 0:
                 pontos = 0.0
             elif perc <= 25.0:
-                pontos = 13.5
+                pontos = 15.0
             else:
                 pontos = 0.0
 
@@ -1006,8 +1010,8 @@ class CalculoPontuacaoService:
 
                 # Valores de Equipe (busca primária por base_norm da operação consolidada, depois por ct_cod)
                 kpi_sla = sla_data.get(base_norm) or sla_data.get(ct_cod, {"perc_sla": 0.0, "pontos_sla": 0.0})
-                kpi_perd = perdas_data.get(base_norm) or perdas_data.get(ct_cod, {"perc_perdas": 0.0, "pontos_perdas": 21.0})
-                kpi_rrc_eq = reinc_eq_data.get(base_norm) or reinc_eq_data.get(ct_cod, {"perc_reinc_equipe": 0.0, "pontos_reinc_equipe": 16.0})
+                kpi_perd = perdas_data.get(base_norm) or perdas_data.get(ct_cod, {"perc_perdas": 0.0, "pontos_perdas": 20.0})
+                kpi_rrc_eq = reinc_eq_data.get(base_norm) or reinc_eq_data.get(ct_cod, {"perc_reinc_equipe": 0.0, "pontos_reinc_equipe": 15.0})
 
                 # Valores Individuais
                 kpi_rrc_ind = reinc_ind_data.get(nome_norm, {"perc_reinc_indiv": 0.0, "pontos_reinc_indiv": 0.0})
@@ -1017,9 +1021,9 @@ class CalculoPontuacaoService:
                 # Se o técnico teve atendimentos e não teve reincidência / peças, pontua meta máxima
                 if total_ch > 0:
                     if nome_norm not in reinc_ind_data:
-                        kpi_rrc_ind = {"perc_reinc_indiv": 0.0, "pontos_reinc_indiv": 16.0}
+                        kpi_rrc_ind = {"perc_reinc_indiv": 0.0, "pontos_reinc_indiv": 15.0}
                     if nome_norm not in pecas_data:
-                        kpi_pecas = {"perc_pecas_indiv": 0.0, "pontos_pecas_indiv": 13.5}
+                        kpi_pecas = {"perc_pecas_indiv": 0.0, "pontos_pecas_indiv": 15.0}
 
                 pts_sla = float(kpi_sla["pontos_sla"])
                 pts_perd = float(kpi_perd["pontos_perdas"])

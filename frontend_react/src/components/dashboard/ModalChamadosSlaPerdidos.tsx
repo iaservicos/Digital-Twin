@@ -290,7 +290,7 @@ export const ModalChamadosSlaPerdidos: React.FC<ModalChamadosSlaPerdidosProps> =
               <span className="text-2xl font-black text-light-text-main dark:text-text-main">
                 {pontosSla.toFixed(1)}
               </span>
-              <span className="text-xs text-light-text-muted dark:text-text-muted font-semibold">/ 33.5 pts</span>
+              <span className="text-xs text-light-text-muted dark:text-text-muted font-semibold">/ 35.0 pts</span>
             </div>
           </div>
 

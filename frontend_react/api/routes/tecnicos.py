@@ -567,8 +567,31 @@ def delete_tecnico(id_tecnico: int, current_user: Dict[str, Any] = Depends(get_c
                 status_code=403,
                 detail="Operação não permitida: A conta do moderador (72916) é permanentemente protegida contra exclusão."
             )
+        matricula = str(t_row.get("matricula", "")).strip() if t_row else None
+
+        # Impede exclusão se houver chamados vinculados ao técnico
+        cur.execute("SELECT COUNT(*) AS total FROM tb_chamado WHERE id_tecnico = %s;", (id_tecnico,))
+        ch_row = cur.fetchone()
+        if ch_row and ch_row.get("total", 0) > 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Operação não permitida: Este técnico possui chamados vinculados no histórico. Altere o status para 'Inativo' em vez de excluir."
+            )
+
+        # Remove dependências filhas antes de excluir o colaborador
+        cur.execute("DELETE FROM tb_apuracao_mensal WHERE id_tecnico = %s;", (id_tecnico,))
+        cur.execute("DELETE FROM tb_colaborador_base WHERE id_colaborador = %s;", (id_tecnico,))
         cur.execute("DELETE FROM tb_tecnico_base WHERE id_tecnico = %s;", (id_tecnico,))
         cur.execute("DELETE FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
+
+        # Limpa usuário associado se não houver outro colaborador vinculado à mesma matrícula
+        if matricula:
+            cur.execute("""
+                DELETE FROM tb_usuario 
+                WHERE UPPER(TRIM(matricula)) = UPPER(TRIM(%s)) 
+                  AND NOT EXISTS (SELECT 1 FROM tb_colaborador WHERE UPPER(TRIM(matricula)) = UPPER(TRIM(%s)));
+            """, (matricula, matricula))
+
         return {"message": "Técnico removido com sucesso."}
 
 @router.put("/tecnicos/{id_tecnico}/reset-senha")

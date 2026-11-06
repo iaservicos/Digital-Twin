@@ -19,31 +19,29 @@ export interface BentoCardProps extends React.HTMLAttributes<HTMLDivElement> {
  * Para calibrar a transparência, cor do vidro ou intensidade do blur,
  * edite APENAS as variáveis surfaceGlass e borderGlass no tailwind.config.js.
  */
-export const BentoCard: React.FC<BentoCardProps> = ({
+export const BentoCard = React.forwardRef<HTMLDivElement, BentoCardProps>(({
   children,
   hoverable = true,
   clickable,
   className,
   ...props
-}) => {
+}, ref) => {
   const isClickable = clickable !== undefined ? clickable : Boolean(props.onClick);
 
   return (
     <div
+      ref={ref}
       className={cn(
         // Efeito Glassmorphism oficial centralizado no tailwind.config.js
         "glass-bento border",
-        // Raio de curvatura oficial dos bentos (token do tailwind.config.js)
+        // Arredondamento padrão
         "rounded-bento",
-        // Padding interno oficial adaptativo em REM
-        "p-[1rem] sm:p-[1.25rem] xl:p-[1.5rem]",
-        // Layout e contexto group para micro-interações internas
-        "relative overflow-hidden group",
-        // Transição suave
-        "transition-all duration-300 ease-in-out",
-        // Hover interativo com brilho na cor primária oficial preservado
-        hoverable && "hover:border-primary/50 dark:hover:border-primary/60 hover:shadow-xl hover:shadow-primary/10",
-        // Cursor clicável apenas se houver ação de clique direta no container
+        // Espaçamento interno padrão
+        "p-[1.125rem] sm:p-5 2xl:p-6",
+        // Transições e comportamento de hover
+        "transition-all duration-300",
+        hoverable && "hover:border-primary/40 hover:shadow-card-hover",
+        // Indicador de clique
         isClickable ? "cursor-pointer" : "cursor-default",
         className
       )}
@@ -52,6 +50,8 @@ export const BentoCard: React.FC<BentoCardProps> = ({
       {children}
     </div>
   );
-};
+});
+
+BentoCard.displayName = 'BentoCard';
 
 export default BentoCard;

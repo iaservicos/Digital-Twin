@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { BentoCard } from '../../ui/BentoCard';
 import CartesianWaveChart from '../CartesianWaveChart';
-import { ArrowUpRight, CheckCircle2, XCircle } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, AlertCircle, XCircle } from 'lucide-react';
 
 export interface ReincidenciasCardProps {
   percentualReincidencia: number;
@@ -29,7 +29,7 @@ export const ReincidenciasCard: React.FC<ReincidenciasCardProps> = ({
   className = ''
 }) => {
   // Pontuação oficial conforme a regra:
-  // Meta: <= 7.0% -> 16.0 pts | > 7.0% -> 0.0 pts
+  // Meta: <= 7.0% -> 15.0 pts | 7.01% a 10.0% -> 10.0 pts | > 10.0% -> 0.0 pts
   const pontosAtivos = useMemo(() => {
     if (reincidenciaMode === 'equipe') {
       if (pontosReincidenciaEquipe !== undefined && pontosReincidenciaEquipe !== null) {
@@ -40,12 +40,14 @@ export const ReincidenciasCard: React.FC<ReincidenciasCardProps> = ({
         return Number(pontosReincidencia);
       }
     }
-    if (percentualReincidencia <= 7.0) return 16.0;
+    if (percentualReincidencia <= 7.0) return 15.0;
+    if (percentualReincidencia <= 10.0) return 10.0;
     return 0.0;
   }, [reincidenciaMode, pontosReincidencia, pontosReincidenciaEquipe, percentualReincidencia]);
 
   const statusColorClass = useMemo(() => {
     if (percentualReincidencia <= 7.0) return 'text-emerald-500 dark:text-emerald-400';
+    if (percentualReincidencia <= 10.0) return 'text-amber-500 dark:text-amber-400';
     return 'text-rose-500 dark:text-rose-400';
   }, [percentualReincidencia]);
 
@@ -53,7 +55,7 @@ export const ReincidenciasCard: React.FC<ReincidenciasCardProps> = ({
     <BentoCard
       hoverable
       className={`min-h-auto sm:min-h-[22.5rem] 2xl:min-h-[25rem] flex flex-col justify-between ${className}`}
-      title="Análise de reincidências técnicas (Meta: ≤ 7.0% • Máx: 16,0 pts)"
+      title="Análise de reincidências técnicas (Meta: ≤ 7.0% • Máx: 15,0 pts)"
     >
       <div className="flex items-center justify-between gap-[0.375rem] flex-wrap sm:flex-nowrap">
         <div className="flex items-center gap-[0.375rem]">
@@ -141,20 +143,29 @@ export const ReincidenciasCard: React.FC<ReincidenciasCardProps> = ({
             <CheckCircle2 size={12} />
             <span>Meta Atingida (≤ 7.0%)</span>
           </span>
+        ) : percentualReincidencia <= 10.0 ? (
+          <span className="inline-flex items-center gap-[0.3125rem] px-[0.5625rem] py-[0.1875rem] rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 font-bold text-[0.6875rem] shadow-xs">
+            <AlertCircle size={12} />
+            <span>Faixa Parcial (≤ 10.0%)</span>
+          </span>
         ) : (
           <span className="inline-flex items-center gap-[0.3125rem] px-[0.5625rem] py-[0.1875rem] rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 font-bold text-[0.6875rem] shadow-xs">
             <XCircle size={12} />
-            <span>Acima da Meta (≤ 7.0%)</span>
+            <span>Acima da Meta (&gt; 10.0%)</span>
           </span>
         )}
 
         {/* Pontuação */}
         <span
           className={`font-black shrink-0 ${
-            pontosAtivos > 0 ? 'text-primary' : 'text-amber-500 dark:text-amber-400'
+            pontosAtivos >= 15.0
+              ? 'text-primary'
+              : pontosAtivos > 0
+                ? 'text-amber-500 dark:text-amber-400'
+                : 'text-rose-500 dark:text-rose-400'
           }`}
         >
-          {pontosAtivos.toFixed(1)} / 16,0 pts
+          {pontosAtivos.toFixed(1)} / 15,0 pts
         </span>
       </div>
     </BentoCard>

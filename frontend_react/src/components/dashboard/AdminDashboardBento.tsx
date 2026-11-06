@@ -152,12 +152,12 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
     [perdasChartData]
   );
 
-  // Pontuação e elegibilidade da Operação / Equipe para a matriz de 6 KPIs
-  const pontosSla = percentualSla >= 100 ? 33.5 : percentualSla >= 90 ? 29.0 : 0.0;
-  const pontosReincidenciaEquipe = percentualReincidencia <= 7.0 ? 16.0 : 0.0;
-  const pontosReincidencia = percentualReincidencia <= 7.0 ? 16.0 : 0.0;
-  const pontosPerdidos = percentualPerdidos <= 1.0 ? 21.0 : percentualPerdidos <= 2.0 ? 16.0 : 0.0;
-  const pontosPecas = pecasDistribuicao.percentualConsumo <= 25.0 ? 13.5 : 0.0;
+  // Pontuação e elegibilidade da Operação / Equipe para a matriz de 5 KPIs oficiais
+  const pontosSla = percentualSla >= 100 ? 35.0 : percentualSla >= 90 ? 30.0 : 0.0;
+  const pontosReincidenciaEquipe = percentualReincidencia <= 7.0 ? 15.0 : percentualReincidencia <= 10.0 ? 10.0 : 0.0;
+  const pontosReincidencia = percentualReincidencia <= 7.0 ? 15.0 : percentualReincidencia <= 10.0 ? 10.0 : 0.0;
+  const pontosPerdidos = percentualPerdidos <= 1.0 ? 20.0 : percentualPerdidos <= 2.0 ? 15.0 : 0.0;
+  const pontosPecas = pecasDistribuicao.percentualConsumo <= 25.0 ? 15.0 : 0.0;
   const pontosTreinamento = undefined; // Fase 2
   const somaPontos = Number((pontosSla + pontosReincidenciaEquipe + pontosReincidencia + pontosPerdidos + pontosPecas).toFixed(1));
   const pontosTotal = Math.round(teamSummary.pontosMedia) || somaPontos;

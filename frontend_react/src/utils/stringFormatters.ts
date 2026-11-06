@@ -24,6 +24,16 @@ export const toTitleCase = (text: string | null | undefined): string => {
 };
 
 /**
+ * Extrai apenas o primeiro nome formatado em Title Case.
+ * Exemplo: "JOYCE GOMES RODRIGUES" -> "Joyce"
+ */
+export const getPrimeiroNome = (text: string | null | undefined): string => {
+  if (!text || !text.trim()) return '-';
+  const primeiro = text.trim().split(/\s+/)[0];
+  return toTitleCase(primeiro);
+};
+
+/**
  * Formata a localidade/base operacional para o padrão: "Cidade - UF".
  * Remove duplicatas (ex: "RIO DE JANEIRO/RJ,RIO DE JANEIRO/RJ" -> "Rio de Janeiro - RJ")
  * e formata a cidade em Title Case e a UF em maiúsculo.

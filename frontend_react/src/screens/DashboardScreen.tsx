@@ -177,8 +177,8 @@ export default function DashboardScreen() {
               <TechnicianSearchSelect
                 ranking={rankingOriginal}
                 selectedMatricula={activeMatricula}
-                defaultMatricula={user?.matricula ? String(user.matricula) : (rankingOriginal[0]?.matricula ? String(rankingOriginal[0].matricula) : '')}
-                defaultLabel={user?.matricula ? '✨ Meu Perfil (Técnico Logado)' : '✨ Primeiro do Ranking'}
+                defaultMatricula={user?.matricula && !isSupervisorOrAdmin ? String(user.matricula) : (rankingOriginal[0]?.matricula ? String(rankingOriginal[0].matricula) : '')}
+                defaultLabel={user?.matricula && !isSupervisorOrAdmin ? '✨ Meu Perfil (Técnico Logado)' : '✨ Primeiro do Ranking'}
                 onSelect={setSelectedMatricula}
               />
             </div>

@@ -2,9 +2,10 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
 import { toTitleCase, formatLocalEquipe } from '../../utils/stringFormatters';
-import { Bell, CheckCircle2, XCircle } from 'lucide-react';
+import { Bell, CheckCircle2, XCircle, HelpCircle } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { useDashboardCardsData } from '../../hooks/useDashboardCardsData';
+import { useAlertStore } from '../../store/alertStore';
 import {
   SlaTotalCard,
   CampanhaAtivaCard,
@@ -63,6 +64,12 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
     user?.role === 'MODERADOR';
 
   const isSupervisorOrAdmin = ['SUPERVISOR', 'MODERADOR', 'ADMIN', 'ROLE_SUPERVISOR', 'ROLE_MODERADOR', 'ROLE_ADMIN'].includes((user?.role || '').toUpperCase());
+
+  const { openDrawer, totalNaoLidos, fetchAlertas, openHelpCenter } = useAlertStore();
+
+  useEffect(() => {
+    fetchAlertas();
+  }, [fetchAlertas]);
 
   const [slaMode, setSlaMode] = useState<'individual' | 'equipe'>('equipe');
   const [reincidenciaMode, setReincidenciaMode] = useState<'individual' | 'equipe'>('individual');
@@ -219,12 +226,31 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
               </button>
             )}
 
+            {/* Botão de Central de Ajuda & Regras */}
             <button
+              type="button"
+              onClick={() => openHelpCenter('regras')}
+              className="p-[0.625rem] rounded-full glass-bento border text-light-text-muted dark:text-text-muted hover:text-primary hover:border-primary/50 transition-colors cursor-pointer shrink-0 hidden sm:flex"
+              title="Central de Ajuda, Regras e Atendimento"
+            >
+              <HelpCircle size={18} />
+            </button>
+
+            {/* Sino de Notificações com Badge e Lógica */}
+            <button
+              type="button"
+              onClick={openDrawer}
               className="relative p-[0.625rem] rounded-full glass-bento border text-light-text-muted dark:text-text-muted hover:text-primary hover:border-primary/50 transition-colors cursor-pointer shrink-0 hidden sm:flex"
-              title="Notificações"
+              title="Central de Alertas e Notificações"
             >
               <Bell size={18} />
-              <span className="absolute top-[0.375rem] right-[0.375rem] w-[0.5rem] h-[0.5rem] bg-primary rounded-full shadow-glow-primary-sm"></span>
+              {totalNaoLidos > 0 ? (
+                <span className="absolute -top-1 -right-1 min-w-[1.125rem] h-[1.125rem] px-1 bg-rose-500 text-white text-[9px] font-black rounded-full flex items-center justify-center shadow-sm animate-pulse">
+                  {totalNaoLidos}
+                </span>
+              ) : (
+                <span className="absolute top-[0.375rem] right-[0.375rem] w-[0.5rem] h-[0.5rem] bg-primary/40 rounded-full"></span>
+              )}
             </button>
           </div>
         </div>
@@ -270,7 +296,7 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
           slaIndividualCorp={slaSegmentosData.individual?.corp?.sla}
           pontosSlaIndividual={
             slaSegmentosData.individual?.pontos ??
-            ((slaSegmentosData.individual?.total?.sla ?? 0) >= 100.0 ? 33.5 : (slaSegmentosData.individual?.total?.sla ?? 0) >= 90.0 ? 29.0 : 0.0)
+            ((slaSegmentosData.individual?.total?.sla ?? 0) >= 100.0 ? 35.0 : (slaSegmentosData.individual?.total?.sla ?? 0) >= 90.0 ? 30.0 : 0.0)
           }
           selectedSegmento={selectedSegmento}
           onSelectSegmento={setSelectedSegmento}

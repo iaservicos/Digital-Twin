@@ -21,13 +21,13 @@ export const PerdasFalhaTecnicaCard: React.FC<PerdasFalhaTecnicaCardProps> = ({
   className = ''
 }) => {
   // Pontuação oficial conforme a regra:
-  // Meta: <= 1.0% -> 21.0 pts | 1.1% a 2.0% -> 16.0 pts | > 2.0% -> 0.0 pts
+  // Meta: <= 1.0% -> 20.0 pts | 1.1% a 2.0% -> 15.0 pts | > 2.0% -> 0.0 pts
   const pontosCalculados = useMemo(() => {
     if (pontosPerdidos !== undefined && pontosPerdidos !== null) {
       return Number(pontosPerdidos);
     }
-    if (percentualPerdidos <= 1.0) return 21.0;
-    if (percentualPerdidos <= 2.0) return 16.0;
+    if (percentualPerdidos <= 1.0) return 20.0;
+    if (percentualPerdidos <= 2.0) return 15.0;
     return 0.0;
   }, [pontosPerdidos, percentualPerdidos]);
 
@@ -41,12 +41,12 @@ export const PerdasFalhaTecnicaCard: React.FC<PerdasFalhaTecnicaCardProps> = ({
     <BentoCard
       hoverable
       className={`min-h-auto sm:min-h-[22.5rem] 2xl:min-h-[25rem] flex flex-col justify-between ${className}`}
-      title="Chamados com erro de gestão ou transferência que geraram perda de SLA (Máx: 21,0 pts)"
+      title="Chamados com erro de gestão ou transferência que geraram perda de SLA (Máx: 20,0 pts)"
     >
       <div className="flex items-center justify-between gap-[0.375rem] flex-wrap sm:flex-nowrap">
         <div className="flex items-center gap-[0.375rem]">
           <div className="inline-flex items-center px-[0.625rem] py-[0.1875rem] rounded-full bg-light-surface-elevated/90 dark:bg-surface-elevated/80 border border-light-border dark:border-white/10 text-[0.6875rem] sm:text-[0.75rem] font-bold text-light-text-main dark:text-text-main shadow-xs">
-            Perdas - Falha técnica
+            Perdas de SLA
           </div>
         </div>
 
@@ -110,15 +110,14 @@ export const PerdasFalhaTecnicaCard: React.FC<PerdasFalhaTecnicaCardProps> = ({
 
         {/* Pontuação */}
         <span
-          className={`font-black shrink-0 ${
-            pontosCalculados >= 21.0
+          className={`font-black shrink-0 ${pontosCalculados >= 20.0
               ? 'text-primary'
               : pontosCalculados > 0
-              ? 'text-amber-500 dark:text-amber-400'
-              : 'text-rose-500 dark:text-rose-400'
-          }`}
+                ? 'text-amber-500 dark:text-amber-400'
+                : 'text-rose-500 dark:text-rose-400'
+            }`}
         >
-          {pontosCalculados.toFixed(1)} / 21,0 pts
+          {pontosCalculados.toFixed(1)} / 20,0 pts
         </span>
       </div>
     </BentoCard>

@@ -19,7 +19,7 @@ export const ModalExplicacaoSla: React.FC<ModalExplicacaoSlaProps> = ({
   onClose
 }) => {
   const [faixas, setFaixas] = useState<FaixaRegra[]>([]);
-  const [pesoPercentual, setPesoPercentual] = useState<number>(33.5);
+  const [pesoPercentual, setPesoPercentual] = useState<number>(35.0);
   const [metaPercentual, setMetaPercentual] = useState<number>(90.0);
   const [loading, setLoading] = useState(false);
 
@@ -234,7 +234,7 @@ export const ModalExplicacaoSla: React.FC<ModalExplicacaoSlaProps> = ({
                         </td>
                         <td className="p-3.5 text-center">
                           <span className="inline-block px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-black text-sm shadow-xs">
-                            33,5 pts
+                            35,0 pts
                           </span>
                         </td>
                         <td className="p-3.5 text-center">
@@ -252,7 +252,7 @@ export const ModalExplicacaoSla: React.FC<ModalExplicacaoSlaProps> = ({
                         </td>
                         <td className="p-3.5 text-center">
                           <span className="inline-block px-3 py-1 rounded-full bg-primary/15 border border-primary/30 text-primary font-black text-sm shadow-xs">
-                            29,0 pts
+                            30,0 pts
                           </span>
                         </td>
                         <td className="p-3.5 text-center">

@@ -152,7 +152,7 @@ export default function ModalChamadosPecas({
   tecnicoNome = 'Técnico',
   selectedMonth,
   percentualConsumo = 0,
-  pontosPecas = 13.5
+  pontosPecas = 15.0
 }: ModalChamadosPecasProps) {
   const user = useAuthStore(state => state.user);
   const role = (user?.role || '').toUpperCase();
@@ -338,7 +338,7 @@ export default function ModalChamadosPecas({
               <span className="text-xl font-black text-light-text-main dark:text-text-main">
                 {pontosPecas.toFixed(1)}
               </span>
-              <span className="text-[10px] text-light-text-muted dark:text-text-muted font-semibold">pts (peso 13.5 pts)</span>
+              <span className="text-[10px] text-light-text-muted dark:text-text-muted font-semibold">pts (peso 15.0 pts)</span>
             </div>
           </div>
         </div>

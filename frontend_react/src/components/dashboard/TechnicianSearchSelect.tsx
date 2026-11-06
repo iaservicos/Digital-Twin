@@ -41,13 +41,36 @@ export const TechnicianSearchSelect: React.FC<TechnicianSearchSelectProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Ordenação alfabética estrita (A-Z)
+  // Filtragem defensiva e ordenação alfabética estrita (A-Z)
   const sortedRanking = useMemo(() => {
-    return [...ranking].sort((a, b) => {
-      const nameA = (a.tecnico || a.nomeCompleto || '').trim();
-      const nameB = (b.tecnico || b.nomeCompleto || '').trim();
-      return nameA.localeCompare(nameB, 'pt-BR', { sensitivity: 'base' });
-    });
+    return ranking
+      .filter((tec: any) => {
+        // 1. Status: se informado, apenas Ativo ou Emprestado
+        const status = (tec.statusColaborador || tec.status || '').trim().toLowerCase();
+        if (status && status !== 'ativo' && status !== 'emprestado') return false;
+
+        // 2. Excluir papéis de gestão
+        const r = (tec.role || '').toUpperCase();
+        if (['SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR'].includes(r)) return false;
+
+        // 3. Excluir cargos de gestão
+        const cargo = (tec.cargo || '').toUpperCase();
+        if (cargo.includes('SUPERVISOR') || cargo.includes('COORDENADOR') || cargo.includes('GERENTE') || cargo.includes('LIDER')) return false;
+
+        // 4. Excluir contas de sistema/admin
+        const mat = String(tec.matricula || '').toUpperCase();
+        if (['ADMIN', '72916-SUP', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP'].includes(mat)) return false;
+
+        const nome = (tec.tecnico || tec.nomeCompleto || '').toUpperCase();
+        if (nome.includes('ADMINISTRADOR MASTER')) return false;
+
+        return true;
+      })
+      .sort((a, b) => {
+        const nameA = (a.tecnico || a.nomeCompleto || '').trim();
+        const nameB = (b.tecnico || b.nomeCompleto || '').trim();
+        return nameA.localeCompare(nameB, 'pt-BR', { sensitivity: 'base' });
+      });
   }, [ranking]);
 
   // Filtro em tempo real por nome, matrícula ou base

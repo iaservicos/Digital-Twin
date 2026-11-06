@@ -37,6 +37,22 @@ except ImportError:
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Dashboard & KPIs"])
 
+# Mapeamento Macro-Região Brasil por UF
+MAPA_UF_REGIAO_BRASIL = {
+    'PR': 'SUL', 'SC': 'SUL', 'RS': 'SUL',
+    'SP': 'SUDESTE', 'RJ': 'SUDESTE', 'MG': 'SUDESTE', 'ES': 'SUDESTE',
+    'BA': 'NORDESTE', 'PE': 'NORDESTE', 'CE': 'NORDESTE', 'RN': 'NORDESTE',
+    'PB': 'NORDESTE', 'AL': 'NORDESTE', 'SE': 'NORDESTE', 'MA': 'NORDESTE', 'PI': 'NORDESTE',
+    'GO': 'CENTRO-OESTE', 'MT': 'CENTRO-OESTE', 'MS': 'CENTRO-OESTE', 'DF': 'CENTRO-OESTE',
+    'AM': 'NORTE', 'PA': 'NORTE', 'RO': 'NORTE', 'AC': 'NORTE', 'TO': 'NORTE', 'AP': 'NORTE', 'RR': 'NORTE'
+}
+
+def resolver_macro_regiao(base_regiao: Optional[str], base_uf: Optional[str], colab_regiao: Optional[str]) -> str:
+    if base_regiao and base_regiao.strip():
+        return base_regiao.strip().upper()
+    uf = (base_uf or colab_regiao or '').strip().upper()
+    return MAPA_UF_REGIAO_BRASIL.get(uf, 'OUTRA')
+
 
 
 @router.get("/dashboard/version")
@@ -87,13 +103,21 @@ def get_ranking(
                 row = cur.fetchone()
                 data_ref = row["max_mes"] if row and row.get("max_mes") else date.today().replace(day=1)
 
-        # 2. Busca apuração do mês de referência
+        # 2. Busca apuração do mês de referência (estritamente técnicos ativos e emprestados)
         cur.execute("""
-            SELECT a.*, c.id_colaborador AS id_tecnico, c.nome_completo, c.matricula, c.cargo, c.role, c.ct_codigo_base,
+            SELECT a.*, 
+                   c.id_colaborador AS id_tecnico, c.nome_completo, c.matricula, c.cargo, c.role, c.ct_codigo_base, c.ct_codigo_emprestimo,
+                   c.status_colaborador, c.regiao AS colab_regiao,
+                   COALESCE(ge.id_colaborador, g.id_colaborador) AS id_gestor,
+                   COALESCE(ge.nome_completo, g.nome_completo) AS nome_gestor,
+                   b.nome_atp, b.cidade AS base_cidade, b.uf AS base_uf, b.regiao AS base_regiao,
                    COALESCE((SELECT ARRAY_AGG(cb.ct_codigo) FROM tb_colaborador_base cb WHERE cb.id_colaborador = c.id_colaborador), '{}') AS ct_bases,
                    (SELECT fp.foto_base64 FROM tb_foto_perfil fp WHERE fp.id_tecnico = c.id_colaborador LIMIT 1) AS foto_perfil
             FROM tb_apuracao_mensal a
             JOIN tb_colaborador c ON c.id_colaborador = a.id_tecnico AND c.status_colaborador IN ('Ativo', 'Emprestado')
+            LEFT JOIN tb_colaborador g ON g.id_colaborador = c.id_gestor
+            LEFT JOIN tb_colaborador ge ON ge.id_colaborador = c.id_gestor_emprestimo
+            LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(c.ct_codigo_emprestimo, c.ct_codigo_base)
             WHERE a.mes_ano = %s
             ORDER BY a.pontuacao_total DESC;
         """, (data_ref,))
@@ -161,21 +185,43 @@ def get_ranking(
                     "fontePecas": h.get("fonte_pecas")
                 })
 
-            ct_bases = a.get("ct_bases") or []
-            locais_unicos = []
-            for ct in ct_bases:
-                loc = cidade_por_ct.get(ct, ct)
-                if loc and loc not in locais_unicos:
-                    locais_unicos.append(loc)
-            local_equipe = ", ".join(locais_unicos) if locais_unicos else ""
+            # Resolução da Base ATP oficial e única do técnico
+            ct_oficial = a.get("ct_codigo_emprestimo") or a.get("ct_codigo_base")
+            if a.get("base_cidade") and a.get("base_uf"):
+                base_label = f"{a.get('base_cidade')} - {a.get('base_uf')}".title()
+            elif ct_oficial and ct_oficial in cidade_por_ct:
+                base_label = cidade_por_ct[ct_oficial]
+            elif a.get("nome_atp"):
+                base_label = a.get("nome_atp")
+            else:
+                base_label = "Base Operacional"
+            local_equipe = base_label
+
+            macro_regiao = resolver_macro_regiao(a.get("base_regiao"), a.get("base_uf"), a.get("colab_regiao"))
+            gestor_label = a.get("nome_gestor") or "Supervisão Geral"
 
             ranking_dto = {
                 "posicaoRanking": posicao,
                 "idTecnico": a["id_tecnico"],
                 "tecnico": a["nome_completo"],
                 "matricula": a["matricula"],
+                "base": base_label,
                 "localEquipe": local_equipe,
+                "ctCodigoBase": ct_oficial,
                 "fotoPerfil": a.get("foto_perfil"),
+                "statusColaborador": a.get("status_colaborador") or "Ativo",
+                "idGestor": a.get("id_gestor"),
+                "nomeGestor": gestor_label,
+                "supervisor": gestor_label,
+                "regiao": macro_regiao,
+                "baseAtp": a.get("nome_atp"),
+                "baseCidade": a.get("base_cidade"),
+                "baseUf": a.get("base_uf"),
+                "chamados": a.get("total_chamados") or 0,
+                "reincEqPct": 0.0 if sem_chamados else val_to_pct(a.get("atingimento_reincidencia_equipe")),
+                "reincEqPts": 0.0 if sem_chamados else val_to_double(a.get("pontos_reincidencia_equipe")),
+                "reincIndPct": 0.0 if sem_chamados else val_to_pct(a.get("atingimento_reincidencia")),
+                "reincIndPts": 0.0 if sem_chamados else val_to_double(a.get("pontos_reincidencia")),
                 "pontosTotal": 0.0 if sem_chamados else val_to_double(a.get("pontuacao_total")),
                 "percentualPerdidos": 0.0 if sem_chamados else val_to_pct(a.get("atingimento_perdidos")),
                 "pontosPerdidos": 0.0 if sem_chamados else val_to_double(a.get("pontos_perdidos")),
@@ -306,17 +352,20 @@ def export_ranking_xlsx(
                 row = cur.fetchone()
                 data_ref = row["max_mes"] if row and row.get("max_mes") else date.today().replace(day=1)
 
-        # 2. Busca apurações com dados cadastrais e de gestão
+        # 2. Busca apurações com dados cadastrais e de gestão (estritamente técnicos ativos e emprestados)
         cur.execute("""
             SELECT a.*, 
-                   c.id_colaborador AS id_tecnico, c.nome_completo, c.matricula, c.cargo, c.role, c.ct_codigo_base, c.regiao as colab_regiao,
-                   g.id_colaborador AS id_gestor, g.nome_completo AS nome_gestor,
+                   c.id_colaborador AS id_tecnico, c.nome_completo, c.matricula, c.cargo, c.role, c.ct_codigo_base, c.ct_codigo_emprestimo, c.regiao as colab_regiao,
+                   c.status_colaborador,
+                   COALESCE(ge.id_colaborador, g.id_colaborador) AS id_gestor,
+                   COALESCE(ge.nome_completo, g.nome_completo) AS nome_gestor,
                    b.nome_atp, b.cidade as base_cidade, b.uf as base_uf, b.regiao as base_regiao,
                    COALESCE((SELECT ARRAY_AGG(cb.ct_codigo) FROM tb_colaborador_base cb WHERE cb.id_colaborador = c.id_colaborador), '{}') AS ct_bases
             FROM tb_apuracao_mensal a
             JOIN tb_colaborador c ON c.id_colaborador = a.id_tecnico AND c.status_colaborador IN ('Ativo', 'Emprestado')
             LEFT JOIN tb_colaborador g ON g.id_colaborador = c.id_gestor
-            LEFT JOIN tb_base_atp b ON b.ct_codigo = c.ct_codigo_base
+            LEFT JOIN tb_colaborador ge ON ge.id_colaborador = c.id_gestor_emprestimo
+            LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(c.ct_codigo_emprestimo, c.ct_codigo_base)
             WHERE a.mes_ano = %s
             ORDER BY a.pontuacao_total DESC;
         """, (data_ref,))
@@ -334,8 +383,15 @@ def export_ranking_xlsx(
             sem_chamados = not r.get("total_chamados") or r["total_chamados"] == 0
             macro_regiao = resolver_macro_regiao(r.get("base_regiao"), r.get("base_uf"), r.get("colab_regiao"))
             
-            ct_code = r.get("ct_codigo_base")
-            base_label = r.get("base_cidade") or lookup_cidade.get(ct_code) or r.get("nome_atp") or (f"CT {ct_code}" if ct_code else "Base Operacional")
+            ct_oficial = r.get("ct_codigo_emprestimo") or r.get("ct_codigo_base")
+            if r.get("base_cidade") and r.get("base_uf"):
+                base_label = f"{r.get('base_cidade')} - {r.get('base_uf')}".title()
+            elif ct_oficial and ct_oficial in lookup_cidade:
+                base_label = lookup_cidade[ct_oficial]
+            elif r.get("nome_atp"):
+                base_label = r.get("nome_atp")
+            else:
+                base_label = "Base Operacional"
             gestor_label = r.get("nome_gestor") or "Supervisão Geral"
             
             total_pts = 0.0 if sem_chamados else val_to_double(r.get("pontuacao_total"))
@@ -371,7 +427,7 @@ def export_ranking_xlsx(
                 "supervisor": gestor_label,
                 "regiao": macro_regiao,
                 "base": base_label,
-                "ctCodigoBase": ct_code,
+                "ctCodigoBase": ct_oficial,
                 "ctBases": r.get("ct_bases") or [],
                 "slaPct": 0.0 if sem_chamados else val_to_pct(r.get("atingimento_sla")),
                 "slaPts": 0.0 if sem_chamados else val_to_double(r.get("pontos_sla")),
@@ -529,16 +585,16 @@ def export_ranking_xlsx(
             if is_aba_elegiveis:
                 colunas = [
                     "Posição", "Matrícula", "Nome do Técnico", "Região", "Base ATP", "Supervisor",
-                    "SLA Eq (%)", "Pts SLA (33.5)", "Reinc Eq (%)", "Pts Reinc Eq (16.0)",
-                    "Reinc Ind (%)", "Pts Reinc Ind (16.0)", "Perdas (%)", "Pts Perdas (21.0)",
-                    "Peças (%)", "Pts Peças (13.5)", "Chamados", "Pontuação Total", "Premiação Estimada", "Faixa de Premiação"
+                    "SLA Eq (%)", "Pts SLA (35.0)", "Reinc Eq (%)", "Pts Reinc Eq (15.0)",
+                    "Reinc Ind (%)", "Pts Reinc Ind (15.0)", "Perdas (%)", "Pts Perdas (20.0)",
+                    "Peças (%)", "Pts Peças (15.0)", "Chamados", "Pontuação Total", "Premiação Estimada", "Faixa de Premiação"
                 ]
             else:
                 colunas = [
                     "Posição", "Matrícula", "Nome do Técnico", "Região", "Base ATP", "Supervisor",
-                    "SLA Eq (%)", "Pts SLA (33.5)", "Reinc Eq (%)", "Pts Reinc Eq (16.0)",
-                    "Reinc Ind (%)", "Pts Reinc Ind (16.0)", "Perdas (%)", "Pts Perdas (21.0)",
-                    "Peças (%)", "Pts Peças (13.5)", "Chamados", "Pontuação Total", "Status", "Premiação Estimada", "Motivo de Inelegibilidade"
+                    "SLA Eq (%)", "Pts SLA (35.0)", "Reinc Eq (%)", "Pts Reinc Eq (15.0)",
+                    "Reinc Ind (%)", "Pts Reinc Ind (15.0)", "Perdas (%)", "Pts Perdas (20.0)",
+                    "Peças (%)", "Pts Peças (15.0)", "Chamados", "Pontuação Total", "Status", "Premiação Estimada", "Motivo de Inelegibilidade"
                 ]
 
             ws.row_dimensions[6].height = 28

@@ -374,7 +374,7 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
                     <td className="py-3 px-4 text-center">
                       <span className={`inline-flex px-2 py-0.5 rounded-full font-bold text-[11px] ${
                         item.percentualSla >= 90.0 
-                          ? 'bg-primary/15 text-primary border border-primary/30' 
+                          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
                           : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
                       }`}>
                         {item.percentualSla.toFixed(2)}%
@@ -384,9 +384,9 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
                     {/* 5. Eficiência de Peças */}
                     <td className="py-3 px-4 text-center">
                       <span className={`inline-flex px-2 py-0.5 rounded-full font-bold text-[11px] ${
-                        item.percentualEficienciaPecas >= 85.0 
+                        item.percentualEficienciaPecas <= 25.0 
                           ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
-                          : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                          : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
                       }`}>
                         {item.percentualEficienciaPecas.toFixed(2)}%
                       </span>
@@ -397,7 +397,9 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
                       <span className={`inline-flex px-2 py-0.5 rounded-full font-bold text-[11px] ${
                         item.percentualReincidencia <= 7.0 
                           ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
-                          : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                          : item.percentualReincidencia <= 10.0
+                            ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                            : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
                       }`}>
                         {item.percentualReincidencia.toFixed(2)}%
                       </span>
@@ -408,7 +410,9 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
                       <span className={`inline-flex px-2 py-0.5 rounded-full font-bold text-[11px] ${
                         item.percentualPerdidos <= 1.0 
                           ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
-                          : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                          : item.percentualPerdidos <= 2.0
+                            ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                            : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
                       }`}>
                         {item.percentualPerdidos.toFixed(2)}%
                       </span>

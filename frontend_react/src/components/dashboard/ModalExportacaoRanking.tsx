@@ -19,7 +19,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { api } from '../../services/api';
-import { toTitleCase, formatLocalEquipe } from '../../utils/stringFormatters';
+import { toTitleCase, formatLocalEquipe, getPrimeiroNome } from '../../utils/stringFormatters';
 
 interface ModalExportacaoRankingProps {
   isOpen: boolean;
@@ -125,26 +125,37 @@ export default function ModalExportacaoRanking({
 
   // Normalização e extração de dados enriquecidos do ranking recebido
   const enrichedRanking = useMemo(() => {
-    return rankingData.map((item, idx) => {
-      const raw = item.rawDto || item.rawObj || item;
-      const score = Number(item.score ?? item.pontosTotal ?? 0);
-      const elegivel = Boolean(item.elegivel);
-      const ctCode = raw.ctCodigoBase || (raw.ctBases && raw.ctBases[0]) || '';
-      const baseLabel = item.base || raw.localEquipe || 'Base Operacional';
-      
-      // Resolução de Região
-      let reg = raw.base_regiao || raw.regiao || '';
-      if (!reg && raw.base_uf) {
-        reg = MAPA_UF_REGIAO[raw.base_uf.toUpperCase()] || '';
-      }
-      if (!reg && raw.uf) {
-        reg = MAPA_UF_REGIAO[raw.uf.toUpperCase()] || '';
-      }
-      if (!reg) reg = 'Sudeste'; // Fallback conservador
+    return rankingData
+      .filter(item => {
+        // Estritamente técnicos válidos (Ativo e Emprestado) - outros status ficam de fora
+        const raw = item.rawDto || item.rawObj || item;
+        const status = raw.statusColaborador || raw.status_colaborador || item.statusColaborador || item.status_colaborador;
+        if (status) {
+          const s = String(status).trim().toLowerCase();
+          return s === 'ativo' || s === 'emprestado';
+        }
+        return true;
+      })
+      .map((item, idx) => {
+        const raw = item.rawDto || item.rawObj || item;
+        const score = Number(item.score ?? item.pontosTotal ?? 0);
+        const elegivel = Boolean(item.elegivel);
+        const ctCode = raw.ctCodigoBase || (raw.ctBases && raw.ctBases[0]) || '';
+        const baseLabel = item.base || raw.localEquipe || 'Base Operacional';
+        
+        // Resolução de Região
+        let reg = raw.regiao || item.regiao || raw.base_regiao || '';
+        if (!reg && raw.base_uf) {
+          reg = MAPA_UF_REGIAO[raw.base_uf.toUpperCase()] || '';
+        }
+        if (!reg && raw.uf) {
+          reg = MAPA_UF_REGIAO[raw.uf.toUpperCase()] || '';
+        }
+        if (!reg) reg = 'Sudeste'; // Fallback conservador
 
-      // Supervisor
-      const supervisorNome = raw.nomeGestor || raw.supervisor || raw.nomeSupervisor || 'Supervisão Geral';
-      const idGestor = raw.idGestor || raw.idSupervisor || 0;
+        // Supervisor
+        const supervisorNome = raw.nomeGestor || raw.supervisor || raw.nomeSupervisor || item.supervisor || item.nomeGestor || 'Supervisão Geral';
+        const idGestor = raw.idGestor || raw.idSupervisor || item.idGestor || 0;
 
       // Premiação
       let premio = 0;
@@ -173,17 +184,17 @@ export default function ModalExportacaoRanking({
         supervisor: supervisorNome,
         idGestor: Number(idGestor),
         score: score,
-        slaPct: Number(item.percentualSla ?? raw.percentualSla ?? 0),
-        slaPts: Number(raw.pontosSla ?? 0),
-        reincEqPct: Number(raw.percentualReincidenciaEquipe ?? 0),
-        reincEqPts: Number(raw.pontosReincidenciaEquipe ?? 0),
-        reincIndPct: Number(item.percentualReincidencia ?? raw.percentualReincidencia ?? 0),
-        reincIndPts: Number(raw.pontosReincidencia ?? 0),
-        perdasPct: Number(item.percentualPerdidos ?? raw.percentualPerdidos ?? 0),
-        perdasPts: Number(raw.pontosPerdidos ?? 0),
-        pecasPct: Number(item.percentualEficienciaPecas ?? raw.percentualEficienciaPecas ?? 0),
-        pecasPts: Number(raw.pontosPecas ?? 0),
-        chamados: Number(raw.quantidadeProdutividade ?? raw.total_chamados ?? 0),
+        slaPct: Number(item.slaPct ?? item.percentualSla ?? raw.percentualSla ?? 0),
+        slaPts: Number(item.slaPts ?? raw.pontosSla ?? 0),
+        reincEqPct: Number(item.reincEqPct ?? raw.reincEqPct ?? raw.percentualReincidenciaEquipe ?? 0),
+        reincEqPts: Number(item.reincEqPts ?? raw.reincEqPts ?? raw.pontosReincidenciaEquipe ?? 0),
+        reincIndPct: Number(item.reincIndPct ?? item.percentualReincidencia ?? raw.percentualReincidencia ?? 0),
+        reincIndPts: Number(item.reincIndPts ?? raw.reincIndPts ?? raw.pontosReincidencia ?? 0),
+        perdasPct: Number(item.perdasPct ?? item.percentualPerdidos ?? raw.percentualPerdidos ?? 0),
+        perdasPts: Number(item.perdasPts ?? raw.perdasPts ?? raw.pontosPerdidos ?? 0),
+        pecasPct: Number(item.pecasPct ?? item.percentualEficienciaPecas ?? raw.percentualEficienciaPecas ?? 0),
+        pecasPts: Number(item.pecasPts ?? raw.pecasPts ?? raw.pontosPecas ?? 0),
+        chamados: Number(item.chamados ?? raw.chamados ?? raw.quantidadeProdutividade ?? raw.total_chamados ?? 0),
         elegivel: elegivel,
         status: elegivel ? 'ELEGÍVEL' : 'INELEGÍVEL',
         premio: premio,
@@ -371,37 +382,43 @@ export default function ModalExportacaoRanking({
     // Card 2: Técnicos Elegíveis (Largura: 55mm)
     const c2X = startX + c1W + gap;
     const c2W = 55;
-    doc.setFillColor(236, 253, 245);
-    doc.setDrawColor(167, 243, 208);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
     doc.roundedRect(c2X, cardY, c2W, cardH, 2, 2, 'FD');
     doc.setFontSize(6.8);
-    doc.setTextColor(4, 120, 87);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(100, 116, 139);
     doc.text('TÉCNICOS ELEGÍVEIS (>= 70 PTS)', c2X + 3.5, cardY + 4.8);
     doc.setFontSize(10.5);
+    doc.setTextColor(15, 23, 42);
     doc.text(`${stats.totalElegiveis} (${stats.pctElegiveis.toFixed(2).replace('.', ',')}%)`, c2X + 3.5, cardY + 11.2);
 
     // Card 3: Premiação Total Estimada (Largura: 55mm)
     const c3X = c2X + c2W + gap;
     const c3W = 55;
-    doc.setFillColor(254, 243, 199);
-    doc.setDrawColor(253, 230, 138);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
     doc.roundedRect(c3X, cardY, c3W, cardH, 2, 2, 'FD');
     doc.setFontSize(6.8);
-    doc.setTextColor(180, 83, 9);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(100, 116, 139);
     doc.text('PREMIAÇÃO ESTIMADA TOTAL', c3X + 3.5, cardY + 4.8);
     doc.setFontSize(10.5);
+    doc.setTextColor(15, 23, 42);
     doc.text(`R$ ${stats.totalPremio.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, c3X + 3.5, cardY + 11.2);
 
     // Card 4: Média dos Elegíveis (Largura: 48mm)
     const c4X = c3X + c3W + gap;
     const c4W = 48;
-    doc.setFillColor(240, 249, 255);
-    doc.setDrawColor(186, 230, 253);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
     doc.roundedRect(c4X, cardY, c4W, cardH, 2, 2, 'FD');
     doc.setFontSize(6.8);
-    doc.setTextColor(3, 105, 161);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(100, 116, 139);
     doc.text('MÉDIA DOS ELEGÍVEIS', c4X + 3.5, cardY + 4.8);
     doc.setFontSize(10.5);
+    doc.setTextColor(15, 23, 42);
     doc.text(`${stats.mediaElegiveis.toFixed(1).replace('.', ',')} pts`, c4X + 3.5, cardY + 11.2);
 
     // Card 5: Maior Nota (Largura: 48mm)
@@ -412,22 +429,24 @@ export default function ModalExportacaoRanking({
     doc.setDrawColor(203, 213, 225);
     doc.roundedRect(c5X, cardY, c5W, cardH, 2, 2, 'FD');
     doc.setFontSize(6.8);
+    doc.setFont('helvetica', 'bold');
     doc.setTextColor(100, 116, 139);
     doc.text('MAIOR PONTUAÇÃO', c5X + 3.5, cardY + 4.8);
     doc.setFontSize(10.5);
     doc.setTextColor(15, 23, 42);
     doc.text(`${topScore.toFixed(1).replace('.', ',')} pts`, c5X + 3.5, cardY + 11.2);
 
-    // 3. Tabela Formatada de Resultados (Largura total: 273mm alinhada com as margens 12mm - 285mm)
+    // 3. Tabela Formatada de Resultados (14 Colunas Oficiais Brilha+ - Largura total: 268mm alinhada com as margens 12mm - 285mm)
     const tableColumns = [
       { header: '#', dataKey: 'posicao' },
       { header: 'Matrícula', dataKey: 'matricula' },
       { header: 'Nome do Técnico', dataKey: 'name' },
-      { header: 'Região', dataKey: 'regiao' },
       { header: 'Base ATP', dataKey: 'base' },
       { header: 'Supervisor', dataKey: 'supervisor' },
+      { header: 'Chamados', dataKey: 'chamados' },
       { header: 'SLA (%)', dataKey: 'slaPct' },
-      { header: 'Reinc. (%)', dataKey: 'reincIndPct' },
+      { header: 'Reinc. Eq. (%)', dataKey: 'reincEqPct' },
+      { header: 'Reinc. Ind. (%)', dataKey: 'reincIndPct' },
       { header: 'Perdas (%)', dataKey: 'perdasPct' },
       { header: 'Peças (%)', dataKey: 'pecasPct' },
       { header: 'Total (pts)', dataKey: 'score' },
@@ -439,10 +458,11 @@ export default function ModalExportacaoRanking({
       posicao: String(t.posicao),
       matricula: t.matricula,
       name: toTitleCase(t.name),
-      regiao: t.regiao,
-      base: toTitleCase(t.base),
-      supervisor: toTitleCase(t.supervisor),
+      base: formatLocalEquipe(t.base),
+      supervisor: getPrimeiroNome(t.supervisor),
+      chamados: String(t.chamados || 0),
       slaPct: `${t.slaPct.toFixed(2).replace('.', ',')}%`,
+      reincEqPct: `${t.reincEqPct.toFixed(2).replace('.', ',')}%`,
       reincIndPct: `${t.reincIndPct.toFixed(2).replace('.', ',')}%`,
       perdasPct: `${t.perdasPct.toFixed(2).replace('.', ',')}%`,
       pecasPct: `${t.pecasPct.toFixed(2).replace('.', ',')}%`,
@@ -458,8 +478,8 @@ export default function ModalExportacaoRanking({
       body: tableRows,
       theme: 'grid',
       styles: {
-        fontSize: 7.5,
-        cellPadding: 1.8,
+        fontSize: 7.0,
+        cellPadding: 1.5,
         textColor: [15, 23, 42],
         lineColor: [226, 232, 240],
         lineWidth: 0.1
@@ -468,42 +488,41 @@ export default function ModalExportacaoRanking({
         fillColor: [11, 25, 44],
         textColor: [255, 255, 255],
         fontStyle: 'bold',
-        fontSize: 7.5,
-        halign: 'center'
+        fontSize: 6.6,
+        cellPadding: [1.8, 0.6],
+        halign: 'center',
+        valign: 'middle'
       },
       columnStyles: {
-        posicao: { halign: 'center', cellWidth: 9, fontStyle: 'bold' },
-        matricula: { halign: 'center', cellWidth: 17 },
-        name: { halign: 'left', cellWidth: 46, fontStyle: 'bold' },
-        regiao: { halign: 'center', cellWidth: 18 },
-        base: { halign: 'left', cellWidth: 32 },
-        supervisor: { halign: 'left', cellWidth: 32 },
-        slaPct: { halign: 'right', cellWidth: 15 },
-        reincIndPct: { halign: 'right', cellWidth: 15 },
-        perdasPct: { halign: 'right', cellWidth: 15 },
-        pecasPct: { halign: 'right', cellWidth: 15 },
-        score: { halign: 'right', cellWidth: 17, fontStyle: 'bold' },
-        status: { halign: 'center', cellWidth: 19, fontStyle: 'bold' },
-        premio: { halign: 'right', cellWidth: 23, fontStyle: 'bold' }
+        posicao: { halign: 'center', cellWidth: 8, fontStyle: 'bold' },
+        matricula: { halign: 'center', cellWidth: 14 },
+        name: { halign: 'left', cellWidth: 45, fontStyle: 'bold' },
+        base: { halign: 'left', cellWidth: 30 },
+        supervisor: { halign: 'left', cellWidth: 16 },
+        chamados: { halign: 'center', cellWidth: 17 },
+        slaPct: { halign: 'right', cellWidth: 16 },
+        reincEqPct: { halign: 'right', cellWidth: 19.5 },
+        reincIndPct: { halign: 'right', cellWidth: 19.5 },
+        perdasPct: { halign: 'right', cellWidth: 15.5 },
+        pecasPct: { halign: 'right', cellWidth: 15.5 },
+        score: { halign: 'right', cellWidth: 16, fontStyle: 'bold' },
+        status: { halign: 'center', cellWidth: 21, fontStyle: 'bold', fontSize: 6.8 },
+        premio: { halign: 'right', cellWidth: 20, fontStyle: 'bold' }
       },
       alternateRowStyles: {
         fillColor: [248, 250, 252]
       },
       didParseCell: (data) => {
-        // Alinhamento dos cabeçalhos estritamente idêntico ao alinhamento dos dados da coluna
+        // Alinhamento dos cabeçalhos 100% centralizado e sem quebra de linha
         if (data.section === 'head') {
-          const colKey = data.column.dataKey as string;
-          if (['name', 'base', 'supervisor'].includes(colKey)) {
-            data.cell.styles.halign = 'left';
-          } else if (['slaPct', 'reincIndPct', 'perdasPct', 'pecasPct', 'score', 'premio'].includes(colKey)) {
-            data.cell.styles.halign = 'right';
-          } else {
-            data.cell.styles.halign = 'center';
-          }
+          data.cell.styles.cellPadding = [1.8, 0.6];
+          data.cell.styles.valign = 'middle';
+          data.cell.styles.halign = 'center';
         }
         if (data.section === 'body') {
           // Destaque para Status Elegível / Inelegível
           if (data.column.dataKey === 'status') {
+            data.cell.styles.cellPadding = 1.0;
             if (data.cell.raw === 'ELEGÍVEL') {
               data.cell.styles.textColor = [5, 150, 105]; // verde
             } else {
