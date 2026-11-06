@@ -16,7 +16,8 @@ import {
   Sparkles,
   Download,
   AlertCircle,
-  Loader2
+  Loader2,
+  Calendar
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { toTitleCase, formatLocalEquipe, getPrimeiroNome } from '../../utils/stringFormatters';
@@ -24,11 +25,20 @@ import { toTitleCase, formatLocalEquipe, getPrimeiroNome } from '../../utils/str
 interface ModalExportacaoRankingProps {
   isOpen: boolean;
   onClose: () => void;
-  rankingData: any[];
+  rankingData?: any[];
   selectedMonth?: string;
+  initialCampanhaId?: number | string;
   initialSupervisorId?: number | string;
   initialBaseAtp?: string;
   initialRegiao?: string;
+}
+
+interface CampanhaOption {
+  idCampanha: number;
+  dataInicio: string;
+  dataFim: string;
+  ativa: boolean;
+  duracaoMeses: number;
 }
 
 interface SupervisorOption {
@@ -59,12 +69,19 @@ const REGIOES_BRASIL = ['Todas', 'Sul', 'Sudeste', 'Nordeste', 'Centro-Oeste', '
 export default function ModalExportacaoRanking({
   isOpen,
   onClose,
-  rankingData,
+  rankingData = [],
   selectedMonth,
+  initialCampanhaId,
   initialSupervisorId,
   initialBaseAtp,
   initialRegiao
 }: ModalExportacaoRankingProps) {
+  // Lista e seleção de Campanhas
+  const [campanhasList, setCampanhasList] = useState<CampanhaOption[]>([]);
+  const [selectedCampanhaId, setSelectedCampanhaId] = useState<string>(initialCampanhaId ? String(initialCampanhaId) : '');
+  const [activeRankingData, setActiveRankingData] = useState<any[]>(rankingData);
+  const [loadingCampanhaData, setLoadingCampanhaData] = useState(false);
+
   // Filtros de seleção
   const [selectedSupervisor, setSelectedSupervisor] = useState<string>(initialSupervisorId ? String(initialSupervisorId) : 'TODOS');
   const [selectedRegiao, setSelectedRegiao] = useState<string>(initialRegiao || 'Todas');
@@ -76,6 +93,115 @@ export default function ModalExportacaoRanking({
   const [basesList, setBasesList] = useState<BaseOption[]>([]);
   const [loadingExportXlsx, setLoadingExportXlsx] = useState(false);
   const [loadingExportPdf, setLoadingExportPdf] = useState(false);
+
+  // Sincroniza initialCampanhaId se fornecido externamente
+  useEffect(() => {
+    if (initialCampanhaId) {
+      setSelectedCampanhaId(String(initialCampanhaId));
+    }
+  }, [initialCampanhaId, isOpen]);
+
+  // Sincroniza dados do ranking recebidos via props se nenhuma campanha específica foi selecionada
+  useEffect(() => {
+    if (!selectedCampanhaId && Array.isArray(rankingData) && rankingData.length > 0) {
+      setActiveRankingData(rankingData);
+    }
+  }, [rankingData, selectedCampanhaId]);
+
+  // Carrega todas as campanhas cadastradas (ativas e encerradas)
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const loadCampanhas = async () => {
+      try {
+        const res = await api.get('/campanha/todas');
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          setCampanhasList(res.data);
+          const ativa = res.data.find((c: CampanhaOption) => c.ativa);
+          const target = initialCampanhaId 
+            ? res.data.find((c: CampanhaOption) => String(c.idCampanha) === String(initialCampanhaId)) || ativa || res.data[0]
+            : ativa || res.data[0];
+
+          if (target && !selectedCampanhaId) {
+            setSelectedCampanhaId(String(target.idCampanha));
+          }
+        }
+      } catch (err) {
+        console.warn('Erro ao carregar lista de campanhas:', err);
+      }
+    };
+    loadCampanhas();
+  }, [isOpen, initialCampanhaId, selectedCampanhaId]);
+
+  // Busca ranking e apurações reativamente sempre que a campanha selecionada mudar ou for inicializada
+  useEffect(() => {
+    if (!isOpen || !selectedCampanhaId) return;
+
+    let isMounted = true;
+    const fetchRankingPorCampanha = async () => {
+      setLoadingCampanhaData(true);
+      try {
+        const res = await api.get('/dashboard/ranking', {
+          params: { campanhaId: Number(selectedCampanhaId) }
+        });
+        if (isMounted && Array.isArray(res.data)) {
+          setActiveRankingData(res.data);
+        }
+      } catch (err) {
+        console.error('Erro ao buscar dados da campanha selecionada:', err);
+      } finally {
+        if (isMounted) {
+          setLoadingCampanhaData(false);
+        }
+      }
+    };
+
+    fetchRankingPorCampanha();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, selectedCampanhaId]);
+
+  // Troca de campanha: atualiza o ID selecionado (o useEffect reativo executa a busca imediatamente)
+  const handleCampanhaChange = (campId: string) => {
+    setSelectedCampanhaId(campId);
+  };
+
+  // Helper de formatação de rótulo de campanha
+  const formatCampanhaLabel = (c: CampanhaOption) => {
+    try {
+      if (c.dataInicio) {
+        const [y, m] = c.dataInicio.split('-');
+        const meses = [
+          'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+          'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+        ];
+        const mesNome = meses[parseInt(m, 10) - 1] || m;
+        return `Campanha ${mesNome} ${y}`;
+      }
+    } catch {
+      // fallback
+    }
+    return `Campanha #${c.idCampanha}`;
+  };
+
+  const selectedCampanhaObj = useMemo(() => {
+    return campanhasList.find(c => String(c.idCampanha) === String(selectedCampanhaId)) || null;
+  }, [campanhasList, selectedCampanhaId]);
+
+  const campanhaPeriodoFormatado = useMemo(() => {
+    if (selectedCampanhaObj?.dataInicio && selectedCampanhaObj?.dataFim) {
+      try {
+        const [yIni, mIni, dIni] = selectedCampanhaObj.dataInicio.split('-');
+        const [yFim, mFim, dFim] = selectedCampanhaObj.dataFim.split('-');
+        return `${dIni}/${mIni}/${yIni} a ${dFim}/${mFim}/${yFim}`;
+      } catch {
+        return selectedMonth || 'Outubro 2026';
+      }
+    }
+    return selectedMonth || 'Outubro 2026';
+  }, [selectedCampanhaObj, selectedMonth]);
 
   // Sincroniza props iniciais quando o modal abre
   useEffect(() => {
@@ -125,7 +251,7 @@ export default function ModalExportacaoRanking({
 
   // Normalização e extração de dados enriquecidos do ranking recebido
   const enrichedRanking = useMemo(() => {
-    return rankingData
+    return activeRankingData
       .filter(item => {
         // Estritamente técnicos válidos (Ativo e Emprestado) - outros status ficam de fora
         const raw = item.rawDto || item.rawObj || item;
@@ -202,7 +328,7 @@ export default function ModalExportacaoRanking({
         motivo: raw.motivoInelegibilidade || (!elegivel ? 'Nota < 70,0 pts' : 'Requisitos atingidos')
       };
     });
-  }, [rankingData]);
+  }, [activeRankingData]);
 
   // Aplicação dos 4 seletores sobre o ranking enriquecido
   const filteredData = useMemo(() => {
@@ -271,7 +397,10 @@ export default function ModalExportacaoRanking({
     setLoadingExportXlsx(true);
     try {
       const params: Record<string, string> = {};
-      if (selectedMonth && selectedMonth !== 'Média Final') {
+      if (selectedCampanhaId) {
+        params.campanhaId = selectedCampanhaId;
+      }
+      if (!selectedCampanhaId && selectedMonth && selectedMonth !== 'Média Final') {
         params.mesAno = selectedMonth;
       }
       if (selectedSupervisor !== 'TODOS') {
@@ -300,9 +429,9 @@ export default function ModalExportacaoRanking({
       const link = document.createElement('a');
       link.href = url;
       
-      const mesLabel = selectedMonth || 'Geral';
+      const campSlug = selectedCampanhaObj ? formatCampanhaLabel(selectedCampanhaObj).replace(/\s+/g, '_') : 'BrilhaMais';
       const slug = stats.isGlobal ? 'Geral' : 'Recorte';
-      link.download = `Resultado_Campanha_BrilhaMais_${slug}_${mesLabel}.xlsx`;
+      link.download = `Resultado_${campSlug}_${slug}.xlsx`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -328,7 +457,8 @@ export default function ModalExportacaoRanking({
       format: 'a4'
     });
 
-    const mesLabel = selectedMonth || 'Outubro 2026';
+    const campNome = selectedCampanhaObj ? formatCampanhaLabel(selectedCampanhaObj) : 'Programa Brilha+';
+    const mesLabel = campanhaPeriodoFormatado;
     const dataEmissao = new Date().toLocaleString('pt-BR');
 
     // 1. Cabeçalho Corporativo Positivo
@@ -343,12 +473,12 @@ export default function ModalExportacaoRanking({
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(13);
     doc.setTextColor(255, 255, 255);
-    doc.text('PROGRAMA BRILHA+ • RELATÓRIO OFICIAL DE RESULTADOS E PREMIAÇÃO', 12, 10.5);
+    doc.text(`PROGRAMA BRILHA+ • ${campNome.toUpperCase()} • RELATÓRIO OFICIAL`, 12, 10.5);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(224, 242, 254);
-    doc.text(`Período de Apuração: ${mesLabel}  |  Emissão: ${dataEmissao}  |  Auditoria Oficial Digital Twin Positivo`, 12, 17.5);
+    doc.text(`Ciclo: ${mesLabel}  |  Emissão: ${dataEmissao}  |  Auditoria Oficial Digital Twin Positivo`, 12, 17.5);
 
     // Badge de Abrangência
     const textoFiltros = stats.isGlobal
@@ -561,9 +691,9 @@ export default function ModalExportacaoRanking({
     setLoadingExportPdf(true);
     try {
       const doc = await generatePdfDocument();
-      const mesLabel = selectedMonth || 'Geral';
+      const campSlug = selectedCampanhaObj ? formatCampanhaLabel(selectedCampanhaObj).replace(/\s+/g, '_') : 'BrilhaMais';
       const slug = stats.isGlobal ? 'Geral' : 'Recorte';
-      doc.save(`Resultado_Campanha_BrilhaMais_${slug}_${mesLabel}.pdf`);
+      doc.save(`Resultado_${campSlug}_${slug}.pdf`);
     } catch (err) {
       console.error('Erro ao gerar PDF:', err);
       alert('Não foi possível gerar o arquivo PDF. Tente novamente.');
@@ -655,6 +785,48 @@ export default function ModalExportacaoRanking({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               
+              {/* 0. SELETOR DE CAMPANHA / CICLO */}
+              <div className="space-y-1 sm:col-span-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold text-light-text-muted dark:text-text-muted flex items-center gap-1.5">
+                    <Calendar size={12} className="text-primary" />
+                    Ciclo da Campanha (Ativas ou Concluídas)
+                  </label>
+                  {selectedCampanhaObj && (
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      selectedCampanhaObj.ativa 
+                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30' 
+                        : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
+                    }`}>
+                      {selectedCampanhaObj.ativa ? '● Campanha Ativa' : '✓ Campanha Encerrada'}
+                    </span>
+                  )}
+                </div>
+                <div className="relative">
+                  <select
+                    value={selectedCampanhaId}
+                    onChange={(e) => handleCampanhaChange(e.target.value)}
+                    disabled={loadingCampanhaData}
+                    className="w-full bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border text-light-text-main dark:text-text-main rounded-xl p-2.5 text-xs font-semibold focus:border-primary outline-none transition-all cursor-pointer disabled:opacity-60"
+                  >
+                    {campanhasList.map(c => {
+                      const statusTag = c.ativa ? '(Ativa)' : '(Encerrada)';
+                      return (
+                        <option key={c.idCampanha} value={String(c.idCampanha)}>
+                          {formatCampanhaLabel(c)} {statusTag}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {loadingCampanhaData && (
+                    <div className="absolute right-3 top-2.5 flex items-center gap-1.5 text-[11px] text-primary font-bold">
+                      <Loader2 size={13} className="animate-spin" />
+                      <span>Carregando dados...</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
               {/* 1. SELETOR DE GESTÃO (SUPERVISOR) */}
               <div className="space-y-1">
                 <label className="text-[11px] font-bold text-light-text-muted dark:text-text-muted flex items-center gap-1.5">
@@ -750,7 +922,7 @@ export default function ModalExportacaoRanking({
                 </span>
               </div>
               <span className="text-[11px] text-light-text-muted dark:text-text-muted">
-                Período: <strong>{selectedMonth || 'Outubro 2026'}</strong>
+                Ciclo: <strong>{selectedCampanhaObj ? `${formatCampanhaLabel(selectedCampanhaObj)} (${campanhaPeriodoFormatado})` : (selectedMonth || 'Outubro 2026')}</strong>
               </span>
             </div>
 
@@ -760,8 +932,8 @@ export default function ModalExportacaoRanking({
                 <span className="text-[10px] uppercase font-bold text-light-text-muted dark:text-text-muted block">
                   Técnicos no Filtro
                 </span>
-                <span className="text-lg font-black text-light-text-main dark:text-text-main mt-0.5 block">
-                  {stats.total}
+                <span className="text-lg font-black text-light-text-main dark:text-text-main mt-0.5 flex items-center gap-1.5">
+                  {loadingCampanhaData ? <Loader2 size={16} className="animate-spin text-primary" /> : stats.total}
                 </span>
               </div>
 
@@ -769,8 +941,14 @@ export default function ModalExportacaoRanking({
                 <span className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 block">
                   Elegíveis (≥ 70 pts)
                 </span>
-                <span className="text-lg font-black text-emerald-600 dark:text-emerald-400 mt-0.5 block">
-                  {stats.totalElegiveis} <span className="text-xs font-normal">({stats.pctElegiveis.toFixed(2)}%)</span>
+                <span className="text-lg font-black text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center gap-1.5">
+                  {loadingCampanhaData ? (
+                    <Loader2 size={16} className="animate-spin text-emerald-500" />
+                  ) : (
+                    <>
+                      {stats.totalElegiveis} <span className="text-xs font-normal">({stats.pctElegiveis.toFixed(2)}%)</span>
+                    </>
+                  )}
                 </span>
               </div>
 
@@ -778,8 +956,12 @@ export default function ModalExportacaoRanking({
                 <span className="text-[10px] uppercase font-bold text-amber-600 dark:text-amber-400 block">
                   Premiação Estimada
                 </span>
-                <span className="text-lg font-black text-amber-600 dark:text-amber-400 mt-0.5 block">
-                  R$ {stats.totalPremio.toLocaleString('pt-BR', { minimumFractionDigits: 0 })}
+                <span className="text-lg font-black text-amber-600 dark:text-amber-400 mt-0.5 flex items-center gap-1.5">
+                  {loadingCampanhaData ? (
+                    <Loader2 size={16} className="animate-spin text-amber-500" />
+                  ) : (
+                    `R$ ${stats.totalPremio.toLocaleString('pt-BR', { minimumFractionDigits: 0 })}`
+                  )}
                 </span>
               </div>
 
@@ -787,18 +969,29 @@ export default function ModalExportacaoRanking({
                 <span className="text-[10px] uppercase font-bold text-primary block">
                   Média dos Elegíveis
                 </span>
-                <span className="text-lg font-black text-primary mt-0.5 block">
-                  {stats.mediaElegiveis.toFixed(1)} <span className="text-xs font-normal">pts</span>
+                <span className="text-lg font-black text-primary mt-0.5 flex items-center gap-1.5">
+                  {loadingCampanhaData ? (
+                    <Loader2 size={16} className="animate-spin text-primary" />
+                  ) : (
+                    <>
+                      {stats.mediaElegiveis.toFixed(1)} <span className="text-xs font-normal">pts</span>
+                    </>
+                  )}
                 </span>
               </div>
             </div>
 
-            {stats.total === 0 && (
+            {loadingCampanhaData ? (
+              <div className="p-3 rounded-xl bg-primary/10 border border-primary/20 text-primary text-xs flex items-center justify-center gap-2">
+                <Loader2 size={16} className="animate-spin text-primary" />
+                <span>Carregando dados oficiais da campanha selecionada...</span>
+              </div>
+            ) : stats.total === 0 ? (
               <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs flex items-center gap-2">
                 <AlertCircle size={16} />
                 <span>Nenhum técnico encontrado para a combinação de filtros selecionada.</span>
               </div>
-            )}
+            ) : null}
           </div>
 
         </div>
@@ -807,7 +1000,7 @@ export default function ModalExportacaoRanking({
         <div className="px-5 py-3.5 border-t border-light-border dark:border-border bg-light-background/80 dark:bg-input-bg/70 flex flex-col sm:flex-row items-center justify-between gap-3">
           <button
             onClick={handlePrintPdf}
-            disabled={stats.total === 0}
+            disabled={loadingCampanhaData || stats.total === 0}
             className="w-full sm:w-auto px-4 py-2 text-xs font-bold rounded-xl bg-light-surface-elevated hover:bg-light-buttonBgHover text-light-text-secondary dark:bg-surface-elevated dark:text-text-muted dark:hover:text-text-main border border-light-borderStrong dark:border-border flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
             title="Visualizar documento em tela cheia e imprimir"
           >
@@ -819,7 +1012,7 @@ export default function ModalExportacaoRanking({
             {/* BOTÃO EXCEL (.XLSX) */}
             <button
               onClick={handleDownloadXlsx}
-              disabled={loadingExportXlsx || stats.total === 0}
+              disabled={loadingExportXlsx || loadingCampanhaData || stats.total === 0}
               className="flex-1 sm:flex-initial px-4 py-2.5 text-xs font-black rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
             >
               {loadingExportXlsx ? (
@@ -838,7 +1031,7 @@ export default function ModalExportacaoRanking({
             {/* BOTÃO PDF (.PDF) */}
             <button
               onClick={handleDownloadPdf}
-              disabled={loadingExportPdf || stats.total === 0}
+              disabled={loadingExportPdf || loadingCampanhaData || stats.total === 0}
               className="flex-1 sm:flex-initial px-4 py-2.5 text-xs font-black rounded-xl bg-primary hover:bg-primary/90 text-slate-950 shadow-md shadow-primary/20 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
             >
               {loadingExportPdf ? (

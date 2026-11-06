@@ -1,9 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
-import { Calendar, Check, X, PowerOff, Plus, Settings, Clock, Loader2 } from 'lucide-react';
+import { Calendar, Check, X, PowerOff, Plus, Settings, Clock, Loader2, History, Download } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { useSyncStore } from '../../store/syncStore';
 import { EditCampaignModal } from '../modals/EditCampaignModal';
+import ModalExportacaoRanking from '../dashboard/ModalExportacaoRanking';
+
+interface CampanhaItem {
+  idCampanha: number;
+  dataInicio: string;
+  dataFim: string;
+  duracaoMeses: number;
+  ativa: boolean;
+  atualizadoEm?: string;
+}
 
 export default function CampaignManager() {
   const { token, user } = useAuthStore();
@@ -20,15 +30,39 @@ export default function CampaignManager() {
   const [successMessage, setSuccessMessage] = useState('');
   
   const [campanhaAtual, setCampanhaAtual] = useState<{dataInicio: string, dataFim: string, duracaoMeses: number} | null>(null);
+  const [historicoCampanhas, setHistoricoCampanhas] = useState<CampanhaItem[]>([]);
+  const [loadingHistorico, setLoadingHistorico] = useState(false);
   const [isEditCampaignOpen, setIsEditCampaignOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [selectedExportCampanhaId, setSelectedExportCampanhaId] = useState<number | undefined>(undefined);
 
   // Validação de Perfil: Apenas Moderadores podem editar regras ou gerenciar campanhas
   const isModerador = user?.role === 'MODERADOR' || user?.cargo === 'Moderador';
 
   const formatDate = (dateStr: string) => {
-    if (!dateStr) return '';
-    const [y, m, d] = dateStr.split('-');
-    return `${d}/${m}/${y}`;
+    if (!dateStr) return '-';
+    const parts = dateStr.split('-');
+    if (parts.length === 3) {
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+    return dateStr;
+  };
+
+  const formatCampanhaLabel = (camp: { dataInicio?: string; idCampanha?: number }) => {
+    if (!camp?.dataInicio) return `Campanha #${camp?.idCampanha || ''}`;
+    const parts = camp.dataInicio.split('-');
+    if (parts.length >= 2) {
+      const ano = parts[0];
+      const mes = parts[1];
+      const meses = [
+        'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+        'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+      ];
+      const mesIndex = parseInt(mes, 10) - 1;
+      const mesNome = meses[mesIndex] || mes;
+      return `Campanha ${mesNome} ${ano}`;
+    }
+    return `Campanha #${camp.idCampanha}`;
   };
 
   const formatDuration = (totalSeconds: number): string => {
@@ -48,6 +82,7 @@ export default function CampaignManager() {
 
   useEffect(() => {
     fetchCampanhaAtual();
+    fetchHistoricoCampanhas();
   }, []);
 
   const fetchCampanhaAtual = async () => {
@@ -56,6 +91,20 @@ export default function CampaignManager() {
       setCampanhaAtual(response.data);
     } catch (err) {
       console.error('Erro ao buscar campanha', err);
+    }
+  };
+
+  const fetchHistoricoCampanhas = async () => {
+    setLoadingHistorico(true);
+    try {
+      const response = await api.get('/campanha/todas');
+      if (Array.isArray(response.data)) {
+        setHistoricoCampanhas(response.data);
+      }
+    } catch (err) {
+      console.error('Erro ao buscar histórico de campanhas', err);
+    } finally {
+      setLoadingHistorico(false);
     }
   };
 
@@ -91,6 +140,7 @@ export default function CampaignManager() {
       setIsEncerrarModalOpen(false);
       setLimparDadosBrutos(false);
       await fetchCampanhaAtual();
+      await fetchHistoricoCampanhas();
       setTimeout(() => setSuccessMessage(''), 5000);
     } catch (err: any) {
       const errorDetail = err.response?.data?.detail;
@@ -146,6 +196,7 @@ export default function CampaignManager() {
       setIsNovaCampanhaModalOpen(false);
       setDataInicio('');
       await fetchCampanhaAtual();
+      await fetchHistoricoCampanhas();
       
       // Engatilha o cálculo automaticamente com barra de progresso
       handleProcessarCalculos();
@@ -306,6 +357,99 @@ export default function CampaignManager() {
         )}
       </div>
 
+      {/* SEÇÃO: HISTÓRICO DE CICLOS DE CAMPANHAS */}
+      <div className="glass-bento border rounded-2xl p-6 shadow-sm transition-all duration-300">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-5">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+              <History size={20} />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-light-text-main dark:text-text-main flex items-center gap-2">
+                Histórico de Ciclos de Campanhas
+                <span className="text-xs bg-slate-200 dark:bg-white/10 text-light-text-muted dark:text-text-muted px-2.5 py-0.5 rounded-full font-semibold">
+                  {historicoCampanhas.length} {historicoCampanhas.length === 1 ? 'Ciclo' : 'Ciclos'}
+                </span>
+              </h3>
+              <p className="text-xs text-light-text-muted dark:text-text-muted mt-0.5">
+                Consulte todos os ciclos passados e ativos, com acesso direto à extração oficial de resultados em PDF e XLSX.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {loadingHistorico ? (
+          <div className="p-8 text-center text-light-text-muted dark:text-text-muted flex items-center justify-center gap-2 text-xs">
+            <Loader2 size={16} className="animate-spin text-primary" />
+            <span>Carregando histórico de ciclos...</span>
+          </div>
+        ) : historicoCampanhas.length === 0 ? (
+          <div className="bg-light-surface-elevated/80 dark:bg-surface-elevated/40 border border-light-border dark:border-border p-6 rounded-xl text-center">
+            <p className="text-sm text-light-text-muted dark:text-text-muted">Nenhum ciclo de campanha registrado até o momento.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-light-border dark:border-border">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-light-border dark:border-border bg-light-surface-elevated/50 dark:bg-surface-elevated/50 text-[11px] font-bold uppercase tracking-wider text-light-text-muted dark:text-text-muted">
+                  <th className="py-3 px-4">Campanha</th>
+                  <th className="py-3 px-4">Período de Vigência</th>
+                  <th className="py-3 px-4 text-center">Duração</th>
+                  <th className="py-3 px-4 text-center">Status</th>
+                  <th className="py-3 px-4 text-right">Extração de Resultados</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-light-border/60 dark:divide-border/60 font-medium">
+                {historicoCampanhas.map((camp) => (
+                  <tr 
+                    key={camp.idCampanha}
+                    className="hover:bg-light-surface-elevated/30 dark:hover:bg-surface-elevated/30 transition-colors"
+                  >
+                    <td className="py-3.5 px-4 font-bold text-light-text-main dark:text-text-main">
+                      <div className="flex items-center gap-2">
+                        <Calendar size={14} className="text-primary shrink-0" />
+                        <span>{formatCampanhaLabel(camp)}</span>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-light-text-muted dark:text-text-muted">
+                      {formatDate(camp.dataInicio)} até {formatDate(camp.dataFim)}
+                    </td>
+                    <td className="py-3.5 px-4 text-center">
+                      <span className="font-semibold text-light-text-main dark:text-text-main">
+                        {camp.duracaoMeses} {camp.duracaoMeses === 1 ? 'mês' : 'meses'}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-center">
+                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        camp.ativa
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                          : 'bg-slate-500/15 text-slate-600 dark:text-slate-400 border border-slate-500/30'
+                      }`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${camp.ativa ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                        {camp.ativa ? 'Vigente / Ativa' : 'Encerrada'}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      <button
+                        onClick={() => {
+                          setSelectedExportCampanhaId(camp.idCampanha);
+                          setIsExportModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 border border-primary/30 text-primary font-bold text-xs transition-all cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
+                        title="Extrair Resultados em PDF ou XLSX deste ciclo"
+                      >
+                        <Download size={13} />
+                        <span>Extrair Resultados</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       {/* Modal 1: Encerrar Campanha */}
       {isEncerrarModalOpen && isModerador && (
         <div className="fixed inset-0 lg:left-64 z-30 flex items-center justify-center bg-black/60 backdrop-blur-md p-4 animate-in fade-in duration-200">
@@ -444,6 +588,17 @@ export default function CampaignManager() {
           onClose={() => setIsEditCampaignOpen(false)}
           onProcessarMes={handleProcessarCalculos}
           isProcessing={isProcessing || tracker.status === 'processing'}
+        />
+      )}
+
+      {isExportModalOpen && (
+        <ModalExportacaoRanking
+          isOpen={isExportModalOpen}
+          onClose={() => {
+            setIsExportModalOpen(false);
+            setSelectedExportCampanhaId(undefined);
+          }}
+          initialCampanhaId={selectedExportCampanhaId}
         />
       )}
     </div>

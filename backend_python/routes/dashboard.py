@@ -80,7 +80,7 @@ def get_ranking(
             campanha = cur.fetchone()
 
         data_ref = None
-        if mesAno:
+        if mesAno and not campanhaId:
             try:
                 data_ref = date.fromisoformat(mesAno)
             except Exception:
@@ -97,6 +97,12 @@ def get_ranking(
                 row = cur.fetchone()
                 if row and row.get("max_mes"):
                     data_ref = row["max_mes"]
+
+            if not data_ref and mesAno:
+                try:
+                    data_ref = date.fromisoformat(mesAno)
+                except Exception:
+                    data_ref = None
 
             if not data_ref:
                 cur.execute("SELECT MAX(mes_ano) as max_mes FROM tb_apuracao_mensal;")
@@ -344,7 +350,7 @@ def export_ranking_xlsx(
             campanha = cur.fetchone()
 
         data_ref = None
-        if mesAno:
+        if mesAno and not campanha_id:
             try:
                 data_ref = date.fromisoformat(mesAno)
             except Exception:
@@ -360,6 +366,12 @@ def export_ranking_xlsx(
                 row = cur.fetchone()
                 if row and row.get("max_mes"):
                     data_ref = row["max_mes"]
+
+            if not data_ref and mesAno:
+                try:
+                    data_ref = date.fromisoformat(mesAno)
+                except Exception:
+                    data_ref = None
 
             if not data_ref:
                 cur.execute("SELECT MAX(mes_ano) as max_mes FROM tb_apuracao_mensal WHERE total_chamados > 0;")
