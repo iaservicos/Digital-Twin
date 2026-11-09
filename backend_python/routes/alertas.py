@@ -3,11 +3,73 @@ from typing import Optional, List, Dict, Any
 from datetime import datetime
 from fastapi import APIRouter, HTTPException, Depends, status
 from pydantic import BaseModel
-from backend_python.core.database import get_db_cursor
-from backend_python.core.security import get_current_user
+
+try:
+    from core.database import get_db_cursor
+    from core.security import get_current_user
+except ImportError:
+    try:
+        from api.core.database import get_db_cursor
+        from api.core.security import get_current_user
+    except ImportError:
+        try:
+            from database import get_db_cursor
+            from security import get_current_user
+        except ImportError:
+            from backend_python.core.database import get_db_cursor
+            from backend_python.core.security import get_current_user
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Alertas & Mensageria"])
+
+# ==============================================================================
+# GARANTIA DEFENSIVA DE TABELAS (AUTO-MIGRAÇÃO EM RUNTIME SERVERLESS)
+# ==============================================================================
+
+def ensure_alert_tables(cur):
+    try:
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS tb_alerta (
+            id_alerta SERIAL PRIMARY KEY,
+            remetente_matricula VARCHAR(50) NOT NULL,
+            remetente_nome VARCHAR(255) NOT NULL,
+            remetente_role VARCHAR(50) NOT NULL,
+            titulo VARCHAR(255) NOT NULL,
+            mensagem TEXT NOT NULL,
+            categoria VARCHAR(50) DEFAULT 'COMUNICADO',
+            publico_alvo VARCHAR(50) NOT NULL,
+            alvo_id VARCHAR(100),
+            criado_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+            expira_em TIMESTAMP WITH TIME ZONE
+        );
+
+        CREATE TABLE IF NOT EXISTS tb_alerta_leitura (
+            id_leitura SERIAL PRIMARY KEY,
+            id_alerta INT REFERENCES tb_alerta(id_alerta) ON DELETE CASCADE,
+            matricula VARCHAR(50) NOT NULL,
+            lido_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(id_alerta, matricula)
+        );
+
+        CREATE TABLE IF NOT EXISTS tb_comunicacao_suporte (
+            id_ticket SERIAL PRIMARY KEY,
+            autor_matricula VARCHAR(50) NOT NULL,
+            autor_nome VARCHAR(255) NOT NULL,
+            autor_role VARCHAR(50) NOT NULL,
+            destinatario_tipo VARCHAR(50) NOT NULL,
+            destinatario_id VARCHAR(50),
+            assunto VARCHAR(255) NOT NULL,
+            categoria VARCHAR(100) NOT NULL,
+            mensagem TEXT NOT NULL,
+            resposta TEXT,
+            respondido_por VARCHAR(255),
+            respondido_em TIMESTAMP WITH TIME ZONE,
+            status VARCHAR(50) DEFAULT 'ABERTO',
+            criado_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
+        """)
+    except Exception as e:
+        logger.warning(f"Aviso ao verificar tabelas de alerta: {e}")
 
 # ==============================================================================
 # MODELOS PYDANTIC
@@ -47,6 +109,8 @@ def get_alertas(current_user: Dict[str, Any] = Depends(get_current_user)):
         local_equipe = current_user.get("localEquipe") or ""
 
         with get_db_cursor() as cur:
+            ensure_alert_tables(cur)
+
             # Filtro baseado no papel (role) e destinatário
             cur.execute("""
                 SELECT 
@@ -118,6 +182,8 @@ def criar_alerta(req: NovoAlertaRequest, current_user: Dict[str, Any] = Depends(
         remetente_nome = current_user.get("nome", "Gestor do Sistema")
 
         with get_db_cursor(commit=True) as cur:
+            ensure_alert_tables(cur)
+
             cur.execute("""
                 INSERT INTO tb_alerta (
                     remetente_matricula, remetente_nome, remetente_role,
@@ -149,6 +215,8 @@ def marcar_alerta_lido(id_alerta: int, current_user: Dict[str, Any] = Depends(ge
     try:
         matricula = current_user.get("sub", "").upper()
         with get_db_cursor(commit=True) as cur:
+            ensure_alert_tables(cur)
+
             cur.execute("""
                 INSERT INTO tb_alerta_leitura (id_alerta, matricula)
                 VALUES (%s, %s)
@@ -170,6 +238,8 @@ def marcar_todos_lidos(current_user: Dict[str, Any] = Depends(get_current_user))
         local_equipe = current_user.get("localEquipe") or ""
 
         with get_db_cursor(commit=True) as cur:
+            ensure_alert_tables(cur)
+
             cur.execute("""
                 INSERT INTO tb_alerta_leitura (id_alerta, matricula)
                 SELECT a.id_alerta, %s
@@ -207,6 +277,8 @@ def get_tickets(current_user: Dict[str, Any] = Depends(get_current_user)):
         role = (current_user.get("role") or "PADRAO").upper()
 
         with get_db_cursor() as cur:
+            ensure_alert_tables(cur)
+
             if role in ["ADMIN", "MODERADOR"]:
                 # Moderador tem visão de todos os chamados ou chamados para suporte
                 cur.execute("""
@@ -260,6 +332,8 @@ def criar_ticket(req: NovoTicketRequest, current_user: Dict[str, Any] = Depends(
         role = (current_user.get("role") or "PADRAO").upper()
 
         with get_db_cursor(commit=True) as cur:
+            ensure_alert_tables(cur)
+
             cur.execute("""
                 INSERT INTO tb_comunicacao_suporte (
                     autor_matricula, autor_nome, autor_role,
@@ -303,6 +377,8 @@ def responder_ticket(
         matricula_resp = current_user.get("sub", "")
 
         with get_db_cursor(commit=True) as cur:
+            ensure_alert_tables(cur)
+
             # 1. Atualiza o ticket
             cur.execute("""
                 UPDATE tb_comunicacao_suporte
@@ -340,4 +416,3 @@ def responder_ticket(
     except Exception as e:
         logger.error(f"Erro ao responder ticket: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Erro interno ao registrar resposta.")
-

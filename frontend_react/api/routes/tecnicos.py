@@ -23,7 +23,7 @@ def obter_contexto_supervisor(cur, current_user: Dict[str, Any]) -> Tuple[bool, 
     Para qualquer outro usuário, retorna is_supervisor = True com seu id_supervisor e bases autorizadas.
     """
     role = (current_user.get("role") or "").upper()
-    if role == "MODERADOR":
+    if role in ("MODERADOR", "ADMIN", "ADMINISTRADOR", "SUPER_ADMIN", "ROLE_MODERADOR", "ROLE_ADMIN"):
         return False, None, []
 
     mat = (current_user.get("sub") or "").strip().upper()
@@ -204,7 +204,18 @@ def list_tecnicos(
             params.extend([codigoBaseAtp, codigoBaseAtp])
             
         if apenasValidados:
-            conditions.append("(t.fl_validado = true OR t.ativo = true)")
+            conditions.append("""(
+                (t.status_colaborador IN ('Ativo', 'Emprestado') AND t.ativo = true)
+                AND NOT EXISTS (SELECT 1 FROM tb_supervisor s_check WHERE UPPER(TRIM(s_check.matricula)) = UPPER(TRIM(t.matricula)))
+                AND (t.role IS NULL OR t.role NOT IN ('SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR'))
+                AND (t.cargo IS NULL OR (
+                    UPPER(t.cargo) NOT LIKE '%%SUPERVISOR%%' 
+                    AND UPPER(t.cargo) NOT LIKE '%%COORDENADOR%%' 
+                    AND UPPER(t.cargo) NOT LIKE '%%GERENTE%%' 
+                    AND UPPER(t.cargo) NOT LIKE '%%LIDER%%'
+                ))
+                AND UPPER(t.matricula) NOT IN ('ADMIN', '72916-SUP', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP')
+            )""")
         
         if conditions:
             sql += " WHERE " + " AND ".join(conditions)

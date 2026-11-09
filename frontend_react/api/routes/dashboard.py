@@ -80,7 +80,7 @@ def get_ranking(
             campanha = cur.fetchone()
 
         data_ref = None
-        if mesAno:
+        if mesAno and not campanhaId:
             try:
                 data_ref = date.fromisoformat(mesAno)
             except Exception:
@@ -98,12 +98,18 @@ def get_ranking(
                 if row and row.get("max_mes"):
                     data_ref = row["max_mes"]
 
+            if not data_ref and mesAno:
+                try:
+                    data_ref = date.fromisoformat(mesAno)
+                except Exception:
+                    data_ref = None
+
             if not data_ref:
                 cur.execute("SELECT MAX(mes_ano) as max_mes FROM tb_apuracao_mensal;")
                 row = cur.fetchone()
                 data_ref = row["max_mes"] if row and row.get("max_mes") else date.today().replace(day=1)
 
-        # 2. Busca apuração do mês de referência (estritamente técnicos ativos e emprestados)
+        # 2. Busca apuração do mês de referência (estritamente técnicos ativos e emprestados, sem supervisores/gestores)
         cur.execute("""
             SELECT a.*, 
                    c.id_colaborador AS id_tecnico, c.nome_completo, c.matricula, c.cargo, c.role, c.ct_codigo_base, c.ct_codigo_emprestimo,
@@ -114,7 +120,21 @@ def get_ranking(
                    COALESCE((SELECT ARRAY_AGG(cb.ct_codigo) FROM tb_colaborador_base cb WHERE cb.id_colaborador = c.id_colaborador), '{}') AS ct_bases,
                    (SELECT fp.foto_base64 FROM tb_foto_perfil fp WHERE fp.id_tecnico = c.id_colaborador LIMIT 1) AS foto_perfil
             FROM tb_apuracao_mensal a
-            JOIN tb_colaborador c ON c.id_colaborador = a.id_tecnico AND c.status_colaborador IN ('Ativo', 'Emprestado')
+            JOIN tb_colaborador c ON c.id_colaborador = a.id_tecnico 
+                 AND c.status_colaborador IN ('Ativo', 'Emprestado')
+                 AND c.ativo = true
+                 AND NOT EXISTS (
+                     SELECT 1 FROM tb_supervisor s 
+                     WHERE UPPER(TRIM(s.matricula)) = UPPER(TRIM(c.matricula))
+                 )
+                 AND (c.role IS NULL OR c.role NOT IN ('SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR'))
+                 AND (c.cargo IS NULL OR (
+                     UPPER(c.cargo) NOT LIKE '%%SUPERVISOR%%' 
+                     AND UPPER(c.cargo) NOT LIKE '%%COORDENADOR%%' 
+                     AND UPPER(c.cargo) NOT LIKE '%%GERENTE%%' 
+                     AND UPPER(c.cargo) NOT LIKE '%%LIDER%%'
+                 ))
+                 AND UPPER(c.matricula) NOT IN ('ADMIN', '72916-SUP', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP')
             LEFT JOIN tb_colaborador g ON g.id_colaborador = c.id_gestor
             LEFT JOIN tb_colaborador ge ON ge.id_colaborador = c.id_gestor_emprestimo
             LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(c.ct_codigo_emprestimo, c.ct_codigo_base)
@@ -330,7 +350,7 @@ def export_ranking_xlsx(
             campanha = cur.fetchone()
 
         data_ref = None
-        if mesAno:
+        if mesAno and not campanha_id:
             try:
                 data_ref = date.fromisoformat(mesAno)
             except Exception:
@@ -347,6 +367,12 @@ def export_ranking_xlsx(
                 if row and row.get("max_mes"):
                     data_ref = row["max_mes"]
 
+            if not data_ref and mesAno:
+                try:
+                    data_ref = date.fromisoformat(mesAno)
+                except Exception:
+                    data_ref = None
+
             if not data_ref:
                 cur.execute("SELECT MAX(mes_ano) as max_mes FROM tb_apuracao_mensal WHERE total_chamados > 0;")
                 row = cur.fetchone()
@@ -362,7 +388,21 @@ def export_ranking_xlsx(
                    b.nome_atp, b.cidade as base_cidade, b.uf as base_uf, b.regiao as base_regiao,
                    COALESCE((SELECT ARRAY_AGG(cb.ct_codigo) FROM tb_colaborador_base cb WHERE cb.id_colaborador = c.id_colaborador), '{}') AS ct_bases
             FROM tb_apuracao_mensal a
-            JOIN tb_colaborador c ON c.id_colaborador = a.id_tecnico AND c.status_colaborador IN ('Ativo', 'Emprestado')
+            JOIN tb_colaborador c ON c.id_colaborador = a.id_tecnico 
+                 AND c.status_colaborador IN ('Ativo', 'Emprestado')
+                 AND c.ativo = true
+                 AND NOT EXISTS (
+                     SELECT 1 FROM tb_supervisor s 
+                     WHERE UPPER(TRIM(s.matricula)) = UPPER(TRIM(c.matricula))
+                 )
+                 AND (c.role IS NULL OR c.role NOT IN ('SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR'))
+                 AND (c.cargo IS NULL OR (
+                     UPPER(c.cargo) NOT LIKE '%%SUPERVISOR%%' 
+                     AND UPPER(c.cargo) NOT LIKE '%%COORDENADOR%%' 
+                     AND UPPER(c.cargo) NOT LIKE '%%GERENTE%%' 
+                     AND UPPER(c.cargo) NOT LIKE '%%LIDER%%'
+                 ))
+                 AND UPPER(c.matricula) NOT IN ('ADMIN', '72916-SUP', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP')
             LEFT JOIN tb_colaborador g ON g.id_colaborador = c.id_gestor
             LEFT JOIN tb_colaborador ge ON ge.id_colaborador = c.id_gestor_emprestimo
             LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(c.ct_codigo_emprestimo, c.ct_codigo_base)
