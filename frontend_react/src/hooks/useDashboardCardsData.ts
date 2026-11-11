@@ -61,6 +61,9 @@ interface UseDashboardCardsDataProps {
   targetTecnicoId?: number;
   idSupervisor?: number;
   selectedMonth?: string;
+  dataInicio?: string;
+  dataFim?: string;
+  campanhaId?: number;
   equipe?: string;
   segmento?: 'Total' | 'Gov' | 'Corp';
   defaultSla?: number;
@@ -73,6 +76,9 @@ export function useDashboardCardsData({
   targetTecnicoId,
   idSupervisor,
   selectedMonth,
+  dataInicio,
+  dataFim,
+  campanhaId,
   equipe,
   segmento = 'Total',
   defaultSla = 0,
@@ -137,11 +143,20 @@ export function useDashboardCardsData({
 
   const [loading, setLoading] = useState(false);
 
-  // Parâmetros comuns de filtro (mês, supervisor, equipe)
+  // Parâmetros comuns de filtro (mês, supervisor, equipe, datas da campanha)
   const buildParams = useCallback(() => {
     const params: Record<string, any> = {};
     if (selectedMonth && selectedMonth !== 'Campanha Inteira' && selectedMonth !== 'Média Final') {
       params.mesAno = selectedMonth;
+    }
+    if (dataInicio) {
+      params.dataInicio = dataInicio;
+    }
+    if (dataFim) {
+      params.dataFim = dataFim;
+    }
+    if (campanhaId !== undefined && campanhaId !== null && Number(campanhaId) > 0) {
+      params.campanhaId = Number(campanhaId);
     }
     if (idSupervisor !== undefined && idSupervisor !== null && Number(idSupervisor) > 0) {
       params.idSupervisor = Number(idSupervisor);
@@ -153,7 +168,7 @@ export function useDashboardCardsData({
       params.segmento = segmento;
     }
     return params;
-  }, [selectedMonth, idSupervisor, equipe, segmento]);
+  }, [selectedMonth, dataInicio, dataFim, campanhaId, idSupervisor, equipe, segmento]);
 
   // Determina o endpoint base: /dashboard/tecnico/{id} ou /dashboard/tecnico/0 para supervisor
   const getTecnicoEndpointId = useCallback(() => {

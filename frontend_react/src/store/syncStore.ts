@@ -37,8 +37,8 @@ interface SyncStore {
   fetchStatus: () => Promise<void>;
   triggerSync: (data_inicio: string, data_fim: string) => Promise<void>;
   triggerCampaignRecalculation: (apiToken: string | null) => Promise<void>;
-  triggerIncrementalCampaignSync: () => Promise<void>;
-  triggerFullCampaignSync: () => Promise<void>;
+  triggerIncrementalCampaignSync: (data_inicio?: string, data_fim?: string) => Promise<void>;
+  triggerFullCampaignSync: (data_inicio?: string, data_fim?: string) => Promise<void>;
   executeStepPipeline: (data_inicio?: string, data_fim?: string) => Promise<void>;
   tickSeconds: () => void;
 }
@@ -132,9 +132,25 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
   },
 
   executeStepPipeline: async (data_inicio?: string, data_fim?: string) => {
+    let finalInicio = data_inicio;
+    let finalFim = data_fim;
+
+    // Se nenhuma data foi fornecida, resolve dinamicamente a partir da campanha ativa
+    if (!finalInicio || !finalFim) {
+      try {
+        const campRes = await api.get('/campanha/ativa');
+        if (campRes?.data?.dataInicio && campRes?.data?.dataFim) {
+          finalInicio = campRes.data.dataInicio;
+          finalFim = campRes.data.dataFim;
+        }
+      } catch (err) {
+        console.warn('Erro ao obter campanha ativa para sincronização Databricks:', err);
+      }
+    }
+
     const pythonApiUrl = getPythonApiUrl();
     const headers = getPythonHeaders();
-    const payload = { data_inicio: data_inicio || null, data_fim: data_fim || null };
+    const payload = { data_inicio: finalInicio || null, data_fim: finalFim || null };
 
     set({
       isWidgetDismissed: false,
@@ -144,7 +160,7 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
         progress: 5,
         step: 'Conectando ao Databricks SQL Warehouse...',
         estimated_seconds_remaining: 35,
-        periodo: { data_inicio: data_inicio || null, data_fim: data_fim || null }
+        periodo: { data_inicio: finalInicio || null, data_fim: finalFim || null }
       }
     });
 
@@ -289,12 +305,12 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
     await get().executeStepPipeline(data_inicio, data_fim);
   },
 
-  triggerIncrementalCampaignSync: async () => {
-    await get().executeStepPipeline();
+  triggerIncrementalCampaignSync: async (data_inicio?: string, data_fim?: string) => {
+    await get().executeStepPipeline(data_inicio, data_fim);
   },
 
-  triggerFullCampaignSync: async () => {
-    await get().executeStepPipeline();
+  triggerFullCampaignSync: async (data_inicio?: string, data_fim?: string) => {
+    await get().executeStepPipeline(data_inicio, data_fim);
   },
 
   triggerCampaignRecalculation: async (apiToken: string | null) => {

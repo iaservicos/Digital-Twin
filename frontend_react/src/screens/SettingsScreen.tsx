@@ -23,9 +23,12 @@ import {
   CheckCircle2,
   Layers,
   BarChart3,
-  Activity
+  Activity,
+  RotateCcw
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { api } from '../services/api';
+import { useCampanhaStore } from '../store/campanhaStore';
 import TecnicosManager from '../components/settings/TecnicosManager';
 import CampaignManager from '../components/settings/CampaignManager';
 import ControleAcessoManager from '../components/settings/ControleAcessoManager';
@@ -338,15 +341,66 @@ export default function SettingsScreen() {
     EncerradosRRC: { status: 'idle', progress: 0 }
   });
 
-  // Controle de Período Databricks (Ingestão por Data Oficial)
-  const [customDataInicio, setCustomDataInicio] = useState('2026-10-01');
-  const [customDataFim, setCustomDataFim] = useState('2026-10-31');
+  // Controle Dinâmico do Período Databricks a partir da Campanha Ativa
+  const selectedCampanha = useCampanhaStore((state) => state.selectedCampanha);
+  const [campanhaAtivaInfo, setCampanhaAtivaInfo] = useState<{
+    idCampanha?: number;
+    dataInicio?: string;
+    dataFim?: string;
+    nomeCampanha?: string;
+  } | null>(null);
+
+  const [customDataInicio, setCustomDataInicio] = useState(
+    selectedCampanha?.dataInicio || '2026-11-01'
+  );
+  const [customDataFim, setCustomDataFim] = useState(
+    selectedCampanha?.dataFim || '2026-11-30'
+  );
+
+  // Sincroniza dinamicamente com a campanha ativa oficial ao montar a tela
+  useEffect(() => {
+    let isMounted = true;
+    api.get('/campanha/ativa')
+      .then((res) => {
+        if (isMounted && res.data) {
+          setCampanhaAtivaInfo(res.data);
+          if (res.data.dataInicio && res.data.dataFim) {
+            setCustomDataInicio(res.data.dataInicio);
+            setCustomDataFim(res.data.dataFim);
+          }
+        }
+      })
+      .catch((err) => {
+        console.warn('Erro ao carregar campanha ativa em SettingsScreen:', err);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Sincroniza quando a campanha selecionada for alterada
+  useEffect(() => {
+    if (selectedCampanha?.dataInicio && selectedCampanha?.dataFim) {
+      setCustomDataInicio(selectedCampanha.dataInicio);
+      setCustomDataFim(selectedCampanha.dataFim);
+    }
+  }, [selectedCampanha?.idCampanha, selectedCampanha?.dataInicio, selectedCampanha?.dataFim]);
+
+  const handleRestaurarCampanhaAtiva = () => {
+    const ini = campanhaAtivaInfo?.dataInicio || selectedCampanha?.dataInicio;
+    const fim = campanhaAtivaInfo?.dataFim || selectedCampanha?.dataFim;
+    if (ini && fim) {
+      setCustomDataInicio(ini);
+      setCustomDataFim(fim);
+      toast.success('Datas restauradas para o período da campanha ativa!');
+    }
+  };
 
   const activeDates = {
     data_inicio: customDataInicio,
     data_fim: customDataFim,
-    label: 'Personalizado',
-    period: 'Custom'
+    label: campanhaAtivaInfo?.nomeCampanha || 'Campanha Ativa',
+    period: 'Campaign'
   };
 
   // Handler de Upload de Planilha Individual
@@ -490,10 +544,10 @@ export default function SettingsScreen() {
   // Disparar Sincronização Databricks (Semanal / Completa)
   const handleSincronizarSemanal = async () => {
     try {
-      if (customDataInicio && customDataFim && (customDataInicio !== '2026-10-01' || customDataFim !== '2026-10-31')) {
+      if (customDataInicio && customDataFim) {
         await triggerSync(customDataInicio, customDataFim);
       } else {
-        await triggerFullCampaignSync();
+        await triggerFullCampaignSync(customDataInicio, customDataFim);
       }
     } catch (e) {
       console.error('Erro ao acionar sincronização semanal:', e);
@@ -503,7 +557,7 @@ export default function SettingsScreen() {
   // Disparar Atualização Incremental (Diária)
   const handleAtualizarCampanhaDiaria = async () => {
     try {
-      await triggerIncrementalCampaignSync();
+      await triggerIncrementalCampaignSync(customDataInicio, customDataFim);
     } catch (e) {
       console.error('Erro ao acionar atualização diária:', e);
     }
@@ -778,9 +832,10 @@ export default function SettingsScreen() {
                       <Filter className="text-primary" size={16} />
                       Intervalo de Ingestão por Data
                     </div>
-                    <div className="text-xs text-primary font-medium flex items-center gap-2">
+                    <div className="text-xs text-primary font-medium flex items-center gap-2 flex-wrap">
                       <span className="text-light-text-muted dark:text-text-muted">Período ativo:</span>
                       <span className="bg-primary/10 border border-primary/30 text-primary px-2.5 py-0.5 rounded-md font-mono font-bold text-xs">
+                        {campanhaAtivaInfo?.nomeCampanha ? `${campanhaAtivaInfo.nomeCampanha}: ` : ''}
                         {formatDateBR(customDataInicio)} até {formatDateBR(customDataFim)}
                       </span>
                     </div>
@@ -809,6 +864,17 @@ export default function SettingsScreen() {
                         className="px-3 py-1.5 bg-light-surface dark:bg-input-bg border border-light-border dark:border-border rounded-xl text-xs font-semibold text-light-text-main dark:text-text-main outline-none focus:border-primary focus:ring-1 focus:ring-primary/30"
                       />
                     </div>
+                    {(campanhaAtivaInfo?.dataInicio || selectedCampanha?.dataInicio) && (
+                      <button
+                        type="button"
+                        onClick={handleRestaurarCampanhaAtiva}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-light-surface dark:bg-surface border border-light-border dark:border-border text-light-text-muted dark:text-text-muted hover:text-primary hover:border-primary/40 transition-colors cursor-pointer"
+                        title="Restaurar datas oficiais da campanha ativa"
+                      >
+                        <RotateCcw size={13} />
+                        <span>Restaurar Campanha Ativa</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 

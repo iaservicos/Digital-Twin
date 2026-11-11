@@ -58,11 +58,88 @@ def carregar_lookup_bases() -> Dict[str, str]:
         logger.warning(f"Erro ao carregar lookup de bases: {e}")
     return lookup
 
-def resolver_intervalo_datas(cur, mesAno: Optional[Any]) -> Tuple[datetime, datetime]:
+def resolver_intervalo_datas(
+    cur,
+    mesAno: Optional[Any] = None,
+    dataInicio: Optional[Any] = None,
+    dataFim: Optional[Any] = None,
+    campanhaId: Optional[Any] = None
+) -> Tuple[datetime, datetime]:
     """Retorna (data_inicio, data_fim) para queries de agregação em tb_chamado, tb_consumo_peca, reincidentes."""
+    # 1. Se dataInicio e dataFim explícitos forem fornecidos
+    d_ini_str = str(dataInicio).strip() if dataInicio and str(dataInicio).strip() and str(dataInicio).lower() != 'none' else None
+    d_fim_str = str(dataFim).strip() if dataFim and str(dataFim).strip() and str(dataFim).lower() != 'none' else None
+
     mes_str = (mesAno if isinstance(mesAno, str) else "") or ""
     mes_lower = mes_str.strip().lower()
+    is_campanha_completa = not mes_lower or mes_lower in [
+        "campanha inteira", "média final", "media final", "campanha", "total", "todos", "all"
+    ]
 
+    # Se tiver datas explícitas e o usuário não estiver pedindo um mês específico diferente
+    if d_ini_str and d_fim_str and (is_campanha_completa or mes_lower in d_ini_str or mes_lower in d_fim_str):
+        try:
+            d_ini = datetime.fromisoformat(d_ini_str.replace('Z', '+00:00'))
+            d_fim = datetime.fromisoformat(d_fim_str.replace('Z', '+00:00'))
+            if len(d_ini_str) == 10:
+                d_ini = datetime.combine(d_ini.date(), datetime.min.time())
+            if len(d_fim_str) == 10:
+                d_fim = datetime.combine(d_fim.date(), datetime.max.time())
+            return d_ini, d_fim
+        except Exception:
+            pass
+
+    # 2. Resolução da Campanha (por ID ou Ativa)
+    c_id = None
+    if campanhaId and str(campanhaId).isdigit() and int(campanhaId) > 0:
+        c_id = int(campanhaId)
+
+    camp = None
+    if c_id:
+        try:
+            cur.execute("SELECT id_campanha, data_inicio, data_fim FROM tb_campanha WHERE id_campanha = %s LIMIT 1;", (c_id,))
+            camp = cur.fetchone()
+        except Exception:
+            camp = None
+
+    if not camp:
+        try:
+            cur.execute("SELECT id_campanha, data_inicio, data_fim FROM tb_campanha WHERE ativa = true ORDER BY id_campanha DESC LIMIT 1;")
+            camp = cur.fetchone()
+        except Exception:
+            camp = None
+
+    ano_default = camp["data_inicio"].year if camp and camp.get("data_inicio") else datetime.now().year
+
+    # Se for campanha inteira / média final e encontramos a campanha
+    if is_campanha_completa and camp and camp.get("data_inicio") and camp.get("data_fim"):
+        return datetime.combine(camp["data_inicio"], datetime.min.time()), datetime.combine(camp["data_fim"], datetime.max.time())
+
+    # Se d_ini_str e d_fim_str foram informados diretamente
+    if d_ini_str and d_fim_str:
+        try:
+            d_ini = datetime.fromisoformat(d_ini_str.replace('Z', '+00:00'))
+            d_fim = datetime.fromisoformat(d_fim_str.replace('Z', '+00:00'))
+            if len(d_ini_str) == 10:
+                d_ini = datetime.combine(d_ini.date(), datetime.min.time())
+            if len(d_fim_str) == 10:
+                d_fim = datetime.combine(d_fim.date(), datetime.max.time())
+            return d_ini, d_fim
+        except Exception:
+            pass
+
+    # 3. Formato YYYY-MM-DD
+    if len(mes_str) == 10 and mes_str[4] == '-' and mes_str[7] == '-':
+        try:
+            d = date.fromisoformat(mes_str)
+            ano = d.year
+            mes = d.month
+            _, last_day = calendar.monthrange(ano, mes)
+            return datetime(ano, mes, 1, 0, 0, 0), datetime(ano, mes, last_day, 23, 59, 59, 999999)
+        except Exception:
+            pass
+
+    # 4. Formato MM/YYYY
     if "/" in mes_str:
         parts = mes_str.strip().split("/")
         if len(parts) == 2:
@@ -74,6 +151,7 @@ def resolver_intervalo_datas(cur, mesAno: Optional[Any]) -> Tuple[datetime, date
             except Exception:
                 pass
 
+    # 5. Formato YYYY-MM
     if len(mes_str) >= 7 and mes_str[4] == '-':
         try:
             ano = int(mes_str[:4])
@@ -83,21 +161,27 @@ def resolver_intervalo_datas(cur, mesAno: Optional[Any]) -> Tuple[datetime, date
         except Exception:
             pass
 
-    if "jul" in mes_lower or "2026-07" in mes_lower or mes_lower == "7":
-        return datetime(2026, 7, 1, 0, 0, 0), datetime(2026, 7, 31, 23, 59, 59, 999999)
-    elif "ago" in mes_lower or "2026-08" in mes_lower or mes_lower == "8":
-        return datetime(2026, 8, 1, 0, 0, 0), datetime(2026, 8, 31, 23, 59, 59, 999999)
-    elif "set" in mes_lower or "2026-09" in mes_lower or mes_lower == "9":
-        return datetime(2026, 9, 1, 0, 0, 0), datetime(2026, 9, 30, 23, 59, 59, 999999)
-    elif "out" in mes_lower or "2026-10" in mes_lower or mes_lower == "10":
-        return datetime(2026, 10, 1, 0, 0, 0), datetime(2026, 10, 31, 23, 59, 59, 999999)
+    # 6. Mapeamento textual completo de meses (Janeiro a Dezembro)
+    mapa_meses = {
+        "jan": 1, "fev": 2, "mar": 3, "abr": 4, "mai": 5, "jun": 6,
+        "jul": 7, "ago": 8, "set": 9, "out": 10, "nov": 11, "dez": 12
+    }
+    ano_match = re.search(r'\b(20\d\d)\b', mes_str)
+    ano_alvo = int(ano_match.group(1)) if ano_match else ano_default
 
-    cur.execute("SELECT data_inicio, data_fim FROM tb_campanha WHERE ativa = true ORDER BY id_campanha DESC LIMIT 1;")
-    camp = cur.fetchone()
+    for prefixo, num_mes in mapa_meses.items():
+        if prefixo in mes_lower or mes_lower == str(num_mes):
+            _, last_day = calendar.monthrange(ano_alvo, num_mes)
+            return datetime(ano_alvo, num_mes, 1, 0, 0, 0), datetime(ano_alvo, num_mes, last_day, 23, 59, 59, 999999)
+
+    # 7. Fallback para as datas da campanha
     if camp and camp.get("data_inicio") and camp.get("data_fim"):
         return datetime.combine(camp["data_inicio"], datetime.min.time()), datetime.combine(camp["data_fim"], datetime.max.time())
 
-    return datetime(2026, 9, 1, 0, 0, 0), datetime(2026, 9, 30, 23, 59, 59, 999999)
+    # 8. Fallback para o mês corrente real
+    hoje = datetime.now()
+    _, last_day = calendar.monthrange(hoje.year, hoje.month)
+    return datetime(hoje.year, hoje.month, 1, 0, 0, 0), datetime(hoje.year, hoje.month, last_day, 23, 59, 59, 999999)
 
 def safe_int(val: Any) -> Optional[int]:
     if val is None:

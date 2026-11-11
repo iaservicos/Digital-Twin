@@ -79,24 +79,40 @@ export function useTecnicoMetrics(
       return baseMetricas;
     }
     
+    const MESES_MAP: Record<string, { prefix: string; num: string }> = {
+      janeiro: { prefix: 'jan', num: '01' },
+      fevereiro: { prefix: 'fev', num: '02' },
+      março: { prefix: 'mar', num: '03' },
+      marco: { prefix: 'mar', num: '03' },
+      abril: { prefix: 'abr', num: '04' },
+      maio: { prefix: 'mai', num: '05' },
+      junho: { prefix: 'jun', num: '06' },
+      julho: { prefix: 'jul', num: '07' },
+      agosto: { prefix: 'ago', num: '08' },
+      setembro: { prefix: 'set', num: '09' },
+      outubro: { prefix: 'out', num: '10' },
+      novembro: { prefix: 'nov', num: '11' },
+      dezembro: { prefix: 'dez', num: '12' },
+    };
+
     // Busca no histórico do técnico pelo mês selecionado
     const monthData = baseMetricas.historico?.find((h: any) => {
       const hMes = (h.mes || '').trim().toLowerCase();
       const hRef = (h.mesReferencia || '').trim().toLowerCase();
       
-      if (sel === 'julho' || sel.includes('2026-07') || sel === '7') {
-        return hMes.includes('jul') || hRef.startsWith('2026-07');
+      if (hMes === sel || hRef === sel || hMes.includes(sel) || hRef.includes(sel)) {
+        return true;
       }
-      if (sel === 'agosto' || sel.includes('2026-08') || sel === '8') {
-        return hMes.includes('ago') || hRef.startsWith('2026-08');
+
+      for (const [nome, { prefix, num }] of Object.entries(MESES_MAP)) {
+        if (sel === nome || sel.includes(prefix) || sel === num || sel === String(parseInt(num, 10))) {
+          if (hMes.includes(prefix) || hRef.includes(`-${num}-`) || hRef.endsWith(`-${num}`) || hRef.includes(`-${num}`)) {
+            return true;
+          }
+        }
       }
-      if (sel === 'setembro' || sel.includes('2026-09') || sel === '9') {
-        return hMes.includes('set') || hRef.startsWith('2026-09');
-      }
-      if (sel === 'outubro' || sel.includes('2026-10') || sel === '10') {
-        return hMes.includes('out') || hRef.startsWith('2026-10');
-      }
-      return hMes === sel || hRef === sel || hMes.includes(sel) || hRef.includes(sel);
+
+      return false;
     });
 
     if (!monthData) return baseMetricas;

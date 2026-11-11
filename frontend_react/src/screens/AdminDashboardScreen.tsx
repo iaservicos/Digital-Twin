@@ -28,9 +28,11 @@ import { useTecnicoMetrics } from '../hooks/useTecnicoMetrics';
 import { toTitleCase } from '../utils/stringFormatters';
 import { BentoCard } from '../components/ui/BentoCard';
 import { SegmentoFilterPill, SegmentoType } from '../components/common/SegmentoFilterPill';
+import { useCampanhaStore } from '../store/campanhaStore';
 
 export default function AdminDashboardScreen() {
   const { user } = useAuthStore();
+  const selectedCampanha = useCampanhaStore((state) => state.selectedCampanha);
   
   // Identifica se é Moderador (nível 3 / Moderação Global)
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
@@ -105,8 +107,13 @@ export default function AdminDashboardScreen() {
          if (logado) queryIdSupervisor = logado.idSupervisor;
       }
 
+      const rankingParams: Record<string, any> = {};
+      const activeCamp = useCampanhaStore.getState().selectedCampanha;
+      if (activeCamp?.idCampanha) rankingParams.campanhaId = activeCamp.idCampanha;
+      if (activeCamp?.dataFim) rankingParams.mesAno = activeCamp.dataFim;
+
       const [rankingRes, tecnicosRes, basesRes] = await Promise.allSettled([
-        api.get('/dashboard/ranking'),
+        api.get('/dashboard/ranking', { params: rankingParams }),
         api.get('/tecnicos', { params: { idSupervisor: queryIdSupervisor, apenasValidados: true } }),
         api.get('/bases', { params: { idSupervisor: queryIdSupervisor } })
       ]);
@@ -373,13 +380,32 @@ export default function AdminDashboardScreen() {
       return hFinal ? { ...item, ...hFinal } : item;
     }
 
+    const MESES_MAP: Record<string, { prefix: string; num: string }> = {
+      janeiro: { prefix: 'jan', num: '01' },
+      fevereiro: { prefix: 'fev', num: '02' },
+      março: { prefix: 'mar', num: '03' },
+      marco: { prefix: 'mar', num: '03' },
+      abril: { prefix: 'abr', num: '04' },
+      maio: { prefix: 'mai', num: '05' },
+      junho: { prefix: 'jun', num: '06' },
+      julho: { prefix: 'jul', num: '07' },
+      agosto: { prefix: 'ago', num: '08' },
+      setembro: { prefix: 'set', num: '09' },
+      outubro: { prefix: 'out', num: '10' },
+      novembro: { prefix: 'nov', num: '11' },
+      dezembro: { prefix: 'dez', num: '12' },
+    };
+
     const hMes = item.historico.find((h: any) => {
       const m = (h.mes || '').toLowerCase();
       const r = (h.mesReferencia || '').toLowerCase();
-      if (sel === 'outubro' || sel.includes('2026-10') || sel === '10') {
-        return m.includes('out') || r.startsWith('2026-10');
+      if (m === sel || r === sel || m.includes(sel) || r.includes(sel)) return true;
+      for (const [nome, { prefix, num }] of Object.entries(MESES_MAP)) {
+        if (sel === nome || sel.includes(prefix) || sel === num || sel === String(parseInt(num, 10))) {
+          if (m.includes(prefix) || r.includes(`-${num}-`) || r.endsWith(`-${num}`) || r.includes(`-${num}`)) return true;
+        }
       }
-      return m === sel || r === sel || m.includes(sel) || r.includes(sel);
+      return false;
     });
 
     return hMes ? { ...item, ...hMes } : item;
@@ -910,7 +936,7 @@ export default function AdminDashboardScreen() {
       <ModalHistoricoChamados
         isOpen={isHistoricoModalOpen}
         onClose={() => setIsHistoricoModalOpen(false)}
-        tecnicoId={primeiroTecnicoId}
+        tecnicoId={selectedTecnicoIdentifier !== 'all' ? (selectedTecnicoObj?.idTecnico || Number(selectedTecnicoIdentifier)) : primeiroTecnicoId}
         initialDate={historicoInitialDate}
       />
 

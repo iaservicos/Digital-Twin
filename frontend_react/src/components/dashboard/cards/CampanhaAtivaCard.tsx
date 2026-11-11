@@ -1,9 +1,10 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { BentoCard } from '../../ui/BentoCard';
 import {
   Award,
   Users,
   Calendar,
+  CalendarDays,
   Clock,
   ArrowUpRight,
   CheckCircle2,
@@ -24,7 +25,9 @@ import {
   eachDayOfInterval,
   getDay,
   addDays,
-  subDays
+  subDays,
+  addMonths,
+  subMonths
 } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 
@@ -148,23 +151,32 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
       }
     }
 
-    const defaultMes = campanhaInfo?.dataInicio
-      ? MESES_NOMES[parseInt(campanhaInfo.dataInicio.split('-')[1], 10) - 1] || 'Outubro'
-      : 'Outubro';
-    const defaultRef = campanhaInfo?.dataInicio?.substring(0, 7)
-      ? `${campanhaInfo.dataInicio.substring(0, 7)}-01`
-      : '2026-10-01';
-    return [{ mes: defaultMes, mesReferencia: defaultRef }];
+    const hoje = new Date();
+    const mesNum = hoje.getMonth();
+    const anoNum = hoje.getFullYear();
+    const nomeMes = MESES_NOMES[mesNum] || 'Novembro';
+    const refStr = `${anoNum}-${String(mesNum + 1).padStart(2, '0')}-01`;
+    return [{ mes: nomeMes, mesReferencia: refStr }];
   }, [historicoMeses, campanhaInfo]);
 
   useEffect(() => {
+    if (!campanhaInfo?.dataInicio || mesesCampanha.length === 0) return;
+
     if (mesesCampanha.length === 1) {
       const unicoMes = mesesCampanha[0].mes;
-      if (selectedMonth === 'Campanha Inteira' || selectedMonth === 'Média Final') {
+      const mesPertence = (selectedMonth || '').trim().toLowerCase() === unicoMes.trim().toLowerCase();
+      if (!mesPertence) {
         onSelectMonth(unicoMes);
       }
+    } else {
+      const mesPertence = mesesCampanha.some(
+        (m) => m.mes.trim().toLowerCase() === (selectedMonth || '').trim().toLowerCase()
+      );
+      if (!mesPertence && selectedMonth !== 'Campanha Inteira' && selectedMonth !== 'Média Final') {
+        onSelectMonth(mesesCampanha[0].mes);
+      }
     }
-  }, [mesesCampanha, selectedMonth, onSelectMonth]);
+  }, [mesesCampanha, selectedMonth, onSelectMonth, campanhaInfo?.dataInicio]);
 
   const apenasUmMes = mesesCampanha.length <= 1;
 
@@ -280,140 +292,253 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
     ];
   }, [pontosSla, pontosReincidenciaEquipe, pontosReincidencia, pontosPerdidos, pontosPecas, pontosTreinamento]);
 
-  // Pickup Roller de Atendimentos
-  const currentCalendarMonth = useMemo(() => {
+  // Data de hoje e resolução segura da data selecionada efetiva
+  const todayStr = useMemo(() => format(new Date(), 'yyyy-MM-dd'), []);
+
+  const effectiveSelectedDate = useMemo(() => {
+    const ini = campanhaInfo?.dataInicio;
+    const fim = campanhaInfo?.dataFim;
+
     if (selectedDate) {
+      if (ini && fim) {
+        if (selectedDate >= ini && selectedDate <= fim) {
+          return selectedDate;
+        }
+      } else {
+        return selectedDate;
+      }
+    }
+
+    // Se selectedDate for inválida ou fora da campanha (ex: resíduo de mês anterior):
+    if (ini && fim) {
+      if (todayStr >= ini && todayStr <= fim) {
+        return todayStr;
+      }
+      if (todayStr < ini) {
+        return ini;
+      }
+      return chamadosData.ultimoAtendimento &&
+        chamadosData.ultimoAtendimento >= ini &&
+        chamadosData.ultimoAtendimento <= fim
+        ? chamadosData.ultimoAtendimento
+        : fim;
+    }
+    return todayStr;
+  }, [selectedDate, campanhaInfo?.dataInicio, campanhaInfo?.dataFim, todayStr, chamadosData.ultimoAtendimento]);
+
+  // Se a data efetiva divergir de selectedDate, notifica o componente pai para sincronizar
+  useEffect(() => {
+    if (onSelectDate && effectiveSelectedDate && effectiveSelectedDate !== selectedDate) {
+      onSelectDate(effectiveSelectedDate);
+    }
+  }, [effectiveSelectedDate, selectedDate, onSelectDate]);
+
+  // Modo de visualização inline: false = Roller Deslizante de Dias, true = Calendário Mensal
+  const [showInlineCalendar, setShowInlineCalendar] = useState(false);
+
+  // Mês em exibição no calendário inline
+  const [calendarViewMonth, setCalendarViewMonth] = useState<Date>(() => {
+    if (effectiveSelectedDate) {
       try {
-        const d = parseISO(selectedDate);
+        const d = parseISO(effectiveSelectedDate);
         if (!isNaN(d.getTime())) return d;
       } catch {
         // fallback
       }
     }
     return new Date();
-  }, [selectedDate]);
+  });
 
-  const dayPills = useMemo(() => {
-    const today = new Date();
-    const todayStr = format(today, 'yyyy-MM-dd');
-    const activeDateStr = selectedDate || todayStr;
+  // Atualiza calendarViewMonth quando effectiveSelectedDate mudar externamente
+  useEffect(() => {
+    if (effectiveSelectedDate) {
+      try {
+        const d = parseISO(effectiveSelectedDate);
+        if (!isNaN(d.getTime())) {
+          setCalendarViewMonth(d);
+        }
+      } catch {
+        // fallback
+      }
+    }
+  }, [effectiveSelectedDate]);
 
-    const start = startOfMonth(currentCalendarMonth);
-    const end = endOfMonth(currentCalendarMonth);
-    const days = eachDayOfInterval({ start, end });
+  // Todos os dias da campanha ativa para o Pickup Roller horizontal
+  const campaignDays = useMemo(() => {
+    let start = startOfMonth(calendarViewMonth);
+    let end = endOfMonth(calendarViewMonth);
 
-    return days.map((d) => {
+    if (campanhaInfo?.dataInicio && campanhaInfo?.dataFim) {
+      try {
+        const cIni = parseISO(campanhaInfo.dataInicio);
+        const cFim = parseISO(campanhaInfo.dataFim);
+        if (!isNaN(cIni.getTime()) && !isNaN(cFim.getTime())) {
+          start = cIni;
+          end = cFim;
+        }
+      } catch {
+        // fallback
+      }
+    }
+
+    const allDays = eachDayOfInterval({ start, end });
+    return allDays.map((d) => {
       const dStr = format(d, 'yyyy-MM-dd');
-      const diaSemana = DIAS_SEMANA_ABREV[getDay(d)] || 'DIA';
-      const diaNum = format(d, 'd');
-      const count = chamadosData.atendimentosPorDia[dStr] || 0;
-      const isToday = dStr === todayStr;
-      const isSelected = dStr === activeDateStr;
-      return { dStr, diaSemana, diaNum, count, isSelected, isToday };
+      return {
+        dStr,
+        diaSemana: DIAS_SEMANA_ABREV[getDay(d)] || 'DIA',
+        diaNum: format(d, 'd'),
+        count: chamadosData.atendimentosPorDia[dStr] || 0,
+        isToday: dStr === todayStr,
+        isSelected: dStr === effectiveSelectedDate
+      };
     });
-  }, [selectedDate, currentCalendarMonth, chamadosData.atendimentosPorDia]);
+  }, [campanhaInfo, calendarViewMonth, todayStr, effectiveSelectedDate, chamadosData.atendimentosPorDia]);
 
+  // Navegação de dias (avanço / recuo)
+  const handleStepDay = (delta: number) => {
+    if (!onSelectDate || campaignDays.length === 0) return;
+    const curIdx = campaignDays.findIndex((d) => d.dStr === effectiveSelectedDate);
+    const targetIdx = Math.max(0, Math.min(campaignDays.length - 1, (curIdx === -1 ? 0 : curIdx) + delta));
+    if (campaignDays[targetIdx]) {
+      onSelectDate(campaignDays[targetIdx].dStr);
+    }
+  };
+
+  // Refs e lógica de rolagem suave por clique, arraste (drag) e roda do mouse
   const rollerRef = useRef<HTMLDivElement>(null);
   const pillRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
-
-  // Estados e refs para arraste horizontal (Drag-to-Scroll com Mouse e Touch)
   const isMouseDown = useRef(false);
   const startX = useRef(0);
   const scrollLeftStart = useRef(0);
   const hasDragged = useRef(false);
-  const [isDragging, setIsDragging] = useState(false);
+  const isInitialMount = useRef(true);
+
+  const scrollToDate = useCallback((targetStr: string, smooth = true) => {
+    const el = pillRefs.current.get(targetStr);
+    const container = rollerRef.current;
+    if (!el || !container) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    if (containerRect.width === 0 || elRect.width === 0) return;
+
+    const currentScrollLeft = container.scrollLeft;
+    const elRelativeLeft = elRect.left - containerRect.left;
+    const targetScrollLeft = currentScrollLeft + elRelativeLeft - (containerRect.width / 2) + (elRect.width / 2);
+
+    container.scrollTo({
+      left: Math.max(0, targetScrollLeft),
+      behavior: smooth ? 'smooth' : 'auto'
+    });
+  }, []);
+
+  useEffect(() => {
+    if (showInlineCalendar) return;
+
+    let rafId: number;
+    let timerId: NodeJS.Timeout;
+
+    const performScroll = (forceInstant = false) => {
+      const smooth = forceInstant ? false : !isInitialMount.current;
+      scrollToDate(effectiveSelectedDate, smooth);
+    };
+
+    // Primeiro passe: frame imediato do navegador
+    rafId = requestAnimationFrame(() => {
+      performScroll(isInitialMount.current);
+    });
+
+    // Segundo passe: após 100ms para acomodar fontes e renderização final da grade Bento
+    timerId = setTimeout(() => {
+      performScroll(isInitialMount.current);
+      if (isInitialMount.current) {
+        isInitialMount.current = false;
+      }
+    }, 100);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+    };
+  }, [effectiveSelectedDate, showInlineCalendar, campaignDays.length, scrollToDate]);
 
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!rollerRef.current) return;
     isMouseDown.current = true;
     hasDragged.current = false;
-    startX.current = e.pageX - rollerRef.current.offsetLeft;
-    scrollLeftStart.current = rollerRef.current.scrollLeft;
+    startX.current = e.pageX - (rollerRef.current?.offsetLeft || 0);
+    scrollLeftStart.current = rollerRef.current?.scrollLeft || 0;
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!isMouseDown.current || !rollerRef.current) return;
-    e.preventDefault();
-    const x = e.pageX - rollerRef.current.offsetLeft;
-    const walk = (x - startX.current) * 1.35; // sensibilidade calibrada
-    if (Math.abs(x - startX.current) > 5) {
+    const x = e.pageX - (rollerRef.current.offsetLeft || 0);
+    const walk = (x - startX.current) * 1.5;
+    if (Math.abs(walk) > 4) {
       hasDragged.current = true;
-      if (!isDragging) setIsDragging(true);
     }
     rollerRef.current.scrollLeft = scrollLeftStart.current - walk;
   };
 
-  const handleMouseUpOrLeave = () => {
+  const handleMouseUp = () => {
     isMouseDown.current = false;
-    if (isDragging) {
-      setIsDragging(false);
-    }
-    // Breve janela de debounce para bloquear evento de clique no soltar
-    setTimeout(() => {
-      hasDragged.current = false;
-    }, 60);
   };
 
-  // Suporte ergonômico à roda do mouse (scroll vertical tradicional converte para horizontal)
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (!rollerRef.current) return;
     if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-      rollerRef.current.scrollLeft += e.deltaY * 0.85;
+      rollerRef.current.scrollLeft += e.deltaY;
     }
   };
 
-  const scrollToSelectedDate = (smooth = true) => {
-    const activeStr = selectedDate || format(new Date(), 'yyyy-MM-dd');
-    const el = pillRefs.current.get(activeStr);
-    const container = rollerRef.current;
-    if (el && container) {
-      const containerWidth = container.clientWidth;
-      const elLeft = el.offsetLeft;
-      const elWidth = el.clientWidth;
-      const targetScrollLeft = elLeft - containerWidth / 2 + elWidth / 2;
-      container.scrollTo({
-        left: Math.max(0, targetScrollLeft),
-        behavior: smooth ? 'smooth' : 'auto'
-      });
-    }
-  };
+  // Grid mensal de 7 colunas embutido inline no card (sem abrir modal a parte)
+  const inlineMonthData = useMemo(() => {
+    const start = startOfMonth(calendarViewMonth);
+    const end = endOfMonth(calendarViewMonth);
+    const dias = eachDayOfInterval({ start, end });
+    const offset = getDay(start); // 0 = Domingo
+    const mesAno = format(calendarViewMonth, "MMMM 'de' yyyy", { locale: ptBR });
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      scrollToSelectedDate(false);
-    }, 60);
-    return () => clearTimeout(timer);
-  }, [currentCalendarMonth]);
+    const cIni = campanhaInfo?.dataInicio;
+    const cFim = campanhaInfo?.dataFim;
 
-  useEffect(() => {
-    scrollToSelectedDate(true);
-  }, [selectedDate]);
+    const diasFormatados = dias.map((dia) => {
+      const dStr = format(dia, 'yyyy-MM-dd');
+      const count = chamadosData.atendimentosPorDia[dStr] || 0;
+      const isSel = dStr === effectiveSelectedDate;
+      const isTod = dStr === todayStr;
+      const foraCampanha = Boolean((cIni && dStr < cIni) || (cFim && dStr > cFim));
 
-  const handleStepDay = (delta: number) => {
-    if (!onSelectDate) return;
-    try {
-      const current = selectedDate ? parseISO(selectedDate) : new Date();
-      const nextDate = delta > 0 ? addDays(current, 1) : subDays(current, 1);
-      onSelectDate(format(nextDate, 'yyyy-MM-dd'));
-    } catch {
-      // ignore
-    }
-  };
+      return {
+        dStr,
+        diaNum: format(dia, 'd'),
+        count,
+        isSel,
+        isTod,
+        foraCampanha
+      };
+    });
+
+    return {
+      dias: diasFormatados,
+      offset,
+      monthLabel: mesAno.charAt(0).toUpperCase() + mesAno.slice(1)
+    };
+  }, [calendarViewMonth, chamadosData.atendimentosPorDia, effectiveSelectedDate, todayStr, campanhaInfo?.dataInicio, campanhaInfo?.dataFim]);
 
   const chamadosNoDia = useMemo(() => {
-    const dStr = selectedDate || format(new Date(), 'yyyy-MM-dd');
-    return chamadosData.atendimentosPorDia[dStr] || 0;
-  }, [selectedDate, chamadosData.atendimentosPorDia]);
+    return chamadosData.atendimentosPorDia[effectiveSelectedDate] || 0;
+  }, [effectiveSelectedDate, chamadosData.atendimentosPorDia]);
 
   const dataExtenso = useMemo(() => {
     try {
-      if (!selectedDate) return 'Hoje';
-      const d = parseISO(selectedDate);
+      if (!effectiveSelectedDate) return 'Hoje';
+      const d = parseISO(effectiveSelectedDate);
       return format(d, "EEEE, d 'de' MMMM", { locale: ptBR });
     } catch {
-      return selectedDate;
+      return effectiveSelectedDate;
     }
-  }, [selectedDate]);
+  }, [effectiveSelectedDate]);
 
   return (
     <BentoCard
@@ -615,112 +740,235 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
           </div>
         </div>
 
-        {/* SEÇÃO C: PICKUP ROLLER DE ATENDIMENTOS POR DIA */}
-        <div className="w-full md:w-[15.5rem] lg:w-[16.5rem] xl:w-[17.5rem] 2xl:w-[18.5rem] shrink-0 flex flex-col justify-between bg-light-surface-elevated/50 dark:bg-surface-elevated/30 border border-light-border dark:border-border/60 rounded-[0.75rem] p-[0.5rem] space-y-[0.375rem]">
+        {/* SEÇÃO C: ATENDIMENTOS POR DIA (CONFORME SOLICITAÇÃO: INLINE NO CARD, SEM ALTERAR DIMENSÕES, DIAS COM ROLAGEM) */}
+        <div className="w-full md:w-[16rem] lg:w-[17.5rem] xl:w-[18.5rem] 2xl:w-[19.5rem] shrink-0 flex flex-col justify-between bg-light-surface-elevated/50 dark:bg-surface-elevated/30 border border-light-border dark:border-border/60 rounded-xl p-2 sm:p-2.5 space-y-1 transition-all overflow-hidden">
+          {/* CABEÇALHO DA SEÇÃO C */}
           <div className="flex items-center justify-between">
-            <span className="text-[0.625rem] font-bold text-light-text-muted dark:text-text-muted flex items-center gap-[0.25rem]">
-              <Calendar size={11} className="text-primary" />
-              <span>Atendimentos por dia</span>
-            </span>
-            <div className="flex items-center gap-[0.125rem]">
-              <button
-                type="button"
-                onClick={() => handleStepDay(-1)}
-                className="w-[1.125rem] h-[1.125rem] rounded-full flex items-center justify-center text-light-text-muted dark:text-text-muted hover:text-primary transition-colors cursor-pointer"
-                title="Dia anterior"
-              >
-                <ChevronLeft size={12} />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleStepDay(1)}
-                className="w-[1.125rem] h-[1.125rem] rounded-full flex items-center justify-center text-light-text-muted dark:text-text-muted hover:text-primary transition-colors cursor-pointer"
-                title="Próximo dia"
-              >
-                <ChevronRight size={12} />
-              </button>
-            </div>
-          </div>
+            {!showInlineCalendar ? (
+              <>
+                <span className="text-[0.625rem] font-bold text-light-text-muted dark:text-text-muted flex items-center gap-[0.25rem]">
+                  <Calendar size={12} className="text-primary" />
+                  <span>Atendimentos por dia</span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowInlineCalendar(true)}
+                    className="h-5 px-1.5 rounded-md text-[0.5625rem] font-black bg-primary/10 text-primary hover:bg-primary/20 border border-primary/30 transition-all flex items-center gap-1 cursor-pointer shadow-xs"
+                    title="Alternar para calendário do mês neste espaço"
+                  >
+                    <CalendarDays size={11} />
+                    <span>Mês</span>
+                  </button>
 
-          {/* Roller Horizontal com Pílulas dos Dias (Arrasto com Mouse e Touch / Drag-to-Scroll) */}
-          <div className="relative w-full overflow-hidden">
-            <div className="absolute left-0 top-0 bottom-0 w-3 bg-gradient-to-r from-light-surface-elevated/90 dark:from-surface-elevated/90 to-transparent z-10 pointer-events-none sm:hidden" />
-            <div className="absolute right-0 top-0 bottom-0 w-3 bg-gradient-to-l from-light-surface-elevated/90 dark:from-surface-elevated/90 to-transparent z-10 pointer-events-none sm:hidden" />
-            <div
-              ref={rollerRef}
-              onMouseDown={handleMouseDown}
-              onMouseMove={handleMouseMove}
-              onMouseUp={handleMouseUpOrLeave}
-              onMouseLeave={handleMouseUpOrLeave}
-              onWheel={handleWheel}
-              className={`flex items-center gap-[0.25rem] overflow-x-auto scrollbar-hide py-[0.25rem] px-[0.25rem] select-none ${isDragging ? 'cursor-grabbing scroll-auto' : 'cursor-grab scroll-smooth snap-x'
-                }`}
-            >
-              {dayPills.map((pill) => (
+                  <div className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => handleStepDay(-1)}
+                      className="w-5 h-5 rounded-md flex items-center justify-center text-light-text-muted dark:text-text-muted hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+                      title="Dia anterior"
+                    >
+                      <ChevronLeft size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStepDay(1)}
+                      className="w-5 h-5 rounded-md flex items-center justify-center text-light-text-muted dark:text-text-muted hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+                      title="Próximo dia"
+                    >
+                      <ChevronRight size={13} />
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setCalendarViewMonth((prev) => subMonths(prev, 1))}
+                    className="w-5 h-5 rounded-md flex items-center justify-center text-light-text-muted dark:text-text-muted hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+                    title="Mês anterior"
+                  >
+                    <ChevronLeft size={13} />
+                  </button>
+                  <span className="text-[0.625rem] font-black text-light-text-main dark:text-text-main truncate max-w-[100px] sm:max-w-[130px]">
+                    {inlineMonthData.monthLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCalendarViewMonth((prev) => addMonths(prev, 1))}
+                    className="w-5 h-5 rounded-md flex items-center justify-center text-light-text-muted dark:text-text-muted hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+                    title="Próximo mês"
+                  >
+                    <ChevronRight size={13} />
+                  </button>
+                </div>
+
                 <button
-                  key={pill.dStr}
-                  ref={(el) => {
-                    if (el) pillRefs.current.set(pill.dStr, el);
-                    else pillRefs.current.delete(pill.dStr);
-                  }}
                   type="button"
-                  onClick={() => {
-                    if (hasDragged.current) return;
-                    if (onSelectDate) onSelectDate(pill.dStr);
-                  }}
-                  className={`shrink-0 w-[2.75rem] snap-center flex flex-col items-center justify-center py-[0.25rem] px-[0.125rem] rounded-[0.5rem] border transition-all ${isDragging ? 'pointer-events-none' : 'cursor-pointer'
-                    } ${pill.isSelected
-                      ? 'bg-primary text-slate-950 font-black shadow-xs border-primary'
-                      : pill.isToday
-                        ? 'bg-primary/10 border-primary/40 text-primary hover:bg-primary/20'
-                        : 'bg-light-surface-elevated dark:bg-surface border-light-border dark:border-border/60 text-light-text-muted dark:text-text-muted hover:border-primary/50'
-                    }`}
-                  title={pill.isToday ? 'Hoje' : undefined}
+                  onClick={() => setShowInlineCalendar(false)}
+                  className="h-5 px-1.5 rounded-md text-[0.5625rem] font-black bg-primary/15 text-primary hover:bg-primary/25 border border-primary/30 transition-all flex items-center gap-1 cursor-pointer shadow-xs"
+                  title="Voltar para a barra deslizante de dias"
                 >
-                  <span className="text-[0.5rem] uppercase font-bold leading-tight">
-                    {pill.diaSemana}
-                  </span>
-                  <span className="text-[0.75rem] font-black leading-tight mt-[0.0625rem]">
-                    {pill.diaNum}
-                  </span>
-                  {pill.count > 0 ? (
-                    <span
-                      className={`w-[0.25rem] h-[0.25rem] rounded-full mt-[0.125rem] ${pill.isSelected ? 'bg-slate-950' : 'bg-primary'
-                        }`}
-                    />
-                  ) : (
-                    <span className="w-[0.25rem] h-[0.25rem] mt-[0.125rem]" />
-                  )}
+                  <Clock size={11} />
+                  <span>Dias</span>
                 </button>
-              ))}
-            </div>
+              </>
+            )}
           </div>
 
-          {/* Resumo do Dia Selecionado + Link Ver Lista */}
-          <div
-            onClick={() => onOpenHistoricoModal && onOpenHistoricoModal(selectedDate)}
-            className="pt-[0.25rem] border-t border-light-border/60 dark:border-border/40 flex items-center justify-between cursor-pointer hover:opacity-90 transition-opacity"
-            title="Abrir detalhes dos chamados desta data"
-          >
-            <div className="min-w-0">
-              <div className="flex items-baseline gap-[0.25rem]">
-                <span className="text-[1.125rem] font-black text-light-text-main dark:text-text-main leading-none">
-                  {chamadosNoDia}
-                </span>
-                <span className="text-[0.5625rem] font-bold text-light-text-muted dark:text-text-muted truncate">
-                  {chamadosNoDia === 1 ? 'chamado' : 'chamados'}
-                </span>
+          {/* CORPO DA SEÇÃO C: OU ROLLER DESLIZANTE COM RESUMO, OU APENAS O CALENDÁRIO MENSAL */}
+          {!showInlineCalendar ? (
+            <>
+              {/* 1. PICKUP ROLLER COM ROLAGEM HORIZONTAL E QUADRADOS AMPLIADOS */}
+              <div
+                ref={rollerRef}
+                onMouseDown={handleMouseDown}
+                onMouseMove={handleMouseMove}
+                onMouseUp={handleMouseUp}
+                onMouseLeave={handleMouseUp}
+                onWheel={handleWheel}
+                className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide py-1 snap-x cursor-grab active:cursor-grabbing select-none w-full relative"
+              >
+                {campaignDays.map((pill) => (
+                  <button
+                    key={pill.dStr}
+                    ref={(el) => {
+                      if (el) pillRefs.current.set(pill.dStr, el);
+                      else pillRefs.current.delete(pill.dStr);
+                    }}
+                    type="button"
+                    onClick={() => {
+                      if (!hasDragged.current && onSelectDate) {
+                        onSelectDate(pill.dStr);
+                      }
+                    }}
+                    className={`min-w-[3.6rem] w-[3.75rem] h-[3.85rem] shrink-0 snap-center flex flex-col items-center justify-between py-1.5 px-0.5 rounded-xl border transition-all cursor-pointer select-none relative ${
+                      pill.isSelected
+                        ? 'bg-primary text-slate-950 font-black shadow-md border-primary ring-2 ring-primary/30 scale-[1.02]'
+                        : pill.isToday
+                          ? 'bg-primary/10 border-primary/60 text-primary hover:bg-primary/20'
+                          : 'bg-light-surface-elevated/70 dark:bg-surface border-light-border dark:border-border/60 text-light-text-muted dark:text-text-muted hover:border-primary/50 hover:bg-primary/5'
+                    }`}
+                    title={pill.isToday ? 'Dia Atual (Hoje)' : undefined}
+                  >
+                    <span className={`text-[0.5625rem] uppercase font-black tracking-tight leading-none ${
+                      pill.isSelected ? 'text-slate-950' : pill.isToday ? 'text-primary' : 'text-light-text-muted dark:text-text-muted'
+                    }`}>
+                      {pill.diaSemana}
+                    </span>
+
+                    <span className={`text-[1.0625rem] font-black leading-tight my-auto ${
+                      pill.isSelected ? 'text-slate-950' : pill.isToday ? 'text-primary' : 'text-light-text-main dark:text-text-main'
+                    }`}>
+                      {pill.diaNum}
+                    </span>
+
+                    {pill.count > 0 ? (
+                      <span
+                        className={`px-1 py-0.2 rounded-full text-[8px] font-black leading-none flex items-center justify-center ${
+                          pill.isSelected
+                            ? 'bg-slate-950 text-primary'
+                            : 'bg-primary text-slate-950'
+                        }`}
+                      >
+                        {pill.count}
+                      </span>
+                    ) : (
+                      <span className={`w-1 h-1 rounded-full ${
+                        pill.isSelected ? 'bg-slate-950/30' : 'bg-transparent'
+                      }`} />
+                    )}
+                  </button>
+                ))}
               </div>
-              <p className="text-[0.5rem] text-light-text-muted dark:text-text-muted truncate mt-[0.0625rem]">
-                {dataExtenso}
-              </p>
-            </div>
 
-            <div className="flex items-center gap-[0.125rem] text-[0.5625rem] font-bold text-primary shrink-0">
-              <span>Ver lista</span>
-              <ArrowUpRight size={12} />
+              {/* RESUMO DO DIA SELECIONADO + LINK VER LISTA (EXIBIDO APENAS NO MODO ROLLER) */}
+              <div
+                onClick={() => onOpenHistoricoModal && onOpenHistoricoModal(effectiveSelectedDate)}
+                className="pt-[0.25rem] border-t border-light-border/60 dark:border-border/40 flex items-center justify-between cursor-pointer hover:opacity-90 transition-opacity"
+                title="Abrir detalhes dos chamados desta data"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-baseline gap-[0.25rem]">
+                    <span className="text-[1.125rem] font-black text-light-text-main dark:text-text-main leading-none">
+                      {chamadosNoDia}
+                    </span>
+                    <span className="text-[0.5625rem] font-bold text-light-text-muted dark:text-text-muted truncate">
+                      {chamadosNoDia === 1 ? 'chamado' : 'chamados'}
+                    </span>
+                  </div>
+                  <p className="text-[0.5rem] text-light-text-muted dark:text-text-muted truncate mt-[0.0625rem]">
+                    {dataExtenso}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-[0.125rem] text-[0.5625rem] font-bold text-primary shrink-0">
+                  <span>Ver lista</span>
+                  <ArrowUpRight size={12} />
+                </div>
+              </div>
+            </>
+          ) : (
+            /* 2. CALENDÁRIO MENSAL EMBUTIDO (EXIBE APENAS O CALENDÁRIO, OCULTANDO A LINHA INFERIOR E PRESERVANDO A ALTURA DO CARD) */
+            <div className="flex-1 flex flex-col justify-between w-full h-full py-0.5 space-y-1 animate-in fade-in duration-200 overflow-hidden">
+              {/* Cabeçalho dos dias da semana */}
+              <div className="grid grid-cols-7 gap-1 text-center text-[0.625rem] sm:text-[0.6875rem] font-black text-light-text-muted dark:text-text-muted uppercase py-0.5">
+                {['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((dia, idx) => (
+                  <span key={idx}>{dia}</span>
+                ))}
+              </div>
+
+              {/* Grid 7 colunas auto-rows-fr que preenche perfeitamente a altura disponível sem alterar a dimensão do card */}
+              <div className="flex-1 grid grid-cols-7 auto-rows-fr gap-1 w-full h-full">
+                {Array.from({ length: inlineMonthData.offset }).map((_, idx) => (
+                  <span key={`pad-${idx}`} className="w-full h-full rounded-lg opacity-0 pointer-events-none" />
+                ))}
+                {inlineMonthData.dias.map((d) => (
+                  <button
+                    key={d.dStr}
+                    type="button"
+                    onClick={() => {
+                      if (onSelectDate) onSelectDate(d.dStr);
+                      if (onOpenHistoricoModal) onOpenHistoricoModal(d.dStr);
+                    }}
+                    className={`w-full h-full min-h-[1.75rem] sm:min-h-[2rem] max-h-[2.5rem] rounded-lg sm:rounded-xl flex flex-col items-center justify-center gap-0.5 py-1 px-0.5 border transition-all cursor-pointer select-none relative ${
+                      d.isSel
+                        ? 'bg-primary text-slate-950 font-black shadow-xs border-primary ring-2 ring-primary/40 scale-[1.03]'
+                        : d.isTod
+                          ? 'bg-primary/10 border-primary text-primary font-black hover:bg-primary/20'
+                          : d.count > 0
+                            ? 'bg-light-surface-elevated/90 dark:bg-surface border-primary/40 text-light-text-main dark:text-text-main hover:border-primary hover:bg-primary/10'
+                            : d.foraCampanha
+                              ? 'bg-light-surface-elevated/20 dark:bg-surface/20 border-transparent text-light-text-muted/30 dark:text-text-muted/30 opacity-40 hover:opacity-75'
+                              : 'bg-light-surface-elevated/60 dark:bg-surface border-light-border dark:border-border/50 text-light-text-main dark:text-text-main hover:border-primary/50 hover:bg-primary/5'
+                    }`}
+                    title={`${d.dStr} • ${d.count} chamado(s) atendido(s) - Clique para abrir o modal de chamados deste dia`}
+                  >
+                    <span className={`text-[0.75rem] sm:text-[0.8125rem] font-black leading-none ${
+                      d.isSel ? 'text-slate-950' : d.isTod ? 'text-primary' : 'text-light-text-main dark:text-text-main'
+                    }`}>
+                      {d.diaNum}
+                    </span>
+
+                    {/* Ponto indicador de atendimento no dia específico */}
+                    {d.count > 0 ? (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
+                          d.isSel
+                            ? 'bg-slate-950'
+                            : 'bg-primary shadow-xs'
+                        }`}
+                      />
+                    ) : (
+                      <span className="w-1.5 h-1.5 rounded-full bg-transparent shrink-0" />
+                    )}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
 

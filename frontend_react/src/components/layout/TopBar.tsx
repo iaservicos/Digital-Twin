@@ -34,9 +34,13 @@ export default function TopBar() {
         setCampanhas(res.data);
         // Atualiza para a campanha ativa se não houver seleção ou se a selecionada estiver inativa
         const currentStored = useCampanhaStore.getState().selectedCampanha;
-        if ((!currentStored || !currentStored.ativa || !res.data.some((c: Campanha) => c.idCampanha === currentStored.idCampanha)) && res.data.length > 0) {
-          const ativa = res.data.find((c: Campanha) => c.ativa);
-          setSelectedCampanha(ativa || res.data[0]);
+        const activeInDb = res.data.find((c: Campanha) => c.ativa);
+        const storedInDb = currentStored ? res.data.find((c: Campanha) => c.idCampanha === currentStored.idCampanha) : null;
+
+        if (!storedInDb || (!storedInDb.ativa && activeInDb)) {
+          setSelectedCampanha(activeInDb || res.data[0]);
+        } else {
+          setSelectedCampanha(storedInDb);
         }
       } catch (error) {
         console.error('Erro ao buscar campanhas', error);

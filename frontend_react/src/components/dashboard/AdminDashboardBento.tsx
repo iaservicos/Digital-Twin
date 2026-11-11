@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { api } from '../../services/api';
 import { format, parseISO } from 'date-fns';
 import { useDashboardCardsData } from '../../hooks/useDashboardCardsData';
+import { useCampanhaStore } from '../../store/campanhaStore';
 import { SegmentoType } from '../common/SegmentoFilterPill';
 import {
   SlaTotalCard,
@@ -66,7 +67,14 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
   const percentualPerdidos = teamSummary.perdasMedia;
 
   const [slaMode, setSlaMode] = useState<'individual' | 'equipe'>('equipe');
-  const [selectedDate, setSelectedDate] = useState<string>('');
+  const [selectedDate, setSelectedDate] = useState<string>(() => format(new Date(), 'yyyy-MM-dd'));
+  const userSelectedDateRef = useRef<boolean>(false);
+
+  const handleSelectDate = useCallback((date: string) => {
+    userSelectedDateRef.current = true;
+    setSelectedDate(date);
+  }, []);
+
   const [isPecasExplicacaoModalOpen, setIsPecasExplicacaoModalOpen] = useState(false);
 
   // Metadados reais da campanha ativa do backend
@@ -109,6 +117,11 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
     return '';
   }, [campanhaInfo]);
 
+  const selectedCampanha = useCampanhaStore((state) => state.selectedCampanha);
+  const dataInicioCampanha = campanhaInfo?.dataInicio || selectedCampanha?.dataInicio;
+  const dataFimCampanha = campanhaInfo?.dataFim || selectedCampanha?.dataFim;
+  const campanhaId = (campanhaInfo as any)?.idCampanha || selectedCampanha?.idCampanha;
+
   // Hook unificado para os dados dos cards da Supervisão
   const {
     slaSegmentosData,
@@ -120,6 +133,9 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
     idSupervisor: idSupervisor ? Number(idSupervisor) : 0,
     equipe: selectedEquipe !== 'all' ? selectedEquipe : undefined,
     selectedMonth,
+    dataInicio: dataInicioCampanha,
+    dataFim: dataFimCampanha,
+    campanhaId,
     segmento: selectedSegmento,
     defaultSla: percentualSla,
     slaMode
@@ -140,12 +156,64 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
     return partes.join(' • ');
   }, [slaSegmentosData]);
 
-  // Atualiza data selecionada padrão quando dados de chamados chegam
+  // Atualiza data selecionada padrão: prioriza o Dia Atual (Hoje) dentro da campanha vigente
   useEffect(() => {
-    if (chamadosData.ultimoAtendimento && !selectedDate) {
-      setSelectedDate(chamadosData.ultimoAtendimento);
+    const hoje = new Date();
+    const hojeStr = format(hoje, 'yyyy-MM-dd');
+    const iniCamp = campanhaInfo?.dataInicio || selectedCampanha?.dataInicio;
+    const fimCamp = campanhaInfo?.dataFim || selectedCampanha?.dataFim;
+
+    // Se o usuário interagiu manualmente escolhendo uma data:
+    if (userSelectedDateRef.current) {
+      const isOutside = Boolean(
+        selectedDate && iniCamp && fimCamp && (selectedDate < iniCamp || selectedDate > fimCamp)
+      );
+      if (!isOutside) {
+        return;
+      }
+      userSelectedDateRef.current = false;
     }
-  }, [chamadosData.ultimoAtendimento, selectedDate]);
+
+    // Lógica prioritária no carregamento inicial / troca de campanha:
+    if (iniCamp && fimCamp) {
+      // 1. Prioridade máxima: Dia de Hoje dentro da campanha ativa
+      if (hojeStr >= iniCamp && hojeStr <= fimCamp) {
+        if (selectedDate !== hojeStr) {
+          setSelectedDate(hojeStr);
+        }
+        return;
+      }
+
+      // 2. Campanha futura: seleciona o primeiro dia da campanha
+      if (hojeStr < iniCamp) {
+        if (selectedDate !== iniCamp) {
+          setSelectedDate(iniCamp);
+        }
+        return;
+      }
+
+      // 3. Campanha passada: seleciona o último atendimento válido ou último dia da campanha
+      if (
+        chamadosData.ultimoAtendimento &&
+        chamadosData.ultimoAtendimento >= iniCamp &&
+        chamadosData.ultimoAtendimento <= fimCamp
+      ) {
+        if (selectedDate !== chamadosData.ultimoAtendimento) {
+          setSelectedDate(chamadosData.ultimoAtendimento);
+        }
+        return;
+      }
+
+      if (selectedDate !== fimCamp) {
+        setSelectedDate(fimCamp);
+      }
+    } else {
+      // Enquanto metadados da campanha ainda estão carregando:
+      if (!selectedDate) {
+        setSelectedDate(hojeStr);
+      }
+    }
+  }, [chamadosData.ultimoAtendimento, selectedDate, campanhaInfo?.dataInicio, campanhaInfo?.dataFim, selectedCampanha?.dataInicio, selectedCampanha?.dataFim]);
 
   const perdasChartTotal = useMemo(
     () => perdasChartData.reduce((acc, c) => acc + (c.value || 0), 0),
@@ -185,7 +253,7 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
           pontosTreinamento={pontosTreinamento}
           chamadosData={chamadosData}
           selectedDate={selectedDate}
-          onSelectDate={setSelectedDate}
+          onSelectDate={handleSelectDate}
           onOpenHistoricoModal={onOpenHistoricoModal}
           onOpenDetailsModal={onOpenDetailsModal}
           onOpenSlaExplicacaoModal={onOpenSlaExplicacaoModal}

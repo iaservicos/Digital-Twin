@@ -1031,13 +1031,16 @@ def get_tecnico_pecas(id_tecnico: int, mesAno: Optional[str] = Query(None)):
 def get_tecnico_sla_perdidos(
     id_tecnico: int,
     mesAno: Optional[str] = Query(None),
+    dataInicio: Optional[str] = Query(None),
+    dataFim: Optional[str] = Query(None),
+    campanhaId: Optional[int] = Query(None),
     tipo: Optional[str] = Query("equipe"),  # 'individual' ou 'equipe'
     equipe: Optional[str] = Query(None),
     idSupervisor: Optional[int] = Query(None),
     request: Request = None
 ):
     with get_db_cursor() as cur:
-        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno)
+        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno=mesAno, dataInicio=dataInicio, dataFim=dataFim, campanhaId=campanhaId)
         equipe_val = resolver_codigo_atp(cur, equipe)
         sup_id = safe_int(idSupervisor)
         tipo_str = tipo if isinstance(tipo, str) else "equipe"
@@ -1272,13 +1275,16 @@ def get_tecnico_sla_perdidos(
 def get_tecnico_sla_segmentos(
     id_tecnico: int,
     mesAno: Optional[str] = Query(None),
+    dataInicio: Optional[str] = Query(None),
+    dataFim: Optional[str] = Query(None),
+    campanhaId: Optional[int] = Query(None),
     equipe: Optional[str] = Query(None),
     idSupervisor: Optional[int] = Query(None),
     segmento: Optional[str] = Query(None),
     mode: Optional[str] = Query(None)  # 'individual' ou 'equipe'
 ):
     with get_db_cursor() as cur:
-        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno)
+        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno=mesAno, dataInicio=dataInicio, dataFim=dataFim, campanhaId=campanhaId)
         equipe_val = resolver_codigo_atp(cur, equipe)
         sup_id = safe_int(idSupervisor)
         mode_str = mode if isinstance(mode, str) else "equipe"
@@ -1640,7 +1646,10 @@ def get_tecnico_sla_segmentos(
 @router.get("/dashboard/tecnico/{id_tecnico}/perdas")
 def get_tecnico_perdas(
     id_tecnico: int, 
-    mesAno: Optional[str] = Query(None), 
+    mesAno: Optional[str] = Query(None),
+    dataInicio: Optional[str] = Query(None),
+    dataFim: Optional[str] = Query(None),
+    campanhaId: Optional[int] = Query(None),
     equipe: Optional[str] = Query(None),
     segmento: Optional[str] = Query(None),
     mode: Optional[str] = Query(None),
@@ -1648,7 +1657,7 @@ def get_tecnico_perdas(
     request: Request = None
 ):
     with get_db_cursor() as cur:
-        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno)
+        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno=mesAno, dataInicio=dataInicio, dataFim=dataFim, campanhaId=campanhaId)
 
         where_conds = [
             "UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES')",
@@ -1737,13 +1746,16 @@ def get_tecnico_perdas(
 def get_tecnico_perdas_semanais(
     id_tecnico: int,
     mesAno: Optional[str] = Query(None),
+    dataInicio: Optional[str] = Query(None),
+    dataFim: Optional[str] = Query(None),
+    campanhaId: Optional[int] = Query(None),
     equipe: Optional[str] = Query(None),
     idSupervisor: Optional[int] = Query(None),
     segmento: Optional[str] = Query(None),
     mode: Optional[str] = Query(None)
 ):
     with get_db_cursor() as cur:
-        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno)
+        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno=mesAno, dataInicio=dataInicio, dataFim=dataFim, campanhaId=campanhaId)
         
         where_conds = [
             "UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES')",
@@ -1813,12 +1825,15 @@ def get_tecnico_perdas_semanais(
 def get_tecnico_reincidentes_semanais(
     id_tecnico: int,
     mesAno: Optional[str] = Query(None),
+    dataInicio: Optional[str] = Query(None),
+    dataFim: Optional[str] = Query(None),
+    campanhaId: Optional[int] = Query(None),
     equipe: Optional[str] = Query(None),
     idSupervisor: Optional[int] = Query(None),
     segmento: Optional[str] = Query(None)
 ):
     with get_db_cursor() as cur:
-        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno)
+        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno=mesAno, dataInicio=dataInicio, dataFim=dataFim, campanhaId=campanhaId)
         equipe_val = resolver_codigo_atp(cur, equipe)
 
         where_conds = [
@@ -1897,12 +1912,15 @@ def get_tecnico_reincidentes_semanais(
 def get_tecnico_pecas_distribuicao(
     id_tecnico: int,
     mesAno: Optional[str] = Query(None),
+    dataInicio: Optional[str] = Query(None),
+    dataFim: Optional[str] = Query(None),
+    campanhaId: Optional[int] = Query(None),
     equipe: Optional[str] = Query(None),
     idSupervisor: Optional[int] = Query(None),
     segmento: Optional[str] = Query(None)
 ):
     with get_db_cursor() as cur:
-        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno)
+        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno=mesAno, dataInicio=dataInicio, dataFim=dataFim, campanhaId=campanhaId)
         equipe_val = resolver_codigo_atp(cur, equipe)
 
         ch_conds = ["c.ft >= %s", "c.ft <= %s"]
@@ -2158,12 +2176,15 @@ def get_tecnico_pecas_distribuicao(
 def get_tecnico_reincidentes(
     id_tecnico: int, 
     mesAno: Optional[str] = Query(None),
+    dataInicio: Optional[str] = Query(None),
+    dataFim: Optional[str] = Query(None),
+    campanhaId: Optional[int] = Query(None),
     equipe: Optional[str] = Query(None),
     segmento: Optional[str] = Query(None),
     idSupervisor: Optional[int] = Query(None)
 ):
     with get_db_cursor() as cur:
-        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno)
+        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno=mesAno, dataInicio=dataInicio, dataFim=dataFim, campanhaId=campanhaId)
         equipe_val = resolver_codigo_atp(cur, equipe)
         sup_id = safe_int(idSupervisor)
 
@@ -2344,6 +2365,7 @@ def get_tecnico_chamados(
     data: Optional[str] = Query(None),
     dataInicio: Optional[str] = Query(None),
     dataFim: Optional[str] = Query(None),
+    campanhaId: Optional[int] = Query(None),
     equipe: Optional[str] = Query(None),
     idSupervisor: Optional[int] = Query(None),
     segmento: Optional[str] = Query(None),
@@ -2351,7 +2373,28 @@ def get_tecnico_chamados(
     size: int = Query(10, ge=1, le=100)
 ):
     with get_db_cursor() as cur:
-        equipe_val = resolver_codigo_atp(cur, equipe)
+        # Sanitização segura de parâmetros de query
+        mes_val = mesAno if isinstance(mesAno, str) else None
+        data_val = data if isinstance(data, str) else None
+        d_ini_param = dataInicio if isinstance(dataInicio, str) else None
+        d_fim_param = dataFim if isinstance(dataFim, str) else None
+        c_id_param = safe_int(campanhaId)
+        equipe_param = equipe if isinstance(equipe, str) else None
+        sup_id = safe_int(idSupervisor)
+        seg_val = segmento if isinstance(segmento, str) else None
+        p_val = page if isinstance(page, int) and not isinstance(page, bool) else 0
+        s_val = size if isinstance(size, int) and not isinstance(size, bool) else 10
+
+        # Resolução do intervalo temporal da campanha ou mês
+        d_ini, d_fim = resolver_intervalo_datas(
+            cur,
+            mesAno=mes_val,
+            dataInicio=d_ini_param,
+            dataFim=d_fim_param,
+            campanhaId=c_id_param
+        )
+
+        equipe_val = resolver_codigo_atp(cur, equipe_param)
 
         base_params = []
         tec_conds = []
@@ -2364,45 +2407,46 @@ def get_tecnico_chamados(
         elif equipe_val:
             tec_conds.append("c.assistencia_centro_trabalho = %s")
             base_params.append(equipe_val)
-        elif idSupervisor:
+        elif sup_id:
             tec_conds.append("c.assistencia_centro_trabalho IN (SELECT ct_codigo FROM tb_base_atp WHERE id_supervisor = %s)")
-            base_params.append(idSupervisor)
+            base_params.append(sup_id)
         else:
             tec_conds.append("1=1")
 
-        if segmento == 'Gov':
+        if seg_val == 'Gov':
             tec_conds.append("(c.projeto LIKE 'H3-%%' OR UPPER(COALESCE(c.projeto, '')) LIKE '%%GOV%%')")
-        elif segmento == 'Corp':
+        elif seg_val == 'Corp':
             tec_conds.append("NOT (c.projeto LIKE 'H3-%%' OR UPPER(COALESCE(c.projeto, '')) LIKE '%%GOV%%')")
 
         tec_clause = " AND ".join(tec_conds)
 
-        # Busca histórico de atendimentos por dia e data do último atendimento
+        # Busca histórico de atendimentos por dia e data do último atendimento DENTRO DA CAMPANHA/MÊS
         cur.execute(f"""
             SELECT to_char(c.ft, 'YYYY-MM-DD') AS dia, COUNT(*) AS qtd
             FROM tb_chamado c
-            WHERE {tec_clause} AND c.ft IS NOT NULL
+            WHERE {tec_clause} 
+              AND c.ft IS NOT NULL
+              AND c.ft >= %s AND c.ft <= %s
             GROUP BY dia
             ORDER BY dia DESC;
-        """, base_params)
+        """, base_params + [d_ini, d_fim])
         dias_rows = cur.fetchall()
 
         atendimentos_por_dia = {r["dia"]: r["qtd"] for r in dias_rows}
         ultimo_atendimento = dias_rows[0]["dia"] if dias_rows else None
 
-        # Filtro opcional por data ou mês/ano
+        # Filtro de listagem paginada:
+        # Se um dia específico (data) foi selecionado, filtra por esse dia;
+        # caso contrário, filtra pelo intervalo da campanha (d_ini a d_fim)
         where_extra = []
         extra_params = []
 
-        data_filtro = data if isinstance(data, str) else (dataInicio if isinstance(dataInicio, str) else None)
-        mes_filtro = mesAno if isinstance(mesAno, str) else None
-
-        if data_filtro:
+        if data_val:
             where_extra.append("to_char(c.ft, 'YYYY-MM-DD') = %s")
-            extra_params.append(data_filtro[:10])
-        elif mes_filtro and mes_filtro not in ("Campanha Inteira", "Média Final"):
-            where_extra.append("to_char(c.ft, 'YYYY-MM') = %s")
-            extra_params.append(mes_filtro[:7])
+            extra_params.append(data_val[:10])
+        else:
+            where_extra.append("c.ft >= %s AND c.ft <= %s")
+            extra_params.extend([d_ini, d_fim])
 
         extra_clause = f"AND {' AND '.join(where_extra)}" if where_extra else ""
 

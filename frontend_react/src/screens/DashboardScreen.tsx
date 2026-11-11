@@ -29,11 +29,13 @@ export default function DashboardScreen() {
         if (isMounted && res.data && Array.isArray(res.data) && res.data.length > 0) {
           setCampanhas(res.data);
           const currentStored = useCampanhaStore.getState().selectedCampanha;
-          const isCurrentValid = currentStored && currentStored.ativa && res.data.some((c: Campanha) => c.idCampanha === currentStored.idCampanha);
-          
-          if (!isCurrentValid) {
-            const ativa = res.data.find((c: Campanha) => c.ativa);
-            setSelectedCampanha(ativa || res.data[0]);
+          const activeInDb = res.data.find((c: Campanha) => c.ativa);
+          const storedInDb = currentStored ? res.data.find((c: Campanha) => c.idCampanha === currentStored.idCampanha) : null;
+
+          if (!storedInDb || (!storedInDb.ativa && activeInDb)) {
+            setSelectedCampanha(activeInDb || res.data[0]);
+          } else {
+            setSelectedCampanha(storedInDb);
           }
         }
       } catch (err) {
@@ -51,16 +53,20 @@ export default function DashboardScreen() {
     try {
       setLoading(true);
       const activeCampanha = useCampanhaStore.getState().selectedCampanha;
-      const query = (activeCampanha && activeCampanha.ativa && activeCampanha.dataFim)
-        ? `?mesAno=${activeCampanha.dataFim}`
-        : '';
+      const params: Record<string, any> = {};
+      if (activeCampanha?.idCampanha) {
+        params.campanhaId = activeCampanha.idCampanha;
+      }
+      if (activeCampanha?.dataFim) {
+        params.mesAno = activeCampanha.dataFim;
+      }
 
       // Tenta buscar com a campanha selecionada
-      let response = await api.get(`/dashboard/ranking${query}`);
+      let response = await api.get('/dashboard/ranking', { params });
 
-      // Se retornou vazio e havia parâmetro de data, tenta fallback sem parâmetros (último mês apurado)
-      if ((!response.data || response.data.length === 0) && query) {
-        console.warn(`Ranking vazio para ${query}. Tentando fallback sem query...`);
+      // Se retornou vazio e havia parâmetros, tenta fallback sem parâmetros (último mês apurado)
+      if ((!response.data || response.data.length === 0) && (params.campanhaId || params.mesAno)) {
+        console.warn(`Ranking vazio para parâmetros ${JSON.stringify(params)}. Tentando fallback sem query...`);
         const fallbackRes = await api.get('/dashboard/ranking');
         if (fallbackRes.data && fallbackRes.data.length > 0) {
           response = fallbackRes;
