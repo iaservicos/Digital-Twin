@@ -286,7 +286,7 @@ export default function AdminDashboardScreen() {
 
       // 4. Excluir contas de sistema/admin
       const mat = String(t.matricula || '').toUpperCase();
-      if (['ADMIN', '72916-SUP', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP'].includes(mat)) return false;
+      if (['ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP'].includes(mat)) return false;
 
       return true;
     });

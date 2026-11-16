@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
-import { Pencil, Trash2, KeyRound, Plus, X, Search, Loader2, Users, UserPlus, ChevronDown, Check, ArrowRightLeft, Building2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Pencil, Trash2, KeyRound, Plus, X, Search, Loader2, Users, UserPlus, ChevronDown, Check, ArrowRightLeft, Building2, ChevronLeft, ChevronRight, FileText, Shield, UserCheck, RotateCcw } from 'lucide-react';
 import { toTitleCase } from '../../utils/stringFormatters';
 import { BentoCard } from '../ui/BentoCard';
 import { Button } from '../ui/Button';
 import { validatePassword, SENHA_PADRAO_SISTEMA } from '../../utils/passwordValidator';
+import ModalRelatorioAcessosTecnicos from './ModalRelatorioAcessosTecnicos';
 
 interface SupervisorOption {
   idSupervisor: number;
@@ -54,17 +55,24 @@ export default function TecnicosManager() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedBaseFilter, setSelectedBaseFilter] = useState<string>('all');
+  const [selectedStatusFilter, setSelectedStatusFilter] = useState<'ativos' | 'Ativo' | 'Emprestado' | 'Férias' | 'Afastado' | 'inativos' | 'todos'>('ativos');
+  const [selectedRoleFilter, setSelectedRoleFilter] = useState<'all' | 'PADRAO' | 'ADMINISTRADOR' | 'MODERADOR'>('all');
+  const [selectedSupervisorFilter, setSelectedSupervisorFilter] = useState<string>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const ITEMS_PER_PAGE = 15;
   
   // Modals state
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [isRelatorioAcessosOpen, setIsRelatorioAcessosOpen] = useState(false);
   const [selectedTecnico, setSelectedTecnico] = useState<Tecnico | null>(null);
   
   // Dropdown states (Padrão Bento do sistema)
   const [isRoleDropdownOpen, setIsRoleDropdownOpen] = useState(false);
   const [isBaseFilterDropdownOpen, setIsBaseFilterDropdownOpen] = useState(false);
+  const [isStatusFilterDropdownOpen, setIsStatusFilterDropdownOpen] = useState(false);
+  const [isRoleFilterDropdownOpen, setIsRoleFilterDropdownOpen] = useState(false);
+  const [isSupervisorFilterDropdownOpen, setIsSupervisorFilterDropdownOpen] = useState(false);
   const [isStatusColaboradorDropdownOpen, setIsStatusColaboradorDropdownOpen] = useState(false);
   const [isModalBaseDropdownOpen, setIsModalBaseDropdownOpen] = useState(false);
   const [isSupervisorEmprestimoDropdownOpen, setIsSupervisorEmprestimoDropdownOpen] = useState(false);
@@ -192,8 +200,8 @@ export default function TecnicosManager() {
 
   const handleDelete = async (id: number) => {
     const tecToDelete = tecnicos.find(t => t.idTecnico === id);
-    if (tecToDelete?.matricula === '72916' || tecToDelete?.role === 'MODERADOR') {
-      alert('Operação não permitida: contas com perfil de Moderador não podem ser excluídas.');
+    if (tecToDelete?.role === 'MODERADOR' || tecToDelete?.role === 'ADMINISTRADOR') {
+      alert('Operação não permitida: contas com perfil de Moderador ou Administrador não podem ser excluídas.');
       return;
     }
     if (!isModerador && tecToDelete?.role !== 'PADRAO') {
@@ -372,11 +380,78 @@ export default function TecnicosManager() {
     }
   };
 
-  // Combina bases cadastradas com bases encontradas nos técnicos sob supervisão
+  const getEffectiveStatus = (t: Tecnico) => t.statusColaborador || (t.ativo ? 'Ativo' : 'Inativo');
+
+  const isTecnicoInativo = (t: Tecnico) => {
+    const st = getEffectiveStatus(t);
+    return !t.ativo || st === 'Inativo';
+  };
+
+  const countAtivos = React.useMemo(() => tecnicos.filter(t => !isTecnicoInativo(t)).length, [tecnicos]);
+  const countAtivoPuro = React.useMemo(() => tecnicos.filter(t => !isTecnicoInativo(t) && getEffectiveStatus(t) === 'Ativo').length, [tecnicos]);
+  const countEmprestado = React.useMemo(() => tecnicos.filter(t => !isTecnicoInativo(t) && getEffectiveStatus(t) === 'Emprestado').length, [tecnicos]);
+  const countFerias = React.useMemo(() => tecnicos.filter(t => !isTecnicoInativo(t) && getEffectiveStatus(t) === 'Férias').length, [tecnicos]);
+  const countAfastado = React.useMemo(() => tecnicos.filter(t => !isTecnicoInativo(t) && getEffectiveStatus(t) === 'Afastado').length, [tecnicos]);
+  const countInativos = React.useMemo(() => tecnicos.filter(t => isTecnicoInativo(t)).length, [tecnicos]);
+
+  // Filtra inicialmente por vínculo/status detalhado (por padrão oculta todos os colaboradores inativos)
+  const tecnicosPorStatus = React.useMemo(() => {
+    if (selectedStatusFilter === 'ativos') {
+      return tecnicos.filter(t => !isTecnicoInativo(t));
+    }
+    if (selectedStatusFilter === 'inativos') {
+      return tecnicos.filter(t => isTecnicoInativo(t));
+    }
+    if (selectedStatusFilter === 'todos') {
+      return tecnicos;
+    }
+    return tecnicos.filter(t => !isTecnicoInativo(t) && getEffectiveStatus(t) === selectedStatusFilter);
+  }, [tecnicos, selectedStatusFilter]);
+
+  // Contagens por Perfil (Role) dentro do recorte de status selecionado
+  const roleCounts = React.useMemo(() => {
+    const counts = { PADRAO: 0, ADMINISTRADOR: 0, MODERADOR: 0 };
+    tecnicosPorStatus.forEach(t => {
+      const r = (t.role || 'PADRAO').toUpperCase();
+      if (r === 'MODERADOR') counts.MODERADOR += 1;
+      else if (r === 'ADMINISTRADOR') counts.ADMINISTRADOR += 1;
+      else counts.PADRAO += 1;
+    });
+    return counts;
+  }, [tecnicosPorStatus]);
+
+  // Lista única e ordenada de supervisões encontradas no recorte de status selecionado
+  const availableSupervisores = React.useMemo(() => {
+    const map = new Map<string, { label: string; count: number }>();
+    tecnicosPorStatus.forEach(t => {
+      const raw = (t.nomeSupervisor || '').trim();
+      if (!raw || raw === '-') return;
+      const key = raw.toLowerCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, { label: toTitleCase(raw), count: 1 });
+      }
+    });
+    return Array.from(map.entries())
+      .map(([key, val]) => ({ key, label: val.label, count: val.count }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+  }, [tecnicosPorStatus]);
+
+  const countSemSupervisao = React.useMemo(
+    () => tecnicosPorStatus.filter(t => {
+      const raw = (t.nomeSupervisor || '').trim();
+      return !raw || raw === '-';
+    }).length,
+    [tecnicosPorStatus]
+  );
+
+  // Combina bases cadastradas com bases encontradas nos colaboradores do recorte ativo
   const availableBases = React.useMemo(() => {
     const list = [...basesList];
     const knownCodes = new Set(list.map(b => b.ctCodigo));
-    tecnicos.forEach(t => {
+    tecnicosPorStatus.forEach(t => {
       if (t.codigoBaseAtp && !knownCodes.has(t.codigoBaseAtp)) {
         list.push({ ctCodigo: t.codigoBaseAtp, nomeAtp: `Base ${t.codigoBaseAtp}` });
         knownCodes.add(t.codigoBaseAtp);
@@ -389,10 +464,26 @@ export default function TecnicosManager() {
       });
     });
     return list;
-  }, [basesList, tecnicos]);
+  }, [basesList, tecnicosPorStatus]);
 
-  const filteredTecnicos = tecnicos.filter(t => {
-    // 1. Filtro por base ATP selecionada
+  const filteredTecnicos = tecnicosPorStatus.filter(t => {
+    // 1. Filtro por Perfil / Role
+    if (selectedRoleFilter !== 'all') {
+      const roleNormalized = (t.role || 'PADRAO').toUpperCase();
+      if (roleNormalized !== selectedRoleFilter) return false;
+    }
+
+    // 2. Filtro por Supervisão responsável
+    if (selectedSupervisorFilter !== 'all') {
+      const supRaw = (t.nomeSupervisor || '').trim();
+      if (selectedSupervisorFilter === 'none') {
+        if (supRaw && supRaw !== '-') return false;
+      } else {
+        if (supRaw.toLowerCase() !== selectedSupervisorFilter) return false;
+      }
+    }
+
+    // 3. Filtro por base ATP selecionada
     if (selectedBaseFilter !== 'all') {
       if (selectedBaseFilter === 'none') {
         const hasBase = Boolean(t.codigoBaseAtp || (t.ctBases && t.ctBases.length > 0));
@@ -406,7 +497,7 @@ export default function TecnicosManager() {
       }
     }
 
-    // 2. Filtro por busca textual
+    // 4. Filtro por busca textual
     if (!searchTerm.trim()) return true;
     const term = searchTerm.toLowerCase();
     return (
@@ -422,10 +513,25 @@ export default function TecnicosManager() {
     );
   });
 
-  // Reset para a primeira página sempre que o termo de busca ou filtro de base mudar
+  const hasCustomFilters =
+    selectedStatusFilter !== 'ativos' ||
+    selectedRoleFilter !== 'all' ||
+    selectedSupervisorFilter !== 'all' ||
+    selectedBaseFilter !== 'all' ||
+    searchTerm.trim() !== '';
+
+  const clearAllFilters = () => {
+    setSelectedStatusFilter('ativos');
+    setSelectedRoleFilter('all');
+    setSelectedSupervisorFilter('all');
+    setSelectedBaseFilter('all');
+    setSearchTerm('');
+  };
+
+  // Reset para a primeira página sempre que qualquer filtro ou termo de busca mudar
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, selectedBaseFilter]);
+  }, [searchTerm, selectedBaseFilter, selectedStatusFilter, selectedRoleFilter, selectedSupervisorFilter]);
 
   const totalPages = Math.ceil(filteredTecnicos.length / ITEMS_PER_PAGE) || 1;
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
@@ -467,8 +573,8 @@ export default function TecnicosManager() {
 
   return (
     <>
-      <BentoCard className="p-6 space-y-6">
-      {/* Header com Ícone, Título, Busca e Botão de Ação */}
+      <BentoCard className="p-6 space-y-5">
+      {/* Header Row: Ícone, Título e Botões de Ação */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-light-border dark:border-border">
         <div className="flex items-center gap-3">
           <div className="p-2.5 bg-primary/10 border border-primary/20 rounded-xl text-primary">
@@ -491,119 +597,16 @@ export default function TecnicosManager() {
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
-          {/* Seletor de Base ATP Customizado Bento */}
-          <div className="relative w-full sm:w-64">
-            {isBaseFilterDropdownOpen && (
-              <div 
-                className="fixed inset-0 z-40" 
-                onClick={() => setIsBaseFilterDropdownOpen(false)} 
-              />
-            )}
-
-            <button
-              type="button"
-              onClick={() => setIsBaseFilterDropdownOpen(!isBaseFilterDropdownOpen)}
-              className="w-full flex items-center justify-between glass-bento border border-light-border/60 dark:border-white/10 rounded-full pl-3.5 pr-4 py-2.5 text-xs text-light-text-main dark:text-text-main focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all cursor-pointer shadow-sm select-none"
-            >
-              <div className="flex items-center gap-2 truncate pr-1">
-                <Building2 size={15} className="text-primary shrink-0" />
-                <span className="truncate font-semibold">
-                  {selectedBaseFilter === 'all' && `Todas as Bases (${tecnicos.length})`}
-                  {selectedBaseFilter === 'none' && `Sem Base Vinculada (${tecnicos.filter(t => !t.codigoBaseAtp && (!t.ctBases || t.ctBases.length === 0)).length})`}
-                  {selectedBaseFilter !== 'all' && selectedBaseFilter !== 'none' && (() => {
-                    const found = availableBases.find(b => b.ctCodigo === selectedBaseFilter);
-                    const count = tecnicos.filter(t => t.codigoBaseAtp === selectedBaseFilter || t.ctBases?.includes(selectedBaseFilter)).length;
-                    return found ? `Base ${found.ctCodigo} - ${found.nomeAtp} (${count})` : `Base: ${selectedBaseFilter} (${count})`;
-                  })()}
-                </span>
-              </div>
-              <ChevronDown 
-                size={14} 
-                className={`text-light-text-muted dark:text-text-muted transition-transform duration-200 shrink-0 ${
-                  isBaseFilterDropdownOpen ? 'rotate-180 text-primary' : ''
-                }`} 
-              />
-            </button>
-
-            {isBaseFilterDropdownOpen && (
-              <div className="absolute left-0 mt-2 z-50 w-full min-w-[280px] max-h-64 overflow-y-auto bg-light-surface/95 dark:bg-surface/95 border border-light-borderStrong dark:border-white/15 rounded-2xl p-1.5 shadow-2xl backdrop-blur-2xl ring-1 ring-black/5 dark:ring-white/10 animate-in zoom-in-95 slide-in-from-top-2 duration-150 space-y-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedBaseFilter('all');
-                    setIsBaseFilterDropdownOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left text-xs transition-all cursor-pointer ${
-                    selectedBaseFilter === 'all'
-                      ? 'bg-primary/20 text-primary font-bold shadow-xs'
-                      : 'text-light-text-main dark:text-text-main hover:bg-light-surface-elevated dark:hover:bg-white/10 hover:text-primary'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <Building2 size={14} className="text-primary shrink-0" />
-                    <span>Todas as Bases ({tecnicos.length})</span>
-                  </div>
-                  {selectedBaseFilter === 'all' && <Check size={14} className="text-primary shrink-0" />}
-                </button>
-
-                {availableBases.map((b) => {
-                  const count = tecnicos.filter(t => t.codigoBaseAtp === b.ctCodigo || t.ctBases?.includes(b.ctCodigo)).length;
-                  const isSelected = selectedBaseFilter === b.ctCodigo;
-                  return (
-                    <button
-                      key={b.ctCodigo}
-                      type="button"
-                      onClick={() => {
-                        setSelectedBaseFilter(b.ctCodigo);
-                        setIsBaseFilterDropdownOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left text-xs transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-primary/20 text-primary font-bold shadow-xs'
-                          : 'text-light-text-main dark:text-text-main hover:bg-light-surface-elevated dark:hover:bg-white/10 hover:text-primary'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 truncate pr-2">
-                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-semibold">{b.ctCodigo}</span>
-                        <span className="truncate">{b.nomeAtp} ({count})</span>
-                      </div>
-                      {isSelected && <Check size={14} className="text-primary shrink-0" />}
-                    </button>
-                  );
-                })}
-
-                {tecnicos.some(t => !t.codigoBaseAtp && (!t.ctBases || t.ctBases.length === 0)) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedBaseFilter('none');
-                      setIsBaseFilterDropdownOpen(false);
-                    }}
-                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left text-xs transition-all cursor-pointer ${
-                      selectedBaseFilter === 'none'
-                        ? 'bg-primary/20 text-primary font-bold shadow-xs'
-                        : 'text-light-text-main dark:text-text-main hover:bg-light-surface-elevated dark:hover:bg-white/10 hover:text-primary'
-                    }`}
-                  >
-                    <span>Sem Base Vinculada ({tecnicos.filter(t => !t.codigoBaseAtp && (!t.ctBases || t.ctBases.length === 0)).length})</span>
-                    {selectedBaseFilter === 'none' && <Check size={14} className="text-primary shrink-0" />}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="relative w-full sm:w-64">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-light-text-muted dark:text-text-muted pointer-events-none" size={15} />
-            <input 
-              type="text" 
-              placeholder="Buscar por nome, matrícula, CC..."
-              className="w-full glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full pl-10 pr-4 py-2.5 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner placeholder:text-light-text-muted dark:placeholder:text-text-muted/60"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-          </div>
+        <div className="flex flex-wrap items-center gap-2.5 justify-end shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsRelatorioAcessosOpen(true)}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 hover:border-primary transition-all cursor-pointer shadow-xs shrink-0"
+            title="Gerar relatório de acessos de técnicos e supervisores por período"
+          >
+            <FileText size={15} />
+            <span>Relatório de Acessos</span>
+          </button>
 
           <Button 
             variant="primary"
@@ -615,6 +618,379 @@ export default function TecnicosManager() {
             Criar usuário
           </Button>
         </div>
+      </div>
+
+      {/* Barra de Filtros Bento (Status, Perfil, Supervisão, Base ATP e Busca) */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        {/* 1. Filtro de Status Detalhado (Oculta Inativos por padrão) */}
+        <div className="relative w-full sm:w-44">
+          {isStatusFilterDropdownOpen && (
+            <div
+              className="fixed inset-0 z-40"
+              onClick={() => setIsStatusFilterDropdownOpen(false)}
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => setIsStatusFilterDropdownOpen(!isStatusFilterDropdownOpen)}
+            className="w-full flex items-center justify-between glass-bento border border-light-border/60 dark:border-white/10 rounded-full pl-3.5 pr-4 py-2.5 text-xs text-light-text-main dark:text-text-main focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all cursor-pointer shadow-sm select-none"
+          >
+            <div className="flex items-center gap-2 truncate pr-1">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${
+                selectedStatusFilter === 'ativos' || selectedStatusFilter === 'Ativo'
+                  ? 'bg-emerald-500'
+                  : selectedStatusFilter === 'Emprestado'
+                    ? 'bg-sky-500'
+                    : selectedStatusFilter === 'Férias'
+                      ? 'bg-amber-500'
+                      : selectedStatusFilter === 'Afastado'
+                        ? 'bg-orange-500'
+                        : selectedStatusFilter === 'inativos'
+                          ? 'bg-rose-500'
+                          : 'bg-slate-400'
+              }`} />
+              <span className="truncate font-semibold">
+                {selectedStatusFilter === 'ativos' && `Ativos (${countAtivos})`}
+                {selectedStatusFilter === 'Ativo' && `Ativo (${countAtivoPuro})`}
+                {selectedStatusFilter === 'Emprestado' && `Emprestado (${countEmprestado})`}
+                {selectedStatusFilter === 'Férias' && `Férias (${countFerias})`}
+                {selectedStatusFilter === 'Afastado' && `Afastado (${countAfastado})`}
+                {selectedStatusFilter === 'inativos' && `Inativos (${countInativos})`}
+                {selectedStatusFilter === 'todos' && `Todos (${tecnicos.length})`}
+              </span>
+            </div>
+            <ChevronDown
+              size={14}
+              className={`text-light-text-muted dark:text-text-muted transition-transform duration-200 shrink-0 ${
+                isStatusFilterDropdownOpen ? 'rotate-180 text-primary' : ''
+              }`}
+            />
+          </button>
+
+          {isStatusFilterDropdownOpen && (
+            <div className="absolute left-0 mt-2 z-50 w-full min-w-[215px] bg-light-surface/95 dark:bg-surface/95 border border-light-borderStrong dark:border-white/15 rounded-2xl p-1.5 shadow-2xl backdrop-blur-2xl ring-1 ring-black/5 dark:ring-white/10 animate-in zoom-in-95 slide-in-from-top-2 duration-150 space-y-1">
+              {[
+                { value: 'ativos' as const, label: `Ativos · Geral (${countAtivos})`, dot: 'bg-emerald-500' },
+                { value: 'Ativo' as const, label: `Ativo (${countAtivoPuro})`, dot: 'bg-emerald-400' },
+                { value: 'Emprestado' as const, label: `Emprestado (${countEmprestado})`, dot: 'bg-sky-500' },
+                { value: 'Férias' as const, label: `Férias (${countFerias})`, dot: 'bg-amber-500' },
+                { value: 'Afastado' as const, label: `Afastado (${countAfastado})`, dot: 'bg-orange-500' },
+                { value: 'inativos' as const, label: `Inativos (${countInativos})`, dot: 'bg-rose-500' },
+                { value: 'todos' as const, label: `Todos (${tecnicos.length})`, dot: 'bg-slate-400' }
+              ].map((opt, idx) => (
+                <React.Fragment key={opt.value}>
+                  {(idx === 1 || idx === 5) && (
+                    <div className="my-1 border-t border-light-border/50 dark:border-white/10" />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedStatusFilter(opt.value);
+                      setIsStatusFilterDropdownOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-left text-xs transition-all cursor-pointer ${
+                      selectedStatusFilter === opt.value
+                        ? 'bg-primary/20 text-primary font-bold shadow-xs'
+                        : 'text-light-text-main dark:text-text-main hover:bg-light-surface-elevated dark:hover:bg-white/10 hover:text-primary'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${opt.dot}`} />
+                      <span>{opt.label}</span>
+                    </div>
+                    {selectedStatusFilter === opt.value && <Check size={14} className="text-primary shrink-0" />}
+                  </button>
+                </React.Fragment>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 2. Filtro de Perfil / Role */}
+        <div className="relative w-full sm:w-48">
+          {isRoleFilterDropdownOpen && (
+            <div
+              className="fixed inset-0 z-40"
+              onClick={() => setIsRoleFilterDropdownOpen(false)}
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => setIsRoleFilterDropdownOpen(!isRoleFilterDropdownOpen)}
+            className="w-full flex items-center justify-between glass-bento border border-light-border/60 dark:border-white/10 rounded-full pl-3.5 pr-4 py-2.5 text-xs text-light-text-main dark:text-text-main focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all cursor-pointer shadow-sm select-none"
+          >
+            <div className="flex items-center gap-2 truncate pr-1">
+              <Shield size={14} className="text-primary shrink-0" />
+              <span className="truncate font-semibold">
+                {selectedRoleFilter === 'all' && `Todos os Perfis (${tecnicosPorStatus.length})`}
+                {selectedRoleFilter === 'PADRAO' && `Técnico (${roleCounts.PADRAO})`}
+                {selectedRoleFilter === 'ADMINISTRADOR' && `Supervisor (${roleCounts.ADMINISTRADOR})`}
+                {selectedRoleFilter === 'MODERADOR' && `Moderador (${roleCounts.MODERADOR})`}
+              </span>
+            </div>
+            <ChevronDown
+              size={14}
+              className={`text-light-text-muted dark:text-text-muted transition-transform duration-200 shrink-0 ${
+                isRoleFilterDropdownOpen ? 'rotate-180 text-primary' : ''
+              }`}
+            />
+          </button>
+
+          {isRoleFilterDropdownOpen && (
+            <div className="absolute left-0 mt-2 z-50 w-full min-w-[235px] bg-light-surface/95 dark:bg-surface/95 border border-light-borderStrong dark:border-white/15 rounded-2xl p-1.5 shadow-2xl backdrop-blur-2xl ring-1 ring-black/5 dark:ring-white/10 animate-in zoom-in-95 slide-in-from-top-2 duration-150 space-y-1">
+              {[
+                { value: 'all' as const, label: `Todos os Perfis (${tecnicosPorStatus.length})`, badgeClass: 'bg-primary/15 text-primary border-primary/30', tag: 'ALL' },
+                { value: 'PADRAO' as const, label: `Técnico (${roleCounts.PADRAO})`, badgeClass: 'bg-light-buttonBg dark:bg-white/10 text-light-text-muted dark:text-text-muted border-light-border dark:border-white/15', tag: 'PADRAO' },
+                { value: 'ADMINISTRADOR' as const, label: `Supervisor (${roleCounts.ADMINISTRADOR})`, badgeClass: 'bg-purple-500/20 text-purple-400 border-purple-500/30', tag: 'ADMIN' },
+                { value: 'MODERADOR' as const, label: `Moderador (${roleCounts.MODERADOR})`, badgeClass: 'bg-amber-500/20 text-amber-400 border-amber-500/30', tag: 'MOD' }
+              ].map(opt => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    setSelectedRoleFilter(opt.value);
+                    setIsRoleFilterDropdownOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs transition-all cursor-pointer ${
+                    selectedRoleFilter === opt.value
+                      ? 'bg-primary/20 text-primary font-bold shadow-xs'
+                      : 'text-light-text-main dark:text-text-main hover:bg-light-surface-elevated dark:hover:bg-white/10 hover:text-primary'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 truncate pr-2">
+                    <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase tracking-wider shrink-0 ${opt.badgeClass}`}>
+                      {opt.tag}
+                    </span>
+                    <span className="truncate">{opt.label}</span>
+                  </div>
+                  {selectedRoleFilter === opt.value && <Check size={14} className="text-primary shrink-0" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 3. Filtro de Supervisão */}
+        <div className="relative w-full sm:w-56">
+          {isSupervisorFilterDropdownOpen && (
+            <div
+              className="fixed inset-0 z-40"
+              onClick={() => setIsSupervisorFilterDropdownOpen(false)}
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => setIsSupervisorFilterDropdownOpen(!isSupervisorFilterDropdownOpen)}
+            className="w-full flex items-center justify-between glass-bento border border-light-border/60 dark:border-white/10 rounded-full pl-3.5 pr-4 py-2.5 text-xs text-light-text-main dark:text-text-main focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all cursor-pointer shadow-sm select-none"
+          >
+            <div className="flex items-center gap-2 truncate pr-1">
+              <UserCheck size={14} className="text-primary shrink-0" />
+              <span className="truncate font-semibold">
+                {selectedSupervisorFilter === 'all' && `Todas Supervisões (${tecnicosPorStatus.length})`}
+                {selectedSupervisorFilter === 'none' && `Sem Supervisão (${countSemSupervisao})`}
+                {selectedSupervisorFilter !== 'all' && selectedSupervisorFilter !== 'none' && (() => {
+                  const found = availableSupervisores.find(s => s.key === selectedSupervisorFilter);
+                  return found ? `${found.label} (${found.count})` : toTitleCase(selectedSupervisorFilter);
+                })()}
+              </span>
+            </div>
+            <ChevronDown
+              size={14}
+              className={`text-light-text-muted dark:text-text-muted transition-transform duration-200 shrink-0 ${
+                isSupervisorFilterDropdownOpen ? 'rotate-180 text-primary' : ''
+              }`}
+            />
+          </button>
+
+          {isSupervisorFilterDropdownOpen && (
+            <div className="absolute left-0 mt-2 z-50 w-full min-w-[270px] max-h-64 overflow-y-auto bg-light-surface/95 dark:bg-surface/95 border border-light-borderStrong dark:border-white/15 rounded-2xl p-1.5 shadow-2xl backdrop-blur-2xl ring-1 ring-black/5 dark:ring-white/10 animate-in zoom-in-95 slide-in-from-top-2 duration-150 space-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSupervisorFilter('all');
+                  setIsSupervisorFilterDropdownOpen(false);
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left text-xs transition-all cursor-pointer ${
+                  selectedSupervisorFilter === 'all'
+                    ? 'bg-primary/20 text-primary font-bold shadow-xs'
+                    : 'text-light-text-main dark:text-text-main hover:bg-light-surface-elevated dark:hover:bg-white/10 hover:text-primary'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <UserCheck size={14} className="text-primary shrink-0" />
+                  <span>Todas as Supervisões ({tecnicosPorStatus.length})</span>
+                </div>
+                {selectedSupervisorFilter === 'all' && <Check size={14} className="text-primary shrink-0" />}
+              </button>
+
+              {availableSupervisores.map((sup) => {
+                const isSelected = selectedSupervisorFilter === sup.key;
+                return (
+                  <button
+                    key={sup.key}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSupervisorFilter(sup.key);
+                      setIsSupervisorFilterDropdownOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left text-xs transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-primary/20 text-primary font-bold shadow-xs'
+                        : 'text-light-text-main dark:text-text-main hover:bg-light-surface-elevated dark:hover:bg-white/10 hover:text-primary'
+                    }`}
+                  >
+                    <span className="truncate pr-2">{sup.label} ({sup.count})</span>
+                    {isSelected && <Check size={14} className="text-primary shrink-0" />}
+                  </button>
+                );
+              })}
+
+              {countSemSupervisao > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSupervisorFilter('none');
+                    setIsSupervisorFilterDropdownOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left text-xs transition-all cursor-pointer ${
+                    selectedSupervisorFilter === 'none'
+                      ? 'bg-primary/20 text-primary font-bold shadow-xs'
+                      : 'text-light-text-main dark:text-text-main hover:bg-light-surface-elevated dark:hover:bg-white/10 hover:text-primary'
+                  }`}
+                >
+                  <span>Sem Supervisão ({countSemSupervisao})</span>
+                  {selectedSupervisorFilter === 'none' && <Check size={14} className="text-primary shrink-0" />}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 4. Filtro de Base ATP Customizado Bento */}
+        <div className="relative w-full sm:w-56">
+          {isBaseFilterDropdownOpen && (
+            <div 
+              className="fixed inset-0 z-40" 
+              onClick={() => setIsBaseFilterDropdownOpen(false)} 
+            />
+          )}
+
+          <button
+            type="button"
+            onClick={() => setIsBaseFilterDropdownOpen(!isBaseFilterDropdownOpen)}
+            className="w-full flex items-center justify-between glass-bento border border-light-border/60 dark:border-white/10 rounded-full pl-3.5 pr-4 py-2.5 text-xs text-light-text-main dark:text-text-main focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all cursor-pointer shadow-sm select-none"
+          >
+            <div className="flex items-center gap-2 truncate pr-1">
+              <Building2 size={15} className="text-primary shrink-0" />
+              <span className="truncate font-semibold">
+                {selectedBaseFilter === 'all' && `Todas as Bases (${tecnicosPorStatus.length})`}
+                {selectedBaseFilter === 'none' && `Sem Base Vinculada (${tecnicosPorStatus.filter(t => !t.codigoBaseAtp && (!t.ctBases || t.ctBases.length === 0)).length})`}
+                {selectedBaseFilter !== 'all' && selectedBaseFilter !== 'none' && (() => {
+                  const found = availableBases.find(b => b.ctCodigo === selectedBaseFilter);
+                  const count = tecnicosPorStatus.filter(t => t.codigoBaseAtp === selectedBaseFilter || t.ctBases?.includes(selectedBaseFilter)).length;
+                  return found ? `Base ${found.ctCodigo} - ${found.nomeAtp} (${count})` : `Base: ${selectedBaseFilter} (${count})`;
+                })()}
+              </span>
+            </div>
+            <ChevronDown 
+              size={14} 
+              className={`text-light-text-muted dark:text-text-muted transition-transform duration-200 shrink-0 ${
+                isBaseFilterDropdownOpen ? 'rotate-180 text-primary' : ''
+              }`} 
+            />
+          </button>
+
+          {isBaseFilterDropdownOpen && (
+            <div className="absolute left-0 mt-2 z-50 w-full min-w-[280px] max-h-64 overflow-y-auto bg-light-surface/95 dark:bg-surface/95 border border-light-borderStrong dark:border-white/15 rounded-2xl p-1.5 shadow-2xl backdrop-blur-2xl ring-1 ring-black/5 dark:ring-white/10 animate-in zoom-in-95 slide-in-from-top-2 duration-150 space-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedBaseFilter('all');
+                  setIsBaseFilterDropdownOpen(false);
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left text-xs transition-all cursor-pointer ${
+                  selectedBaseFilter === 'all'
+                    ? 'bg-primary/20 text-primary font-bold shadow-xs'
+                    : 'text-light-text-main dark:text-text-main hover:bg-light-surface-elevated dark:hover:bg-white/10 hover:text-primary'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <Building2 size={14} className="text-primary shrink-0" />
+                  <span>Todas as Bases ({tecnicosPorStatus.length})</span>
+                </div>
+                {selectedBaseFilter === 'all' && <Check size={14} className="text-primary shrink-0" />}
+              </button>
+
+              {availableBases.map((b) => {
+                const count = tecnicosPorStatus.filter(t => t.codigoBaseAtp === b.ctCodigo || t.ctBases?.includes(b.ctCodigo)).length;
+                const isSelected = selectedBaseFilter === b.ctCodigo;
+                return (
+                  <button
+                    key={b.ctCodigo}
+                    type="button"
+                    onClick={() => {
+                      setSelectedBaseFilter(b.ctCodigo);
+                      setIsBaseFilterDropdownOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left text-xs transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-primary/20 text-primary font-bold shadow-xs'
+                        : 'text-light-text-main dark:text-text-main hover:bg-light-surface-elevated dark:hover:bg-white/10 hover:text-primary'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 truncate pr-2">
+                      <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-semibold">{b.ctCodigo}</span>
+                      <span className="truncate">{b.nomeAtp} ({count})</span>
+                    </div>
+                    {isSelected && <Check size={14} className="text-primary shrink-0" />}
+                  </button>
+                );
+              })}
+
+              {tecnicosPorStatus.some(t => !t.codigoBaseAtp && (!t.ctBases || t.ctBases.length === 0)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedBaseFilter('none');
+                    setIsBaseFilterDropdownOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left text-xs transition-all cursor-pointer ${
+                    selectedBaseFilter === 'none'
+                      ? 'bg-primary/20 text-primary font-bold shadow-xs'
+                      : 'text-light-text-main dark:text-text-main hover:bg-light-surface-elevated dark:hover:bg-white/10 hover:text-primary'
+                  }`}
+                >
+                  <span>Sem Base Vinculada ({tecnicosPorStatus.filter(t => !t.codigoBaseAtp && (!t.ctBases || t.ctBases.length === 0)).length})</span>
+                  {selectedBaseFilter === 'none' && <Check size={14} className="text-primary shrink-0" />}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 5. Busca Textual + Limpar Filtros */}
+        <div className="relative flex-1 min-w-[220px]">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-light-text-muted dark:text-text-muted pointer-events-none" size={15} />
+          <input 
+            type="text" 
+            placeholder="Buscar por nome, matrícula, CC..."
+            className="w-full glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full pl-10 pr-4 py-2.5 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner placeholder:text-light-text-muted dark:placeholder:text-text-muted/60"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+        </div>
+
+        {hasCustomFilters && (
+          <button
+            type="button"
+            onClick={clearAllFilters}
+            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-full text-xs font-semibold border border-light-border/60 dark:border-white/10 bg-light-surface-elevated/60 dark:bg-white/5 text-light-text-muted dark:text-text-muted hover:text-primary hover:border-primary/40 transition-all cursor-pointer shrink-0"
+            title="Restaurar filtros para o padrão (Ativos)"
+          >
+            <RotateCcw size={13} />
+            <span>Limpar</span>
+          </button>
+        )}
       </div>
 
       {/* Tabela de Usuários */}
@@ -707,7 +1083,7 @@ export default function TecnicosManager() {
                         {isModerador && (
                           <button 
                             onClick={() => handleDelete(t.idTecnico)} 
-                            disabled={t.matricula === '72916' || t.role === 'MODERADOR'}
+                            disabled={t.role === 'MODERADOR' || t.role === 'ADMINISTRADOR'}
                             className="p-1.5 rounded-xl bg-light-buttonBg dark:bg-buttonBg border border-light-border dark:border-white/10 text-light-text-muted dark:text-text-muted hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-400 transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed" 
                             title="Excluir Usuário"
                           >
@@ -829,7 +1205,7 @@ export default function TecnicosManager() {
                   <label className="text-xs font-semibold text-light-text-muted dark:text-text-muted uppercase tracking-wider">Matrícula</label>
                   <input 
                     required
-                    disabled={selectedTecnico?.matricula === '72916'}
+                    disabled={selectedTecnico?.role === 'MODERADOR' || selectedTecnico?.role === 'ADMINISTRADOR'}
                     type="text" 
                     className="w-full glass-bento border border-light-border/60 dark:border-white/10 rounded-full px-5 py-2.5 text-sm font-mono text-light-text-main dark:text-text-main placeholder:text-light-text-muted dark:placeholder:text-text-muted/60 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner disabled:opacity-50 disabled:cursor-not-allowed"
                     value={matricula}
@@ -1384,6 +1760,12 @@ export default function TecnicosManager() {
       </div>,
       document.body
     )}
+
+    {/* Modal de Relatório de Acessos de Técnicos e Supervisores */}
+    <ModalRelatorioAcessosTecnicos 
+      isOpen={isRelatorioAcessosOpen}
+      onClose={() => setIsRelatorioAcessosOpen(false)}
+    />
   </>
 );
 

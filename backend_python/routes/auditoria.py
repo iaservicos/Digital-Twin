@@ -9,12 +9,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Auditoria & Controle de Acessos"])
 
 def check_moderador_permission(current_user: Dict[str, Any]):
-    """Garante que apenas usuários com perfil MODERADOR (ou conta do Márcio) tenham acesso aos logs de auditoria."""
+    """Garante que apenas usuários com perfil MODERADOR (Analistas / Dev / TI) tenham acesso aos logs de auditoria."""
     user_role = (current_user.get("role") or "").upper()
     user_cargo = (current_user.get("cargo") or "").upper()
-    sub = str(current_user.get("sub") or "").strip()
     
-    if user_role != "MODERADOR" and "MODERADOR" not in user_cargo and sub != "72916":
+    if user_role not in ("MODERADOR", "ROLE_MODERADOR") and "MODERADOR" not in user_cargo:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Acesso restrito exclusivamente ao perfil Moderador."

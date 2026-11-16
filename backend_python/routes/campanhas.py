@@ -57,7 +57,8 @@ def get_campanha_ativa():
                 cur.execute("""
                     SELECT count(DISTINCT t.id_tecnico) as total 
                     FROM tb_tecnico t 
-                    WHERE t.status_colaborador IN ('Ativo', 'Emprestado') AND t.matricula != '72916';
+                    WHERE t.status_colaborador IN ('Ativo', 'Emprestado') 
+                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN');
                 """)
                 r_total = cur.fetchone()
                 if r_total and r_total["total"]:
@@ -70,7 +71,7 @@ def get_campanha_ativa():
                     WHERE a.mes_ano BETWEEN %s AND %s 
                       AND a.total_chamados > 0 
                       AND t.status_colaborador IN ('Ativo', 'Emprestado') 
-                      AND t.matricula != '72916';
+                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN');
                 """, (d_ini, d_fim))
                 r_ativos = cur.fetchone()
                 if r_ativos and r_ativos["ativos"]:
@@ -79,7 +80,8 @@ def get_campanha_ativa():
                 cur.execute("""
                     SELECT count(DISTINCT t.id_tecnico) as total 
                     FROM tb_tecnico t 
-                    WHERE t.status_colaborador IN ('Ativo', 'Emprestado') AND t.matricula != '72916';
+                    WHERE t.status_colaborador IN ('Ativo', 'Emprestado') 
+                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN');
                 """)
                 r_total = cur.fetchone()
                 if r_total and r_total["total"]:
@@ -91,7 +93,7 @@ def get_campanha_ativa():
                     JOIN tb_tecnico t ON t.id_tecnico = a.id_tecnico
                     WHERE a.total_chamados > 0 
                       AND t.status_colaborador IN ('Ativo', 'Emprestado') 
-                      AND t.matricula != '72916';
+                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN');
                 """)
                 r_ativos = cur.fetchone()
                 if r_ativos and r_ativos["ativos"]:

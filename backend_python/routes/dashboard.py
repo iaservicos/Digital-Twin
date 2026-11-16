@@ -134,7 +134,7 @@ def get_ranking(
                      AND UPPER(c.cargo) NOT LIKE '%%GERENTE%%' 
                      AND UPPER(c.cargo) NOT LIKE '%%LIDER%%'
                  ))
-                 AND UPPER(c.matricula) NOT IN ('ADMIN', '72916-SUP', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP')
+                 AND UPPER(c.matricula) NOT IN ('ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP')
             LEFT JOIN tb_colaborador g ON g.id_colaborador = c.id_gestor
             LEFT JOIN tb_colaborador ge ON ge.id_colaborador = c.id_gestor_emprestimo
             LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(c.ct_codigo_emprestimo, c.ct_codigo_base)
@@ -402,7 +402,7 @@ def export_ranking_xlsx(
                      AND UPPER(c.cargo) NOT LIKE '%%GERENTE%%' 
                      AND UPPER(c.cargo) NOT LIKE '%%LIDER%%'
                  ))
-                 AND UPPER(c.matricula) NOT IN ('ADMIN', '72916-SUP', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP')
+                 AND UPPER(c.matricula) NOT IN ('ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP')
             LEFT JOIN tb_colaborador g ON g.id_colaborador = c.id_gestor
             LEFT JOIN tb_colaborador ge ON ge.id_colaborador = c.id_gestor_emprestimo
             LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(c.ct_codigo_emprestimo, c.ct_codigo_base)

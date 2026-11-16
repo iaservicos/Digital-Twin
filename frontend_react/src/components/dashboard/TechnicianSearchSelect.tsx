@@ -59,7 +59,7 @@ export const TechnicianSearchSelect: React.FC<TechnicianSearchSelectProps> = ({
 
         // 4. Excluir contas de sistema/admin
         const mat = String(tec.matricula || '').toUpperCase();
-        if (['ADMIN', '72916-SUP', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP'].includes(mat)) return false;
+        if (['ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP'].includes(mat)) return false;
 
         const nome = (tec.tecnico || tec.nomeCompleto || '').toUpperCase();
         if (nome.includes('ADMINISTRADOR MASTER')) return false;

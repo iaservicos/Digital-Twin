@@ -1,6 +1,9 @@
 import logging
+import io
+from datetime import datetime, date
 from typing import Optional, List, Dict, Any, Tuple
 from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from backend_python.core.database import get_db_cursor
 from backend_python.core.security import hash_password, get_current_user, validate_password_complexity, SENHA_PADRAO_SISTEMA
@@ -208,7 +211,7 @@ def list_tecnicos(
                     AND UPPER(t.cargo) NOT LIKE '%%GERENTE%%' 
                     AND UPPER(t.cargo) NOT LIKE '%%LIDER%%'
                 ))
-                AND UPPER(t.matricula) NOT IN ('ADMIN', '72916-SUP', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP')
+                AND UPPER(t.matricula) NOT IN ('ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP')
             )""")
         
         if conditions:
@@ -506,14 +509,14 @@ def update_tecnico(id_tecnico: int, request: TecnicoUpdateRequest, current_user:
             updates.append("celular_corporativo = %s")
             params.append(request.celularCorporativo.strip() if request.celularCorporativo else None)
 
-        # Proteção permanente da conta do moderador Márcio (72916)
-        cur.execute("SELECT matricula FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
+        # Proteção permanente de contas com perfil de Moderador ou Administrador
+        cur.execute("SELECT matricula, role FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
         tec_rec = cur.fetchone()
-        if tec_rec and str(tec_rec.get("matricula", "")).strip() == "72916":
+        if tec_rec and str(tec_rec.get("role", "")).upper() in ("MODERADOR", "ADMINISTRADOR", "ADMIN"):
             if request.statusColaborador in ("Inativo", "Afastado") or (request.ativo is False):
                 raise HTTPException(
                     status_code=403,
-                    detail="Operação não permitida: A conta do moderador (72916) é protegida e não pode ser inativada."
+                    detail="Operação não permitida: Contas com perfil de Moderador ou Administrador são protegidas e não podem ser inativadas."
                 )
 
         if updates:
@@ -564,13 +567,13 @@ def delete_tecnico(id_tecnico: int, current_user: Dict[str, Any] = Depends(get_c
             detail="Operação não permitida: Apenas moderadores podem excluir colaboradores. Para inativar, altere o status para 'Inativo'."
         )
     with get_db_cursor(commit=True) as cur:
-        # Proteção permanente da conta do moderador Márcio (72916)
-        cur.execute("SELECT matricula FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
+        # Proteção permanente de contas com perfil de Moderador ou Administrador
+        cur.execute("SELECT matricula, role FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
         t_row = cur.fetchone()
-        if t_row and str(t_row.get("matricula", "")).strip() == "72916":
+        if t_row and str(t_row.get("role", "")).upper() in ("MODERADOR", "ADMINISTRADOR", "ADMIN"):
             raise HTTPException(
                 status_code=403,
-                detail="Operação não permitida: A conta do moderador (72916) é permanentemente protegida contra exclusão."
+                detail="Operação não permitida: Contas com perfil de Moderador ou Administrador são permanentemente protegidas contra exclusão."
             )
         matricula = str(t_row.get("matricula", "")).strip() if t_row else None
 
@@ -698,3 +701,599 @@ def list_bases(idSupervisor: Optional[int] = Query(None), current_user: Dict[str
             }
             for r in rows
         ]
+
+@router.get("/tecnicos/relatorio-acessos")
+def get_relatorio_acessos(
+    dataInicio: Optional[str] = Query(None, description="Data inicial YYYY-MM-DD"),
+    dataFim: Optional[str] = Query(None, description="Data final YYYY-MM-DD"),
+    idCampanha: Optional[int] = Query(None, description="ID da Campanha (ativa ou encerrada)"),
+    perfil: Optional[str] = Query("TODOS", description="TODOS, OPERACAO, TECNICOS, SUPERVISORES, MODERADORES"),
+    statusAcesso: Optional[str] = Query("TODOS", description="TODOS, COM_ACESSO, SEM_ACESSO"),
+    statusColaborador: Optional[str] = Query("ATIVOS", description="ATIVOS, INATIVOS, TODOS"),
+    idSupervisor: Optional[int] = Query(None, description="Filtrar por Supervisor"),
+    codigoBaseAtp: Optional[str] = Query(None, description="Filtrar por Base ATP"),
+    busca: Optional[str] = Query(None, description="Busca textual por nome, matrícula, cidade ou base"),
+    exportar: Optional[str] = Query(None, description="Formato de exportação: xlsx"),
+    current_user: Dict[str, Any] = Depends(get_current_user)
+):
+    """
+    Relatório oficial de adesão e acessos à plataforma para a Gestão de Usuários.
+    Consulta unificada de Técnicos, Supervisores, Moderadores e Administradores com
+    suporte a filtro dinâmico por perfil, campanhas ativas, campanhas encerradas e períodos customizados.
+    """
+    try:
+        with get_db_cursor() as cur:
+            # 1. Definição do Intervalo de Período & Campanha
+            dt_ini_str = None
+            dt_fim_str = None
+            campanha_nome = "Período Personalizado"
+
+            if idCampanha:
+                cur.execute("""
+                    SELECT id_campanha, data_inicio, data_fim, ativa, duracao_meses
+                    FROM tb_campanha
+                    WHERE id_campanha = %s
+                    LIMIT 1;
+                """, (idCampanha,))
+                camp_row = cur.fetchone()
+                if camp_row:
+                    dt_ini = camp_row["data_inicio"]
+                    dt_fim = camp_row["data_fim"]
+                    dt_ini_str = dt_ini.isoformat() if hasattr(dt_ini, 'isoformat') else str(dt_ini)[:10]
+                    dt_fim_str = dt_fim.isoformat() if hasattr(dt_fim, 'isoformat') else str(dt_fim)[:10]
+                    st_camp = "Ativa" if camp_row.get("ativa") else "Encerrada"
+                    campanha_nome = f"Campanha {dt_ini_str[:7]} ({st_camp})"
+
+            if not dt_ini_str or not dt_fim_str:
+                if dataInicio and dataFim:
+                    dt_ini_str = dataInicio.strip()
+                    dt_fim_str = dataFim.strip()
+                elif dataInicio:
+                    dt_ini_str = dataInicio.strip()
+                    dt_fim_str = date.today().isoformat()
+                else:
+                    # Busca campanha ativa padrão
+                    cur.execute("""
+                        SELECT id_campanha, data_inicio, data_fim, ativa
+                        FROM tb_campanha
+                        WHERE ativa = true
+                        ORDER BY data_inicio DESC
+                        LIMIT 1;
+                    """)
+                    camp_ativa = cur.fetchone()
+                    if camp_ativa and camp_ativa.get("data_inicio") and camp_ativa.get("data_fim"):
+                        dt_ini = camp_ativa["data_inicio"]
+                        dt_fim = camp_ativa["data_fim"]
+                        dt_ini_str = dt_ini.isoformat() if hasattr(dt_ini, 'isoformat') else str(dt_ini)[:10]
+                        dt_fim_str = dt_fim.isoformat() if hasattr(dt_fim, 'isoformat') else str(dt_fim)[:10]
+                        campanha_nome = "Campanha Vigente"
+                    else:
+                        hoje = date.today()
+                        dt_ini_str = date(hoje.year, hoje.month, 1).isoformat()
+                        dt_fim_str = hoje.isoformat()
+
+            # 2. Sessões agrupadas por matrícula dentro do período (inclusivo para todos os perfis)
+            cur.execute("""
+                SELECT 
+                    UPPER(TRIM(s.matricula)) AS matricula_norm,
+                    COUNT(*) AS total_sessoes,
+                    MIN(s.login_at) AS primeiro_login,
+                    MAX(s.login_at) AS ultimo_login,
+                    COALESCE(SUM(s.duracao_segundos), 0) AS tempo_total_segundos
+                FROM tb_sessao_acesso s
+                WHERE s.login_at >= %s::date 
+                  AND s.login_at < (%s::date + interval '1 day')
+                GROUP BY UPPER(TRIM(s.matricula));
+            """, (dt_ini_str, dt_fim_str))
+            sessoes_rows = cur.fetchall()
+            sessoes_map: Dict[str, dict] = {
+                r["matricula_norm"]: r for r in sessoes_rows
+            }
+
+            # 3. Consulta unificada de colaboradores (Somente 3 roles oficiais: PADRAO=Técnico, ADMINISTRADOR=Supervisor, MODERADOR=Analista/TI)
+            # Flag is_ativo_vinculo identifica se o colaborador está ativo em operação ou inativo/desligado.
+            cur.execute("""
+                -- 1. Técnicos (Ativos e Inativos)
+                SELECT 
+                    t.id_tecnico AS id_registro,
+                    t.matricula,
+                    t.nome_completo,
+                    CASE 
+                        WHEN UPPER(COALESCE(t.role, '')) IN ('MODERADOR', 'ROLE_MODERADOR') THEN 'Moderador'
+                        WHEN UPPER(COALESCE(t.role, '')) IN ('ADMINISTRADOR', 'ADMIN', 'ROLE_ADMIN', 'SUPERVISOR', 'ROLE_SUPERVISOR') THEN 'Supervisor'
+                        ELSE 'Técnico'
+                    END AS perfil,
+                    COALESCE(t.cargo, 'Técnico de Campo') AS cargo,
+                    COALESCE(NULLIF(TRIM(t.codigo_base_atp_emprestimo), ''), NULLIF(TRIM(t.codigo_base_atp), ''), b.ct_codigo) AS codigo_base_atp,
+                    COALESCE(
+                        NULLIF(TRIM(b.cidade), ''),
+                        NULLIF(TRIM(t.cidade_uf), ''),
+                        NULLIF(TRIM(b.nome_atp), ''),
+                        NULLIF(TRIM(t.nome_base_origem), ''),
+                        NULLIF(TRIM(t.codigo_base_atp), ''),
+                        '-'
+                    ) AS cidade_raw,
+                    COALESCE(t.id_supervisor_emprestimo, t.id_supervisor, b.id_supervisor) AS id_supervisor,
+                    COALESCE(
+                        NULLIF(TRIM(s_emp.nome_completo), ''),
+                        NULLIF(TRIM(s_dir.nome_completo), ''),
+                        NULLIF(TRIM(s_base.nome_completo), ''),
+                        NULLIF(TRIM(b.supervisor), ''),
+                        'Não Atribuído'
+                    ) AS nome_supervisor_raw,
+                    (t.ativo = true AND COALESCE(t.status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado') AND t.data_demissao IS NULL) AS is_ativo_vinculo,
+                    1 AS prioridade_origem
+                FROM tb_tecnico t
+                LEFT JOIN tb_supervisor s_dir ON t.id_supervisor = s_dir.id_supervisor
+                LEFT JOIN tb_supervisor s_emp ON t.id_supervisor_emprestimo = s_emp.id_supervisor
+                LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(
+                    NULLIF(TRIM(t.codigo_base_atp_emprestimo), ''),
+                    NULLIF(TRIM(t.codigo_base_atp), ''),
+                    (SELECT tb.ct_codigo FROM tb_tecnico_base tb WHERE tb.id_tecnico = t.id_tecnico LIMIT 1)
+                )
+                LEFT JOIN tb_supervisor s_base ON b.id_supervisor = s_base.id_supervisor
+
+                UNION ALL
+
+                -- 2. Supervisores (Role: ADMINISTRADOR)
+                SELECT 
+                    sup.id_supervisor AS id_registro,
+                    sup.matricula,
+                    sup.nome_completo,
+                    CASE 
+                        WHEN UPPER(COALESCE(sup.role, '')) IN ('MODERADOR', 'ROLE_MODERADOR') THEN 'Moderador'
+                        ELSE 'Supervisor'
+                    END AS perfil,
+                    'Supervisor de Campo' AS cargo,
+                    NULL AS codigo_base_atp,
+                    'Base Central' AS cidade_raw,
+                    sup.id_supervisor,
+                    'Coordenação' AS nome_supervisor_raw,
+                    sup.ativo AS is_ativo_vinculo,
+                    2 AS prioridade_origem
+                FROM tb_supervisor sup
+
+                UNION ALL
+
+                -- 3. Moderadores (MODERADOR = Analista/TI) e Supervisores (ADMINISTRADOR) em tb_usuario
+                SELECT 
+                    u.id_usuario AS id_registro,
+                    u.matricula,
+                    u.nome_completo,
+                    CASE 
+                        WHEN UPPER(u.perfil_acesso::text) = 'MODERADOR' THEN 'Moderador'
+                        ELSE 'Supervisor'
+                    END AS perfil,
+                    CASE 
+                        WHEN UPPER(u.perfil_acesso::text) = 'MODERADOR' THEN 'Analista / TI'
+                        ELSE 'Supervisor de Campo'
+                    END AS cargo,
+                    NULL AS codigo_base_atp,
+                    CASE 
+                        WHEN UPPER(u.perfil_acesso::text) = 'MODERADOR' THEN 'Gestão Central'
+                        ELSE 'Base Central'
+                    END AS cidade_raw,
+                    NULL AS id_supervisor,
+                    CASE 
+                        WHEN UPPER(u.perfil_acesso::text) = 'MODERADOR' THEN 'Governança'
+                        ELSE 'Coordenação'
+                    END AS nome_supervisor_raw,
+                    (
+                        u.ativo = true 
+                        AND NOT EXISTS (
+                            SELECT 1 FROM tb_colaborador c 
+                            WHERE UPPER(TRIM(c.matricula)) = UPPER(TRIM(u.matricula)) 
+                              AND (c.ativo = false OR COALESCE(c.status_colaborador, 'Ativo') NOT IN ('Ativo', 'Emprestado'))
+                        )
+                    ) AS is_ativo_vinculo,
+                    3 AS prioridade_origem
+                FROM tb_usuario u
+                WHERE UPPER(u.perfil_acesso::text) IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN')
+                ORDER BY prioridade_origem DESC, nome_completo ASC;
+            """)
+            colab_rows = cur.fetchall()
+
+            def extract_first_name(raw_name: Optional[str], fallback: str = "Não Atribuído") -> str:
+                if not raw_name or not str(raw_name).strip():
+                    return fallback
+                clean = str(raw_name).strip()
+                if clean in ("Não Atribuído", "Coordenação", "Governança"):
+                    return clean
+                first = clean.split()[0]
+                return first.capitalize()
+
+            def format_city_name(raw_city: Optional[str]) -> str:
+                if not raw_city or not str(raw_city).strip() or str(raw_city).strip() == "-":
+                    return "-"
+                c = str(raw_city).strip()
+                for sep in (" - ", "/", " | "):
+                    if sep in c:
+                        part = c.split(sep)[0].strip()
+                        if len(part) >= 3:
+                            c = part
+                            break
+                preps = {"da", "de", "do", "das", "dos", "e"}
+                words = c.lower().split()
+                formatted = [
+                    w if (idx > 0 and w in preps) else w.capitalize()
+                    for idx, w in enumerate(words)
+                ]
+                return " ".join(formatted) if formatted else "-"
+
+            # 3.5 Busca apuração de elegibilidade e premiação para o período de referência
+            cur.execute("""
+                SELECT MAX(mes_ano) AS ref_mes
+                FROM tb_apuracao_mensal
+                WHERE mes_ano >= DATE_TRUNC('month', %s::date)::date
+                  AND mes_ano <= DATE_TRUNC('month', %s::date)::date
+                  AND total_chamados > 0;
+            """, (dt_ini_str, dt_fim_str))
+            ref_row = cur.fetchone()
+            ref_mes = ref_row["ref_mes"] if ref_row and ref_row.get("ref_mes") else None
+
+            if not ref_mes:
+                cur.execute("""
+                    SELECT MAX(mes_ano) AS ref_mes
+                    FROM tb_apuracao_mensal
+                    WHERE mes_ano <= DATE_TRUNC('month', %s::date)::date
+                      AND total_chamados > 0;
+                """, (dt_fim_str,))
+                ref_row2 = cur.fetchone()
+                ref_mes = ref_row2["ref_mes"] if ref_row2 and ref_row2.get("ref_mes") else None
+
+            apuracao_map: Dict[int, dict] = {}
+            if ref_mes:
+                cur.execute("""
+                    SELECT id_tecnico, total_chamados, pontuacao_total, status_elegibilidade
+                    FROM tb_apuracao_mensal
+                    WHERE mes_ano = %s;
+                """, (ref_mes,))
+                for ar in cur.fetchall():
+                    apuracao_map[int(ar["id_tecnico"])] = ar
+
+            # 4. Deduplicação por matrícula (prioridade_origem maior prevalece) e cruzamento com sessões
+            colaboradores_map: Dict[str, dict] = {}
+            for r in colab_rows:
+                mat = str(r["matricula"] or "").strip().upper()
+                if not mat or mat in colaboradores_map:
+                    continue
+
+                sess = sessoes_map.get(mat, {})
+                qtd = int(sess.get("total_sessoes", 0))
+                status_acesso = "COM_ACESSO" if qtd > 0 else "SEM_ACESSO"
+                primeiro = sess.get("primeiro_login")
+                ultimo = sess.get("ultimo_login")
+                duracao = int(sess.get("tempo_total_segundos", 0))
+
+                cidade_fmt = format_city_name(r.get("cidade_raw"))
+                sup_first_name = extract_first_name(r.get("nome_supervisor_raw"))
+
+                # Resolução de Elegibilidade e Valor do Prêmio (apenas para Técnicos)
+                elegibilidade_label = None
+                elegivel_flag = None
+                valor_premio = None
+
+                if r["perfil"] == "Técnico":
+                    ap = apuracao_map.get(int(r["id_registro"]))
+                    sem_chamados = (not ap) or (not ap.get("total_chamados")) or (int(ap["total_chamados"]) == 0)
+                    pts = 0.0 if sem_chamados else float(ap.get("pontuacao_total") or 0.0)
+                    is_el = False if sem_chamados else bool(ap.get("status_elegibilidade"))
+
+                    premio = 0.0
+                    if is_el:
+                        if pts >= 90.0:
+                            premio = 300.0
+                        elif pts >= 80.0:
+                            premio = 200.0
+                        elif pts >= 70.0:
+                            premio = 100.0
+
+                    elegivel_flag = is_el
+                    elegibilidade_label = "Elegível" if is_el else "Inelegível"
+                    valor_premio = premio
+
+                colaboradores_map[mat] = {
+                    "idRegistro": r["id_registro"],
+                    "matricula": r["matricula"],
+                    "nomeCompleto": r["nome_completo"],
+                    "perfil": r["perfil"],
+                    "cargo": r["cargo"],
+                    "codigoBaseAtp": r.get("codigo_base_atp"),
+                    "cidadeUf": cidade_fmt,
+                    "cidadeColaborador": cidade_fmt,
+                    "idSupervisor": r.get("id_supervisor"),
+                    "nomeSupervisor": sup_first_name,
+                    "qtdAcessos": qtd,
+                    "primeiroAcesso": primeiro.isoformat() if primeiro else None,
+                    "ultimoAcesso": ultimo.isoformat() if ultimo else None,
+                    "duracaoSegundos": duracao,
+                    "statusAcesso": status_acesso,
+                    "statusVinculo": "Ativo" if bool(r.get("is_ativo_vinculo")) else "Inativo",
+                    "isAtivoVinculo": bool(r.get("is_ativo_vinculo")),
+                    "elegibilidade": elegibilidade_label,
+                    "elegivel": elegivel_flag,
+                    "valorPremio": valor_premio
+                }
+
+            sc_up = (statusColaborador if isinstance(statusColaborador, str) else "ATIVOS").strip().upper()
+            if sc_up == "ATIVOS":
+                base_por_vinculo = [c for c in colaboradores_map.values() if c["isAtivoVinculo"]]
+            elif sc_up == "INATIVOS":
+                base_por_vinculo = [c for c in colaboradores_map.values() if not c["isAtivoVinculo"]]
+            else:
+                base_por_vinculo = list(colaboradores_map.values())
+
+            colaboradores = sorted(
+                base_por_vinculo,
+                key=lambda x: (0 if x["statusAcesso"] == "COM_ACESSO" else 1, -x["qtdAcessos"], (x["nomeCompleto"] or "").lower())
+            )
+
+            # 5. Cálculo dos KPIs Globais (do recorte temporal completo)
+            tecnicos_todos = [c for c in colaboradores if c["perfil"] == "Técnico"]
+            tecnicos_acessaram = [c for c in tecnicos_todos if c["statusAcesso"] == "COM_ACESSO"]
+            tot_tec_cadastrados = len(tecnicos_todos)
+            tot_tec_acessaram = len(tecnicos_acessaram)
+            taxa_adesao_tec = round((tot_tec_acessaram / tot_tec_cadastrados * 100), 1) if tot_tec_cadastrados > 0 else 0.0
+            tot_tec_sem_acesso = tot_tec_cadastrados - tot_tec_acessaram
+
+            supervisores_todos = [c for c in colaboradores if c["perfil"] == "Supervisor"]
+            supervisores_acessaram = [c for c in supervisores_todos if c["statusAcesso"] == "COM_ACESSO"]
+            tot_sup_cadastrados = len(supervisores_todos)
+            tot_sup_acessaram = len(supervisores_acessaram)
+            taxa_adesao_sup = round((tot_sup_acessaram / tot_sup_cadastrados * 100), 1) if tot_sup_cadastrados > 0 else 0.0
+            tot_sup_sem_acesso = tot_sup_cadastrados - tot_sup_acessaram
+
+            moderadores_todos = [c for c in colaboradores if c["perfil"] == "Moderador"]
+            moderadores_acessaram = [c for c in moderadores_todos if c["statusAcesso"] == "COM_ACESSO"]
+            tot_mod_cadastrados = len(moderadores_todos)
+            tot_mod_acessaram = len(moderadores_acessaram)
+            taxa_adesao_mod = round((tot_mod_acessaram / tot_mod_cadastrados * 100), 1) if tot_mod_cadastrados > 0 else 0.0
+            tot_mod_sem_acesso = tot_mod_cadastrados - tot_mod_acessaram
+
+            total_sessoes_geral = sum(c["qtdAcessos"] for c in colaboradores)
+
+            # 6. Aplicação de Filtros Opcionais de Listagem
+            itens_filtrados = colaboradores
+
+            if perfil and perfil.upper() != "TODOS":
+                p_up = perfil.upper()
+                if p_up in ("OPERACAO", "TECNICOS_E_SUPERVISORES"):
+                    itens_filtrados = [c for c in itens_filtrados if c["perfil"] in ("Técnico", "Supervisor")]
+                elif p_up in ("TECNICOS", "TECNICO"):
+                    itens_filtrados = [c for c in itens_filtrados if c["perfil"] == "Técnico"]
+                elif p_up in ("SUPERVISORES", "SUPERVISOR"):
+                    itens_filtrados = [c for c in itens_filtrados if c["perfil"] == "Supervisor"]
+                elif p_up in ("MODERADORES", "MODERADOR", "ADMINS"):
+                    itens_filtrados = [c for c in itens_filtrados if c["perfil"] == "Moderador"]
+
+            if statusAcesso and statusAcesso.upper() != "TODOS":
+                st_norm = "COM_ACESSO" if statusAcesso.upper() in ("COM_ACESSO", "ACESSARAM") else "SEM_ACESSO"
+                itens_filtrados = [c for c in itens_filtrados if c["statusAcesso"] == st_norm]
+
+            if idSupervisor:
+                itens_filtrados = [c for c in itens_filtrados if c["idSupervisor"] == idSupervisor]
+
+            if codigoBaseAtp and codigoBaseAtp.strip():
+                cb_norm = codigoBaseAtp.strip().upper()
+                itens_filtrados = [c for c in itens_filtrados if (c["codigoBaseAtp"] or "").strip().upper() == cb_norm]
+
+            if busca and busca.strip():
+                b = busca.strip().lower()
+                itens_filtrados = [
+                    c for c in itens_filtrados
+                    if b in (c["nomeCompleto"] or "").lower()
+                    or b in (c["matricula"] or "").lower()
+                    or b in (c["codigoBaseAtp"] or "").lower()
+                    or b in (c["cidadeUf"] or "").lower()
+                    or b in (c["nomeSupervisor"] or "").lower()
+                    or b in (c["perfil"] or "").lower()
+                ]
+
+            total_sessoes_filtrados = sum(c["qtdAcessos"] for c in itens_filtrados)
+
+            # 7. Exportação em Excel (.xlsx) se solicitada
+            if exportar and exportar.lower() == "xlsx":
+                import openpyxl
+                from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+                from openpyxl.utils import get_column_letter
+
+                wb = openpyxl.Workbook()
+
+                # --- ABA 1: RESUMO EXECUTIVO ---
+                ws_resumo = wb.active
+                ws_resumo.title = "Resumo Executivo"
+                ws_resumo.views.sheetView[0].showGridLines = True
+
+                fill_header = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
+                fill_teal = PatternFill(start_color="0D9488", end_color="0D9488", fill_type="solid")
+                fill_card = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
+                font_title = Font(name="Calibri", size=15, bold=True, color="FFFFFF")
+                font_sub = Font(name="Calibri", size=10, italic=True, color="FFFFFF")
+                font_bold = Font(name="Calibri", size=11, bold=True, color="0F172A")
+                font_regular = Font(name="Calibri", size=11, color="334155")
+                border_thin = Border(
+                    left=Side(style='thin', color='CBD5E1'),
+                    right=Side(style='thin', color='CBD5E1'),
+                    top=Side(style='thin', color='CBD5E1'),
+                    bottom=Side(style='thin', color='CBD5E1')
+                )
+
+                ws_resumo.merge_cells("A1:E2")
+                cell_title = ws_resumo["A1"]
+                cell_title.value = "RELATÓRIO DE ACESSOS À PLATAFORMA - GESTÃO DE USUÁRIOS"
+                cell_title.fill = fill_header
+                cell_title.font = font_title
+                cell_title.alignment = Alignment(horizontal="center", vertical="center")
+
+                ws_resumo.merge_cells("A3:E3")
+                cell_sub = ws_resumo["A3"]
+                perfil_label = perfil.upper() if perfil else "TODOS"
+                cell_sub.value = f"Período: {dt_ini_str} até {dt_fim_str} • {campanha_nome} • Filtro Perfil: {perfil_label} • Gerado em: {datetime.now().strftime('%d/%m/%Y %H:%M')}"
+                cell_sub.fill = fill_teal
+                cell_sub.font = font_sub
+                cell_sub.alignment = Alignment(horizontal="center", vertical="center")
+
+                kpi_data = [
+                    ("Total de Técnicos Cadastrados (Ativos)", tot_tec_cadastrados),
+                    ("Total de Técnicos que Acessaram no Período", tot_tec_acessaram),
+                    ("Taxa de Adesão dos Técnicos", f"{taxa_adesao_tec}%"),
+                    ("Técnicos que Não Acessaram no Período", tot_tec_sem_acesso),
+                    ("Total de Supervisores Cadastrados (Ativos)", tot_sup_cadastrados),
+                    ("Supervisores que Acessaram no Período", tot_sup_acessaram),
+                    ("Taxa de Adesão dos Supervisores", f"{taxa_adesao_sup}%"),
+                    ("Supervisores que Não Acessaram no Período", tot_sup_sem_acesso),
+                    ("Moderadores (Analistas / TI) Cadastrados (Ativos)", tot_mod_cadastrados),
+                    ("Moderadores (Analistas / TI) que Acessaram no Período", tot_mod_acessaram),
+                    ("Volume Total de Sessões no Recorte Selecionado", total_sessoes_filtrados),
+                    ("Total de Colaboradores no Recorte Atual", len(itens_filtrados))
+                ]
+
+                ws_resumo.cell(row=5, column=1, value="INDICADOR / MÉTRICA").font = font_bold
+                ws_resumo.cell(row=5, column=1).fill = fill_card
+                ws_resumo.cell(row=5, column=2, value="VALOR CONSOLIDADO").font = font_bold
+                ws_resumo.cell(row=5, column=2).fill = fill_card
+                ws_resumo.cell(row=5, column=1).border = border_thin
+                ws_resumo.cell(row=5, column=2).border = border_thin
+
+                for idx, (label, val) in enumerate(kpi_data, start=6):
+                    c1 = ws_resumo.cell(row=idx, column=1, value=label)
+                    c2 = ws_resumo.cell(row=idx, column=2, value=val)
+                    c1.font = font_regular
+                    c2.font = font_bold
+                    c1.border = border_thin
+                    c2.border = border_thin
+                    c2.alignment = Alignment(horizontal="center")
+
+                ws_resumo.column_dimensions["A"].width = 48
+                ws_resumo.column_dimensions["B"].width = 25
+
+                # --- ABA 2: LISTA DE COLABORADORES ---
+                ws_lista = wb.create_sheet(title="Lista de Colaboradores")
+                ws_lista.views.sheetView[0].showGridLines = True
+
+                headers = [
+                    "Matrícula", "Nome Completo", "Perfil", "Cargo",
+                    "Supervisor", "Base ATP", "Acesso",
+                    "Qtd Acessos", "Primeiro Acesso", "Último Acesso", "Tempo Conectado",
+                    "Elegibilidade", "Valor do Prêmio"
+                ]
+
+                for col_idx, h in enumerate(headers, start=1):
+                    cell = ws_lista.cell(row=1, column=col_idx, value=h)
+                    cell.fill = fill_teal
+                    cell.font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+                    cell.alignment = Alignment(horizontal="center", vertical="center")
+                    cell.border = border_thin
+
+                def format_date_br(iso_s):
+                    if not iso_s:
+                        return "-"
+                    try:
+                        dt = datetime.fromisoformat(iso_s)
+                        return dt.strftime("%d/%m/%Y %H:%M")
+                    except Exception:
+                        return str(iso_s)
+
+                def format_sec(s):
+                    if not s or s <= 0:
+                        return "0s"
+                    h = s // 3600
+                    m = (s % 3600) // 60
+                    return f"{h}h {m}m" if h > 0 else f"{m}m"
+
+                fill_green_soft = PatternFill(start_color="ECFDF5", end_color="ECFDF5", fill_type="solid")
+                fill_amber_soft = PatternFill(start_color="FFFBEB", end_color="FFFBEB", fill_type="solid")
+                fill_rose_soft = PatternFill(start_color="FFF1F2", end_color="FFF1F2", fill_type="solid")
+
+                for row_idx, colab in enumerate(itens_filtrados, start=2):
+                    st_label = "Acessou" if colab["statusAcesso"] == "COM_ACESSO" else "Não acessou"
+                    el_label = colab.get("elegibilidade") or "-"
+                    is_el = bool(colab.get("elegivel"))
+                    premio_val = colab.get("valorPremio")
+                    premio_cell = premio_val if (is_el and premio_val and premio_val > 0) else "-"
+
+                    row_data = [
+                        colab["matricula"],
+                        colab["nomeCompleto"],
+                        colab["perfil"],
+                        colab["cargo"],
+                        colab["nomeSupervisor"],
+                        colab.get("cidadeColaborador") or colab.get("cidadeUf") or "-",
+                        st_label,
+                        colab["qtdAcessos"],
+                        format_date_br(colab["primeiroAcesso"]),
+                        format_date_br(colab["ultimoAcesso"]),
+                        format_sec(colab["duracaoSegundos"]),
+                        el_label,
+                        premio_cell
+                    ]
+
+                    is_com_acesso = colab["statusAcesso"] == "COM_ACESSO"
+                    row_fill = fill_green_soft if is_com_acesso else fill_amber_soft
+
+                    for col_idx, val in enumerate(row_data, start=1):
+                        cell = ws_lista.cell(row=row_idx, column=col_idx, value=val)
+                        cell.font = font_regular
+                        cell.border = border_thin
+                        if col_idx in (1, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13):
+                            cell.alignment = Alignment(horizontal="center")
+                        if col_idx == 7:
+                            cell.fill = row_fill
+                            cell.font = Font(name="Calibri", size=11, bold=True, color="047857" if is_com_acesso else "B45309")
+                        if col_idx == 12 and el_label != "-":
+                            cell.fill = fill_green_soft if is_el else fill_rose_soft
+                            cell.font = Font(name="Calibri", size=11, bold=True, color="047857" if is_el else "BE123C")
+                        if col_idx == 13 and isinstance(val, (int, float)):
+                            cell.number_format = '[$R$-pt-BR] #,##0.00'
+                            cell.alignment = Alignment(horizontal="right")
+                            cell.font = Font(name="Calibri", size=11, bold=True, color="047857")
+
+                for col in ws_lista.columns:
+                    col_letter = get_column_letter(col[0].column)
+                    max_len = max(len(str(c.value or '')) for c in col)
+                    ws_lista.column_dimensions[col_letter].width = max(max_len + 3, 12)
+
+                stream = io.BytesIO()
+                wb.save(stream)
+                stream.seek(0)
+
+                filename = f"Relatorio_Acessos_{dt_ini_str}_a_{dt_fim_str}.xlsx"
+                return StreamingResponse(
+                    stream,
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+                )
+
+            # 8. Retorno Padrão em JSON
+            return {
+                "periodo": {
+                    "dataInicio": dt_ini_str,
+                    "dataFim": dt_fim_str,
+                    "campanhaNome": campanha_nome,
+                    "idCampanha": idCampanha
+                },
+                "kpis": {
+                    "totalTecnicosCadastrados": tot_tec_cadastrados,
+                    "totalTecnicosAcessaram": tot_tec_acessaram,
+                    "taxaAdesaoTecnicos": taxa_adesao_tec,
+                    "totalTecnicosSemAcesso": tot_tec_sem_acesso,
+                    "totalSupervisoresCadastrados": tot_sup_cadastrados,
+                    "totalSupervisoresAcessaram": tot_sup_acessaram,
+                    "taxaAdesaoSupervisores": taxa_adesao_sup,
+                    "totalSupervisoresSemAcesso": tot_sup_sem_acesso,
+                    "totalModeradoresCadastrados": tot_mod_cadastrados,
+                    "totalModeradoresAcessaram": tot_mod_acessaram,
+                    "taxaAdesaoModeradores": taxa_adesao_mod,
+                    "totalModeradoresSemAcesso": tot_mod_sem_acesso,
+                    "totalSessoesGeral": total_sessoes_geral,
+                    "totalSessoesFiltrados": total_sessoes_filtrados,
+                    "totalFiltrados": len(itens_filtrados)
+                },
+                "colaboradores": itens_filtrados
+            }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Erro ao gerar relatório de acessos na gestão de usuários: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Erro interno ao gerar relatório de acessos.")

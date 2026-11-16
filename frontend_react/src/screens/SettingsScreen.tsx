@@ -12,7 +12,9 @@ import {
   Calendar,
   Filter,
   Clock,
-  Sparkles,
+  AlertTriangle,
+  ChevronDown,
+  Check,
   CheckCircle,
   AlertCircle,
   Loader2,
@@ -289,16 +291,17 @@ export default function SettingsScreen() {
 
   const isModerador = user?.role === 'MODERADOR' || user?.cargo === 'Moderador';
 
-  // Estados de Navegação
+  // Estados de Navegação (Databricks é sempre o canal principal de ingestão)
   const defaultTab: TabType = isModerador ? 'UPLOADS' : 'TECNICOS';
   const tabParam = (searchParams.get('tab') as TabType) || defaultTab;
-  const modeParam = (searchParams.get('mode') as IngestMode) || 'planilhas';
+  const modeParam: IngestMode = searchParams.get('mode') === 'planilhas' ? 'planilhas' : 'databricks';
 
   const [activeTab, setActiveTab] = useState<TabType>(tabParam);
   const [ingestMode, setIngestMode] = useState<IngestMode>(modeParam);
+  const [isIngestSelectorOpen, setIsIngestSelectorOpen] = useState(false);
   const [recalculating, setRecalculating] = useState(false);
 
-  // Sincronizar parâmetros de URL com o estado
+  // Sincronizar parâmetros de URL com o estado (mantendo Databricks como padrão)
   useEffect(() => {
     const tab = searchParams.get('tab') as TabType;
     const mode = searchParams.get('mode') as IngestMode;
@@ -311,24 +314,37 @@ export default function SettingsScreen() {
     } else if (!isModerador) {
       setActiveTab('TECNICOS');
     }
-    if (mode && ['planilhas', 'databricks'].includes(mode)) {
-      setIngestMode(mode);
+    if (mode === 'planilhas') {
+      setIngestMode('planilhas');
+    } else {
+      setIngestMode('databricks');
     }
   }, [searchParams, isModerador]);
 
   const handleTabChange = (newTab: TabType) => {
     setActiveTab(newTab);
+    setIsIngestSelectorOpen(false);
     setSearchParams(prev => {
       prev.set('tab', newTab);
+      // Sempre retorna ao canal principal (Databricks) ao trocar de aba
+      prev.delete('mode');
       return prev;
     });
+    if (newTab === 'UPLOADS') {
+      setIngestMode('databricks');
+    }
   };
 
   const handleModeChange = (newMode: IngestMode) => {
     setIngestMode(newMode);
+    setIsIngestSelectorOpen(false);
     setSearchParams(prev => {
       prev.set('tab', 'UPLOADS');
-      prev.set('mode', newMode);
+      if (newMode === 'planilhas') {
+        prev.set('mode', 'planilhas');
+      } else {
+        prev.delete('mode');
+      }
       return prev;
     });
   };
@@ -579,7 +595,7 @@ export default function SettingsScreen() {
             </h1>
             <p className="text-light-text-muted dark:text-text-muted text-xs sm:text-sm max-w-2xl">
               {isModerador
-                ? 'Alimente a base de dados via planilhas ou sincronize com o Databricks para atualizar as pontuações e metas dos técnicos na campanha Brilha+.'
+                ? 'Sincronize os dados da campanha Brilha+ diretamente pelo Databricks (canal principal) e gerencie usuários, ciclos e acessos.'
                 : 'Consulte, crie e administre os acessos e bases dos colaboradores da sua equipe.'}
             </p>
           </div>
@@ -656,58 +672,138 @@ export default function SettingsScreen() {
       {/* Conteúdo das Abas */}
       <div>
         {activeTab === 'UPLOADS' && isModerador && (
-          <div className="space-y-6 animate-in fade-in slide-in-from-bottom-3 duration-300">
+          <div className="space-y-5 animate-in fade-in slide-in-from-bottom-3 duration-300">
 
-            {/* Seletor Enxuto de Modo de Ingestão: Planilhas vs. Databricks */}
-            <BentoCard className="flex items-center justify-between flex-wrap gap-4 p-4 shadow-sm">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-lg bg-primary/10 text-primary border border-primary/20">
-                  <Layers size={18} />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-light-text-main dark:text-text-main">Modo de Ingestão de Dados</h2>
-                  <p className="text-xs text-light-text-muted dark:text-text-muted">Selecione o canal para carregar os chamados e indicadores</p>
-                </div>
+            {/* Barra Discreta com Seletor de Canal (Databricks Principal vs. Planilhas Contingência) */}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+              <div className="flex items-center gap-2 text-xs">
+                {ingestMode === 'databricks' ? (
+                  <span className="inline-flex items-center gap-2 text-light-text-muted dark:text-text-muted">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                    <span>
+                      Canal Principal ativo: <strong className="text-light-text-main dark:text-text-main">Databricks DataLake</strong>
+                    </span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-2 text-amber-500 font-semibold">
+                    <AlertTriangle size={14} className="shrink-0" />
+                    <span>Modo de Contingência ativo: Upload Manual de Planilhas</span>
+                  </span>
+                )}
               </div>
 
-              {/* Botões Switcher */}
-              <div className="flex items-center gap-1.5 bg-light-surface-elevated/40 dark:bg-surface-elevated/40 p-1 rounded-xl border border-light-border dark:border-border">
+              {/* Seletor Bento Customizado de Canal de Ingestão */}
+              <div className="relative w-full sm:w-auto min-w-[260px]">
+                {isIngestSelectorOpen && (
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setIsIngestSelectorOpen(false)}
+                  />
+                )}
                 <button
-                  onClick={() => handleModeChange('planilhas')}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${ingestMode === 'planilhas'
-                    ? 'bg-primary text-slate-950 border-primary shadow-md shadow-primary/20'
-                    : 'border-transparent text-light-text-muted dark:text-text-muted hover:border-light-borderHover dark:hover:border-borderHover hover:bg-light-buttonBgHover dark:hover:bg-buttonBgHover hover:text-light-textHover dark:hover:text-textHover'
-                    }`}
+                  type="button"
+                  onClick={() => setIsIngestSelectorOpen(!isIngestSelectorOpen)}
+                  className="w-full flex items-center justify-between gap-3 glass-bento border border-light-border/60 dark:border-white/10 rounded-full pl-3.5 pr-4 py-2 text-xs text-light-text-main dark:text-text-main focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all cursor-pointer shadow-sm select-none"
+                  title="Alterar canal de ingestão (Contingência)"
                 >
-                  <FileSpreadsheet size={15} />
-                  Adicionar Planilhas (Excel/CSV)
-                </button>
-                <button
-                  onClick={() => handleModeChange('databricks')}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${ingestMode === 'databricks'
-                    ? 'bg-primary text-slate-950 border-primary shadow-md shadow-primary/20'
-                    : 'border-transparent text-light-text-muted dark:text-text-muted hover:border-light-borderHover dark:hover:border-borderHover hover:bg-light-buttonBgHover dark:hover:bg-buttonBgHover hover:text-light-textHover dark:hover:text-textHover'
+                  <div className="flex items-center gap-2 truncate">
+                    <Layers size={14} className="text-primary shrink-0" />
+                    <span className="text-light-text-muted dark:text-text-muted font-medium">Canal:</span>
+                    <span className="font-bold truncate">
+                      {ingestMode === 'databricks' ? 'Databricks (Principal)' : 'Planilhas (Contingência)'}
+                    </span>
+                  </div>
+                  <ChevronDown
+                    size={14}
+                    className={`text-light-text-muted dark:text-text-muted transition-transform duration-200 shrink-0 ${
+                      isIngestSelectorOpen ? 'rotate-180 text-primary' : ''
                     }`}
-                >
-                  <Server size={15} />
-                  Sincronia Databricks (DataLake)
+                  />
                 </button>
-              </div>
-            </BentoCard>
 
-            {/* MODO 1: INGESTÃO POR PLANILHAS EXCEL / CSV */}
+                {isIngestSelectorOpen && (
+                  <div className="absolute right-0 mt-2 z-50 w-full min-w-[295px] bg-light-surface/95 dark:bg-surface/95 border border-light-borderStrong dark:border-white/15 rounded-2xl p-1.5 shadow-2xl backdrop-blur-2xl ring-1 ring-black/5 dark:ring-white/10 animate-in zoom-in-95 slide-in-from-top-2 duration-150 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => handleModeChange('databricks')}
+                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left text-xs transition-all cursor-pointer ${
+                        ingestMode === 'databricks'
+                          ? 'bg-primary/20 text-primary font-bold shadow-xs'
+                          : 'text-light-text-main dark:text-text-main hover:bg-light-surface-elevated dark:hover:bg-white/10 hover:text-primary'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 pr-2">
+                        <Server size={15} className="text-primary shrink-0 mt-0.5" />
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span>Databricks DataLake</span>
+                            <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                              Principal
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-normal text-light-text-muted dark:text-text-muted mt-0.5">
+                            Sincronização oficial padrão da campanha
+                          </p>
+                        </div>
+                      </div>
+                      {ingestMode === 'databricks' && <Check size={14} className="text-primary shrink-0" />}
+                    </button>
+
+                    <div className="my-1 border-t border-light-border/50 dark:border-white/10" />
+
+                    <button
+                      type="button"
+                      onClick={() => handleModeChange('planilhas')}
+                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left text-xs transition-all cursor-pointer ${
+                        ingestMode === 'planilhas'
+                          ? 'bg-amber-500/15 text-amber-400 font-bold shadow-xs'
+                          : 'text-light-text-main dark:text-text-main hover:bg-light-surface-elevated dark:hover:bg-white/10 hover:text-amber-400'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 pr-2">
+                        <FileSpreadsheet size={15} className="text-amber-400 shrink-0 mt-0.5" />
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span>Planilhas Excel / CSV</span>
+                            <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                              Contingência
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-normal text-light-text-muted dark:text-text-muted mt-0.5">
+                            Usar apenas se a sincronia Databricks falhar
+                          </p>
+                        </div>
+                      </div>
+                      {ingestMode === 'planilhas' && <Check size={14} className="text-amber-400 shrink-0" />}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* MODO CONTINGÊNCIA (OCULTO POR PADRÃO): INGESTÃO POR PLANILHAS EXCEL / CSV */}
             {ingestMode === 'planilhas' && (
               <div className="space-y-6 animate-in fade-in duration-200">
 
-                {/* Banner Orientativo */}
-                <div className="p-4 bg-primary/10 border border-primary/20 rounded-2xl flex items-start gap-3 text-xs text-light-text-muted dark:text-text-muted">
-                  <Sparkles size={18} className="text-primary shrink-0 mt-0.5" />
-                  <div className="space-y-0.5">
-                    <strong className="text-primary font-semibold">Processamento Inteligente com Auto-Recálculo:</strong>
-                    <p className="opacity-90">
-                      Faça o upload das planilhas abaixo. Os dados serão validados, vinculados automaticamente aos técnicos e bases ATP e o motor de cálculo atualizará as pontuações dos técnicos e os indicadores da campanha.
-                    </p>
+                {/* Banner de Contingência com Retorno Direto ao Canal Principal */}
+                <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
+                  <div className="flex items-start gap-3 text-light-text-muted dark:text-text-muted">
+                    <AlertTriangle size={18} className="text-amber-400 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <strong className="text-amber-400 font-bold">Modo de Contingência Ativo (Upload Manual):</strong>
+                      <p className="opacity-90">
+                        Utilize este canal apenas caso a sincronização automática pelo Databricks apresente falha. As planilhas enviadas alimentam os mesmos cálculos oficiais da campanha.
+                      </p>
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => handleModeChange('databricks')}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-primary text-slate-950 hover:opacity-90 transition-all cursor-pointer shadow-sm shrink-0 self-start sm:self-center"
+                  >
+                    <Server size={14} />
+                    <span>Voltar para Databricks (Principal)</span>
+                  </button>
                 </div>
 
                 {/* ================================================================= */}
