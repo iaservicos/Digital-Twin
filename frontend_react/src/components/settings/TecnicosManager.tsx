@@ -1557,7 +1557,7 @@ export default function TecnicosManager() {
                           className="w-4 h-4 rounded border-light-border dark:border-border text-primary accent-primary focus:ring-primary/30 bg-light-background dark:bg-surface-elevated cursor-pointer"
                         />
                         <span className="text-sm font-medium text-light-text-main dark:text-text-main">
-                          Gerar senha padrão automaticamente ({SENHA_PADRAO_SISTEMA})
+                          Gerar senha padrão automaticamente{SENHA_PADRAO_SISTEMA ? ` (${SENHA_PADRAO_SISTEMA})` : ''}
                         </span>
                       </label>
                       
@@ -1582,7 +1582,7 @@ export default function TecnicosManager() {
                     <div className="p-4 bg-primary/10 border border-primary/20 rounded-2xl flex items-center gap-3">
                       <KeyRound size={20} className="text-primary shrink-0" />
                       <div className="text-xs text-light-text-main dark:text-text-main">
-                        <p className="font-bold">Senha Padrão do Sistema ({SENHA_PADRAO_SISTEMA})</p>
+                        <p className="font-bold">Senha Padrão do Sistema{SENHA_PADRAO_SISTEMA ? ` (${SENHA_PADRAO_SISTEMA})` : ''}</p>
                         <p className="text-[11px] text-light-text-muted dark:text-text-muted mt-0.5">
                           Supervisores não definem senhas. O colaborador cadastrado definirá sua senha pessoal obrigatória no primeiro acesso ao sistema.
                         </p>

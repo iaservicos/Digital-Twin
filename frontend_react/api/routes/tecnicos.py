@@ -125,6 +125,7 @@ class TecnicoCreateRequest(BaseModel):
     role: Optional[str] = "PADRAO"
     cpf: Optional[str] = None
     email: Optional[str] = None
+    celularCorporativo: Optional[str] = None
     senha: Optional[str] = None
     ativo: Optional[bool] = True
     statusColaborador: Optional[str] = "Ativo"
@@ -149,6 +150,7 @@ class TecnicoUpdateRequest(BaseModel):
     idSupervisorEmprestimo: Optional[int] = None
     codigoBaseAtpEmprestimo: Optional[str] = None
     email: Optional[str] = None
+    celularCorporativo: Optional[str] = None
     ctBases: Optional[List[str]] = None
 
 class ResetSenhaRequest(BaseModel):
@@ -264,7 +266,9 @@ def list_tecnicos(
 @router.post("/tecnicos")
 def create_tecnico(request: TecnicoCreateRequest, current_user: Dict[str, Any] = Depends(get_current_user)):
     try:
-        mat = request.matricula.strip()
+        mat = (request.matricula or "").strip()
+        if not mat:
+            raise HTTPException(status_code=400, detail="A matrícula do colaborador é obrigatória.")
         
         with get_db_cursor(commit=True) as cur:
             is_sup, sup_id, sup_bases = obter_contexto_supervisor(cur, current_user)
@@ -396,7 +400,18 @@ def create_tecnico(request: TecnicoCreateRequest, current_user: Dict[str, Any] =
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Erro ao cadastrar colaborador: {e}")
+        err_msg = str(e)
+        if "tb_colaborador_ct_codigo_base_fkey" in err_msg or "tb_colaborador_base_ct_codigo_fkey" in err_msg:
+            raise HTTPException(
+                status_code=400,
+                detail="Base ATP ou CT informado não está cadastrado no sistema."
+            )
+        if "unique constraint" in err_msg.lower() or "duplicate key" in err_msg.lower():
+            raise HTTPException(
+                status_code=400,
+                detail=f"Já existe um registro conflitante para a matrícula informada."
+            )
+        logger.exception("Erro ao cadastrar colaborador")
         raise HTTPException(status_code=500, detail="Erro interno ao cadastrar colaborador.")
 
 @router.put("/tecnicos/{id_tecnico}")
