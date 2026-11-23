@@ -16,6 +16,10 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      workbox: {
+        cleanupOutdatedCaches: true,
+        navigateFallbackDenylist: [/^\/api/],
+      },
       includeAssets: ['favicon.png', 'Logo/*.svg'],
       manifest: {
         name: 'Brilha Mais Positivo',
