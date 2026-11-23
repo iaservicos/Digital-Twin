@@ -220,6 +220,41 @@ def resolver_codigo_atp(cur, equipe_input: Any) -> Optional[str]:
         return str(row2["ct_codigo"])
     return val
 
+def resolver_cts_supervisor(cur, id_supervisor: Optional[int]) -> List[str]:
+    """Retorna lista distinta de ct_codigos sob gestão direta ou co-supervisão (equipe ativa)."""
+    sup_id = safe_int(id_supervisor)
+    if not sup_id:
+        return []
+    cur.execute("""
+        SELECT DISTINCT ct_codigo
+        FROM (
+            SELECT b.ct_codigo
+            FROM tb_base_atp b
+            WHERE b.id_supervisor = %s
+              AND COALESCE(b.ativa, true) = true
+              AND b.ct_codigo IS NOT NULL
+              AND TRIM(b.ct_codigo) != ''
+            UNION
+            SELECT t.codigo_base_atp AS ct_codigo
+            FROM tb_tecnico t
+            WHERE t.id_supervisor = %s
+              AND COALESCE(t.ativo, true) = true
+              AND COALESCE(t.status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado')
+              AND t.codigo_base_atp IS NOT NULL
+              AND TRIM(t.codigo_base_atp) != ''
+            UNION
+            SELECT t.codigo_base_atp_emprestimo AS ct_codigo
+            FROM tb_tecnico t
+            WHERE t.id_supervisor_emprestimo = %s
+              AND COALESCE(t.ativo, true) = true
+              AND COALESCE(t.status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado')
+              AND t.codigo_base_atp_emprestimo IS NOT NULL
+              AND TRIM(t.codigo_base_atp_emprestimo) != ''
+        ) sub
+        ORDER BY ct_codigo;
+    """, (sup_id, sup_id, sup_id))
+    return [str(r["ct_codigo"]).strip() for r in cur.fetchall() if r.get("ct_codigo")]
+
 def resolver_ct_codigos_perdas(cur, equipe_input: Any = None, id_tecnico: int = 0, id_supervisor: Optional[int] = None) -> List[str]:
     """Resolve todos os ct_codigos de uma base ATP, equipe, supervisor ou do técnico fornecido."""
     if equipe_input and str(equipe_input).strip().lower() != 'all':
@@ -243,10 +278,7 @@ def resolver_ct_codigos_perdas(cur, equipe_input: Any = None, id_tecnico: int = 
         return [val]
 
     if id_supervisor:
-        cur.execute("SELECT DISTINCT ct_codigo FROM tb_base_atp WHERE id_supervisor = %s AND ct_codigo IS NOT NULL;", (id_supervisor,))
-        rows = cur.fetchall()
-        if rows:
-            return [str(r["ct_codigo"]) for r in rows if r.get("ct_codigo")]
+        return resolver_cts_supervisor(cur, id_supervisor)
 
     if id_tecnico and id_tecnico > 0:
         cur.execute("""

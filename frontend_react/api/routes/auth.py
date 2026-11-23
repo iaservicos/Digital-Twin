@@ -200,7 +200,7 @@ def login(request: AuthRequest, request_http: Request):
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Matrícula ou senha inválidos.")
 
             user_cargo = "Supervisor de Campo"
-            user_role = supervisor.get("role") or "SUPERVISOR"
+            user_role = supervisor.get("role") or "ADMINISTRADOR"
 
             claims = {
                 "sub": supervisor["matricula"],

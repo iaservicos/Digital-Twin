@@ -161,8 +161,15 @@ def get_todas_campanhas():
         logger.error(f"Erro ao buscar todas as campanhas: {e}")
         raise HTTPException(status_code=500, detail="Erro interno ao listar campanhas.")
 
+def _require_moderador(current_user: Dict[str, Any]) -> None:
+    role = (current_user.get("role") or "").upper()
+    if role not in ("MODERADOR", "ROLE_MODERADOR"):
+        raise HTTPException(status_code=403, detail="Apenas perfil MODERADOR pode alterar campanhas e regras.")
+
+
 @router.post("/campanha/nova-campanha")
 def criar_nova_campanha(request: NovaCampanhaRequest, current_user: Dict[str, Any] = Depends(get_current_user)):
+    _require_moderador(current_user)
     try:
         with get_db_cursor(commit=True) as cur:
             # Desativa campanhas anteriores
@@ -212,6 +219,7 @@ def criar_nova_campanha(request: NovaCampanhaRequest, current_user: Dict[str, An
 
 @router.post("/campanha/ativa")
 def atualizar_campanha_ativa(request: AtualizarCampanhaRequest, current_user: Dict[str, Any] = Depends(get_current_user)):
+    _require_moderador(current_user)
     with get_db_cursor(commit=True) as cur:
         cur.execute("SELECT id_campanha, data_inicio, data_fim FROM tb_campanha WHERE ativa = true ORDER BY id_campanha DESC LIMIT 1;")
         camp = cur.fetchone()
@@ -254,6 +262,7 @@ def atualizar_campanha_ativa(request: AtualizarCampanhaRequest, current_user: Di
 
 @router.post("/campanha/encerrar")
 def encerrar_campanha(request: Optional[EncerrarCampanhaRequest] = None, current_user: Dict[str, Any] = Depends(get_current_user)):
+    _require_moderador(current_user)
     with get_db_cursor(commit=True) as cur:
         # Desativa a campanha ativa no banco
         cur.execute("UPDATE tb_campanha SET ativa = false, atualizado_em = NOW() WHERE ativa = true;")
@@ -315,6 +324,7 @@ def get_faixas_regra(id_regra: int):
 
 @router.post("/regras/{id_regra}/faixas")
 def criar_faixa_regra(id_regra: int, request: FaixaRegraRequest, current_user: Dict[str, Any] = Depends(get_current_user)):
+    _require_moderador(current_user)
     with get_db_cursor(commit=True) as cur:
         v_min = request.valorMinimo if request.valorMinimo is not None else (request.atingimentoMinimo or 0.0)
         v_max = request.valorMaximo if request.valorMaximo is not None else (request.atingimentoMaximo or 0.0)
@@ -336,6 +346,7 @@ def criar_faixa_regra(id_regra: int, request: FaixaRegraRequest, current_user: D
 
 @router.put("/regras/faixas/{id_faixa}")
 def atualizar_faixa(id_faixa: int, request: FaixaRegraRequest, current_user: Dict[str, Any] = Depends(get_current_user)):
+    _require_moderador(current_user)
     with get_db_cursor(commit=True) as cur:
         v_min = request.valorMinimo if request.valorMinimo is not None else (request.atingimentoMinimo or 0.0)
         v_max = request.valorMaximo if request.valorMaximo is not None else (request.atingimentoMaximo or 0.0)
@@ -349,6 +360,7 @@ def atualizar_faixa(id_faixa: int, request: FaixaRegraRequest, current_user: Dic
 
 @router.delete("/regras/faixas/{id_faixa}")
 def deletar_faixa(id_faixa: int, current_user: Dict[str, Any] = Depends(get_current_user)):
+    _require_moderador(current_user)
     with get_db_cursor(commit=True) as cur:
         cur.execute("DELETE FROM tb_faixa_pontuacao WHERE id_faixa = %s;", (id_faixa,))
         return {"message": "Faixa removida com sucesso."}

@@ -78,6 +78,8 @@ export default function LoginScreen() {
         setError(typeof err.response.data.detail === 'string' ? err.response.data.detail : JSON.stringify(err.response.data.detail));
       } else if (err.response?.status === 401) {
         setError('ID ou Senha inválidos. Verifique suas credenciais.');
+      } else if (err.response?.status === 403) {
+        setError('Acesso bloqueado (403). Acesse pelo endereço oficial (brilhamais.iaservicos.online) ou verifique se a rede/proxy está bloqueando a conexão.');
       } else if (err.response?.status && err.response.status >= 500) {
         setError('Erro interno no servidor (500). Por favor, tente novamente em alguns instantes.');
       } else if (!err.response) {

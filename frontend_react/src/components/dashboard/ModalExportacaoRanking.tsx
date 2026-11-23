@@ -43,8 +43,18 @@ interface CampanhaOption {
 
 interface SupervisorOption {
   idSupervisor: number;
+  idColaborador?: number;
+  matricula?: string;
   nomeCompleto: string;
 }
+
+const normalizeCompare = (val?: string) =>
+  (val || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
 
 interface BaseOption {
   ctCodigo: string;
@@ -203,11 +213,18 @@ export default function ModalExportacaoRanking({
     return selectedMonth || 'Outubro 2026';
   }, [selectedCampanhaObj, selectedMonth]);
 
-  // Sincroniza props iniciais quando o modal abre
+  // Sincroniza props iniciais quando o modal abre (suportando idSupervisor, idColaborador ou matrícula)
   useEffect(() => {
     if (isOpen) {
-      if (initialSupervisorId && initialSupervisorId !== 'all') {
-        setSelectedSupervisor(String(initialSupervisorId));
+      if (initialSupervisorId && initialSupervisorId !== 'all' && initialSupervisorId !== 'TODOS') {
+        const rawSup = String(initialSupervisorId).trim();
+        const matchSup = supervisoresList.find(
+          s =>
+            String(s.idSupervisor) === rawSup ||
+            (s.idColaborador !== undefined && String(s.idColaborador) === rawSup) ||
+            (s.matricula !== undefined && String(s.matricula).toUpperCase() === rawSup.toUpperCase())
+        );
+        setSelectedSupervisor(matchSup ? String(matchSup.idSupervisor) : rawSup);
       } else {
         setSelectedSupervisor('TODOS');
       }
@@ -222,7 +239,7 @@ export default function ModalExportacaoRanking({
         setSelectedRegiao('Todas');
       }
     }
-  }, [isOpen, initialSupervisorId, initialBaseAtp, initialRegiao]);
+  }, [isOpen, initialSupervisorId, initialBaseAtp, initialRegiao, supervisoresList]);
 
   // Carrega lista de supervisores e bases cadastrados
   useEffect(() => {
@@ -281,7 +298,13 @@ export default function ModalExportacaoRanking({
 
         // Supervisor
         const supervisorNome = raw.nomeGestor || raw.supervisor || raw.nomeSupervisor || item.supervisor || item.nomeGestor || 'Supervisão Geral';
-        const idGestor = raw.idGestor || raw.idSupervisor || item.idGestor || 0;
+        const idGestor = raw.idGestor || item.idGestor || 0;
+        const idSupervisor = raw.idSupervisor || item.idSupervisor || 0;
+        const ctBasesList: string[] = Array.isArray(raw.ctBases)
+          ? raw.ctBases
+          : Array.isArray(item.ctBases)
+            ? item.ctBases
+            : (ctCode ? [String(ctCode)] : []);
 
       // Premiação
       let premio = 0;
@@ -307,8 +330,10 @@ export default function ModalExportacaoRanking({
         regiao: reg,
         base: baseLabel,
         ctCode: String(ctCode),
+        ctBases: ctBasesList.map(String),
         supervisor: supervisorNome,
         idGestor: Number(idGestor),
+        idSupervisor: Number(idSupervisor),
         score: score,
         slaPct: Number(item.slaPct ?? item.percentualSla ?? raw.percentualSla ?? 0),
         slaPts: Number(item.slaPts ?? raw.pontosSla ?? 0),
@@ -332,11 +357,28 @@ export default function ModalExportacaoRanking({
 
   // Aplicação dos 4 seletores sobre o ranking enriquecido
   const filteredData = useMemo(() => {
+    const selectedSupObj =
+      selectedSupervisor !== 'TODOS'
+        ? supervisoresList.find(
+            s =>
+              String(s.idSupervisor) === selectedSupervisor ||
+              (s.idColaborador !== undefined && String(s.idColaborador) === selectedSupervisor) ||
+              (s.matricula !== undefined && String(s.matricula).toUpperCase() === selectedSupervisor.toUpperCase())
+          )
+        : undefined;
+
     return enrichedRanking.filter(t => {
-      // 1. Filtro de Gestão (Supervisor)
+      // 1. Filtro de Gestão (Supervisor: idSupervisor, idGestor/idColaborador ou nome normalizado)
       if (selectedSupervisor !== 'TODOS') {
         const supIdNum = Number(selectedSupervisor);
-        if (t.idGestor !== supIdNum && !t.supervisor.toLowerCase().includes(selectedSupervisor.toLowerCase())) {
+        const matchSupId = t.idSupervisor > 0 && selectedSupObj?.idSupervisor && t.idSupervisor === Number(selectedSupObj.idSupervisor);
+        const matchColabId = selectedSupObj?.idColaborador && t.idGestor === Number(selectedSupObj.idColaborador);
+        const matchDirectId = !Number.isNaN(supIdNum) && supIdNum > 0 && (t.idSupervisor === supIdNum || t.idGestor === supIdNum);
+        const matchSupName =
+          selectedSupObj?.nomeCompleto && normalizeCompare(t.supervisor) === normalizeCompare(selectedSupObj.nomeCompleto);
+        const matchRawText = normalizeCompare(t.supervisor).includes(normalizeCompare(selectedSupervisor));
+
+        if (!matchSupId && !matchColabId && !matchDirectId && !matchSupName && !matchRawText) {
           return false;
         }
       }
@@ -352,6 +394,7 @@ export default function ModalExportacaoRanking({
       if (selectedBase !== 'TODAS') {
         const matchBase = 
           t.ctCode === selectedBase ||
+          t.ctBases.includes(selectedBase) ||
           t.base.toLowerCase().includes(selectedBase.toLowerCase()) ||
           selectedBase.toLowerCase().includes(t.base.toLowerCase());
         if (!matchBase) return false;
@@ -363,7 +406,7 @@ export default function ModalExportacaoRanking({
 
       return true;
     });
-  }, [enrichedRanking, selectedSupervisor, selectedRegiao, selectedBase, selectedElegibilidade]);
+  }, [enrichedRanking, selectedSupervisor, selectedRegiao, selectedBase, selectedElegibilidade, supervisoresList]);
 
   // Estatísticas do recorte selecionado
   const stats = useMemo(() => {

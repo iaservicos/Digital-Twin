@@ -14,14 +14,26 @@ router = APIRouter(tags=["Técnicos & Equipes"])
 def obter_contexto_supervisor(cur, current_user: Dict[str, Any]) -> Tuple[bool, Optional[int], List[str]]:
     """
     Retorna (is_supervisor, id_supervisor, lista_ct_codigos).
-    Se perfil for MODERADOR, retorna (False, None, []).
-    Para qualquer outro usuário, retorna is_supervisor = True com seu id_supervisor e bases autorizadas.
+    Perfis MODERADOR e Coordenadores ativos retornam (False, None, []).
+    Supervisores (ADMINISTRADOR) retornam is_supervisor = True com seu id_supervisor e bases autorizadas.
     """
     role = (current_user.get("role") or "").upper()
-    if role in ("MODERADOR", "ADMIN", "ADMINISTRADOR", "SUPER_ADMIN", "ROLE_MODERADOR", "ROLE_ADMIN"):
+    if role in ("MODERADOR", "ROLE_MODERADOR", "SUPER_ADMIN"):
         return False, None, []
 
     mat = (current_user.get("sub") or "").strip().upper()
+    if role in ("ADMINISTRADOR", "ROLE_ADMIN", "ADMIN") and mat:
+        cur.execute("""
+            SELECT 1
+            FROM tb_colaborador
+            WHERE UPPER(TRIM(matricula)) = %s
+              AND ativo = true
+              AND COALESCE(cargo, '') ILIKE %s
+            LIMIT 1;
+        """, (mat, "%COORDENADOR%"))
+        if cur.fetchone():
+            return False, None, []
+
     sup = None
 
     # 1. Busca direta por matrícula em tb_supervisor
@@ -72,20 +84,32 @@ def obter_contexto_supervisor(cur, current_user: Dict[str, Any]) -> Tuple[bool, 
     bases_set = set()
     if sup_id:
         # Bases explicitamente atribuídas em tb_base_atp
-        cur.execute("SELECT ct_codigo FROM tb_base_atp WHERE id_supervisor = %s AND ct_codigo IS NOT NULL;", (sup_id,))
+        cur.execute("SELECT ct_codigo FROM tb_base_atp WHERE id_supervisor = %s AND COALESCE(ativa, true) = true AND ct_codigo IS NOT NULL;", (sup_id,))
         for r in cur.fetchall():
             if r.get("ct_codigo"):
                 bases_set.add(r["ct_codigo"])
 
-        # Bases dos técnicos sob sua supervisão (direta ou empréstimo)
+        # Bases dos técnicos ativos sob sua supervisão (titular ou empréstimo)
         cur.execute("""
-            SELECT DISTINCT codigo_base_atp 
-            FROM tb_tecnico 
-            WHERE (id_supervisor = %s OR id_supervisor_emprestimo = %s) AND codigo_base_atp IS NOT NULL;
+            SELECT DISTINCT ct_codigo FROM (
+                SELECT codigo_base_atp AS ct_codigo
+                FROM tb_tecnico
+                WHERE id_supervisor = %s
+                  AND COALESCE(ativo, true) = true
+                  AND COALESCE(status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado')
+                  AND codigo_base_atp IS NOT NULL
+                UNION
+                SELECT codigo_base_atp_emprestimo AS ct_codigo
+                FROM tb_tecnico
+                WHERE id_supervisor_emprestimo = %s
+                  AND COALESCE(ativo, true) = true
+                  AND COALESCE(status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado')
+                  AND codigo_base_atp_emprestimo IS NOT NULL
+            ) sub;
         """, (sup_id, sup_id))
         for r in cur.fetchall():
-            if r.get("codigo_base_atp"):
-                bases_set.add(r["codigo_base_atp"])
+            if r.get("ct_codigo"):
+                bases_set.add(r["ct_codigo"])
 
     # Base própria do técnico/líder logado (se for supervisor)
     if sup_id and mat:
@@ -266,8 +290,10 @@ def create_tecnico(request: TecnicoCreateRequest, current_user: Dict[str, Any] =
             raise HTTPException(status_code=400, detail="A matrícula do colaborador é obrigatória.")
         
         with get_db_cursor(commit=True) as cur:
-            is_sup, sup_id, sup_bases = obter_contexto_supervisor(cur, current_user)
             user_role = current_user.get("role", "").upper()
+            if user_role not in ("MODERADOR", "ADMINISTRADOR", "ROLE_MODERADOR", "ROLE_ADMIN"):
+                raise HTTPException(status_code=403, detail="Operação não permitida para perfil Técnico.")
+            is_sup, sup_id, sup_bases = obter_contexto_supervisor(cur, current_user)
             
             # 1. Regra de Negócio: Supervisores e perfis não-moderadores só podem cadastrar perfil 'PADRAO' (técnico)
             role_to_set = "PADRAO" if (user_role != "MODERADOR" or is_sup) else (request.role or "PADRAO")
@@ -412,6 +438,8 @@ def create_tecnico(request: TecnicoCreateRequest, current_user: Dict[str, Any] =
 @router.put("/tecnicos/{id_tecnico}")
 def update_tecnico(id_tecnico: int, request: TecnicoUpdateRequest, current_user: Dict[str, Any] = Depends(get_current_user)):
     user_role = current_user.get("role", "").upper()
+    if user_role not in ("MODERADOR", "ADMINISTRADOR", "ROLE_MODERADOR", "ROLE_ADMIN"):
+        raise HTTPException(status_code=403, detail="Operação não permitida para perfil Técnico.")
     
     with get_db_cursor(commit=True) as cur:
         is_sup, sup_id, sup_bases = obter_contexto_supervisor(cur, current_user)
@@ -650,25 +678,35 @@ def reset_senha(id_tecnico: int, request: Optional[ResetSenhaRequest] = None, cu
         return {"message": msg}
 
 @router.get("/supervisores")
-def list_supervisores():
+def list_supervisores(current_user: Dict[str, Any] = Depends(get_current_user)):
+    is_mod = (current_user.get("role") or "").upper() in ("MODERADOR", "ROLE_MODERADOR")
     with get_db_cursor() as cur:
         cur.execute("""
-            SELECT id_supervisor, matricula, nome_completo, email, celular_corporativo, ativo, role, cpf, id_coordenador
-            FROM tb_supervisor
-            WHERE ativo = true AND UPPER(COALESCE(role, '')) NOT IN ('MODERADOR', 'ROLE_MODERADOR')
-            ORDER BY nome_completo ASC;
-        """)
+            SELECT s.id_supervisor, s.matricula, s.nome_completo, s.email, s.celular_corporativo, s.ativo, s.role, s.cpf, s.id_coordenador,
+                   (SELECT MAX(c2.id_colaborador) FROM tb_colaborador c2 WHERE UPPER(TRIM(c2.matricula)) = UPPER(TRIM(s.matricula))) AS id_colaborador
+            FROM tb_supervisor s
+            WHERE s.ativo = true
+              AND UPPER(COALESCE(s.role, '')) = 'ADMINISTRADOR'
+              AND NOT EXISTS (
+                  SELECT 1 FROM tb_colaborador c
+                  WHERE UPPER(TRIM(c.matricula)) = UPPER(TRIM(s.matricula))
+                    AND COALESCE(c.cargo, '') ILIKE %s
+              )
+            ORDER BY s.nome_completo ASC;
+        """, ('%COORDENADOR%',))
         rows = cur.fetchall()
         return [
             {
                 "idSupervisor": r["id_supervisor"],
+                "idColaborador": r.get("id_colaborador"),
                 "matricula": r["matricula"],
                 "nomeCompleto": r["nome_completo"],
                 "email": r.get("email"),
                 "celularCorporativo": r.get("celular_corporativo"),
-                "cpf": r.get("cpf"),
+                "cpf": r.get("cpf") if is_mod else None,
                 "idCoordenador": r.get("id_coordenador"),
-                "role": r.get("role")
+                "ativo": r.get("ativo", True),
+                "role": r.get("role") or "ADMINISTRADOR"
             }
             for r in rows
         ]
@@ -680,22 +718,32 @@ def list_bases(idSupervisor: Optional[int] = Query(None), current_user: Dict[str
         sql = """
             SELECT b.id_base, b.ct_codigo, b.nome_atp, b.cidade, b.uf, b.id_supervisor, b.atp_resumidas
             FROM tb_base_atp b
+            WHERE COALESCE(b.ativa, true) = true
         """
         params = []
         if is_sup:
             if sup_id or sup_bases:
-                sql += " WHERE (b.id_supervisor = %s OR b.ct_codigo = ANY(%s))"
+                sql += " AND (b.id_supervisor = %s OR b.ct_codigo = ANY(%s))"
                 params.extend([sup_id, sup_bases])
             else:
-                sql += " WHERE 1=0"
+                sql += " AND 1=0"
         elif idSupervisor:
             sql += """
-                WHERE (b.id_supervisor = %s 
+                AND (b.id_supervisor = %s 
                    OR b.ct_codigo IN (
-                       SELECT DISTINCT codigo_base_atp 
-                       FROM tb_tecnico 
-                       WHERE (id_supervisor = %s OR id_supervisor_emprestimo = %s) 
+                       SELECT codigo_base_atp
+                       FROM tb_tecnico
+                       WHERE id_supervisor = %s
+                         AND COALESCE(ativo, true) = true
+                         AND COALESCE(status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado')
                          AND codigo_base_atp IS NOT NULL
+                       UNION
+                       SELECT codigo_base_atp_emprestimo
+                       FROM tb_tecnico
+                       WHERE id_supervisor_emprestimo = %s
+                         AND COALESCE(ativo, true) = true
+                         AND COALESCE(status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado')
+                         AND codigo_base_atp_emprestimo IS NOT NULL
                    ))
             """
             params.extend([idSupervisor, idSupervisor, idSupervisor])
@@ -735,7 +783,15 @@ def get_relatorio_acessos(
     suporte a filtro dinâmico por perfil, campanhas ativas, campanhas encerradas e períodos customizados.
     """
     try:
+        user_role = (current_user.get("role") or "").upper()
+        if user_role not in ("MODERADOR", "ADMINISTRADOR", "ROLE_MODERADOR", "ROLE_ADMIN"):
+            raise HTTPException(status_code=403, detail="Acesso restrito a Supervisores e Moderadores.")
+
         with get_db_cursor() as cur:
+            is_sup, sup_id, _ = obter_contexto_supervisor(cur, current_user)
+            if is_sup and sup_id:
+                idSupervisor = sup_id
+
             # 1. Definição do Intervalo de Período & Campanha
             dt_ini_str = None
             dt_fim_str = None

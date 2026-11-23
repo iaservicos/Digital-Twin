@@ -11,8 +11,8 @@ try:
     from routes.dashboard_helpers import (
         MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
         carregar_lookup_bases, resolver_intervalo_datas, safe_int,
-        resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas,
-        SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
+        resolver_codigo_atp, extrair_componente_laudo, resolver_cts_supervisor,
+        resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
     )
 except ImportError:
     try:
@@ -21,8 +21,8 @@ except ImportError:
         from backend_python.routes.dashboard_helpers import (
             MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
             carregar_lookup_bases, resolver_intervalo_datas, safe_int,
-            resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas,
-            SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
+            resolver_codigo_atp, extrair_componente_laudo, resolver_cts_supervisor,
+            resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
         )
     except ImportError:
         from api.core.database import get_db_cursor
@@ -30,8 +30,8 @@ except ImportError:
         from api.routes.dashboard_helpers import (
             MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
             carregar_lookup_bases, resolver_intervalo_datas, safe_int,
-            resolver_codigo_atp, extrair_componente_laudo, resolver_ct_codigos_perdas,
-            SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
+            resolver_codigo_atp, extrair_componente_laudo, resolver_cts_supervisor,
+            resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
         )
 
 logger = logging.getLogger(__name__)
@@ -116,6 +116,7 @@ def get_ranking(
                    c.status_colaborador, c.regiao AS colab_regiao,
                    COALESCE(ge.id_colaborador, g.id_colaborador) AS id_gestor,
                    COALESCE(ge.nome_completo, g.nome_completo) AS nome_gestor,
+                   COALESCE(s_emp.id_supervisor, s_dir.id_supervisor) AS id_supervisor_gestor,
                    b.nome_atp, b.cidade AS base_cidade, b.uf AS base_uf, b.regiao AS base_regiao,
                    COALESCE((SELECT ARRAY_AGG(cb.ct_codigo) FROM tb_colaborador_base cb WHERE cb.id_colaborador = c.id_colaborador), '{}') AS ct_bases,
                    (SELECT fp.foto_base64 FROM tb_foto_perfil fp WHERE fp.id_tecnico = c.id_colaborador LIMIT 1) AS foto_perfil
@@ -137,6 +138,8 @@ def get_ranking(
                  AND UPPER(c.matricula) NOT IN ('ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP')
             LEFT JOIN tb_colaborador g ON g.id_colaborador = c.id_gestor
             LEFT JOIN tb_colaborador ge ON ge.id_colaborador = c.id_gestor_emprestimo
+            LEFT JOIN tb_supervisor s_dir ON UPPER(TRIM(s_dir.matricula)) = UPPER(TRIM(g.matricula))
+            LEFT JOIN tb_supervisor s_emp ON UPPER(TRIM(s_emp.matricula)) = UPPER(TRIM(ge.matricula))
             LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(c.ct_codigo_emprestimo, c.ct_codigo_base)
             WHERE a.mes_ano = %s
             ORDER BY a.pontuacao_total DESC;
@@ -228,9 +231,11 @@ def get_ranking(
                 "base": base_label,
                 "localEquipe": local_equipe,
                 "ctCodigoBase": ct_oficial,
+                "ctBases": a.get("ct_bases") or [],
                 "fotoPerfil": a.get("foto_perfil"),
                 "statusColaborador": a.get("status_colaborador") or "Ativo",
                 "idGestor": a.get("id_gestor"),
+                "idSupervisor": a.get("id_supervisor_gestor"),
                 "nomeGestor": gestor_label,
                 "supervisor": gestor_label,
                 "regiao": macro_regiao,
@@ -385,6 +390,7 @@ def export_ranking_xlsx(
                    c.status_colaborador,
                    COALESCE(ge.id_colaborador, g.id_colaborador) AS id_gestor,
                    COALESCE(ge.nome_completo, g.nome_completo) AS nome_gestor,
+                   COALESCE(s_emp.id_supervisor, s_dir.id_supervisor) AS id_supervisor_gestor,
                    b.nome_atp, b.cidade as base_cidade, b.uf as base_uf, b.regiao as base_regiao,
                    COALESCE((SELECT ARRAY_AGG(cb.ct_codigo) FROM tb_colaborador_base cb WHERE cb.id_colaborador = c.id_colaborador), '{}') AS ct_bases
             FROM tb_apuracao_mensal a
@@ -405,6 +411,8 @@ def export_ranking_xlsx(
                  AND UPPER(c.matricula) NOT IN ('ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP')
             LEFT JOIN tb_colaborador g ON g.id_colaborador = c.id_gestor
             LEFT JOIN tb_colaborador ge ON ge.id_colaborador = c.id_gestor_emprestimo
+            LEFT JOIN tb_supervisor s_dir ON UPPER(TRIM(s_dir.matricula)) = UPPER(TRIM(g.matricula))
+            LEFT JOIN tb_supervisor s_emp ON UPPER(TRIM(s_emp.matricula)) = UPPER(TRIM(ge.matricula))
             LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(c.ct_codigo_emprestimo, c.ct_codigo_base)
             WHERE a.mes_ano = %s
             ORDER BY a.pontuacao_total DESC;
@@ -464,6 +472,7 @@ def export_ranking_xlsx(
                 "matricula": r.get("matricula") or "-",
                 "tecnico": r.get("nome_completo") or "Técnico",
                 "idGestor": r.get("id_gestor"),
+                "idSupervisor": r.get("id_supervisor_gestor"),
                 "supervisor": gestor_label,
                 "regiao": macro_regiao,
                 "base": base_label,
@@ -495,8 +504,14 @@ def export_ranking_xlsx(
 
         label_gestao = "Todos os Supervisores"
         if supervisor_id and supervisor_id > 0:
-            recorte = [t for t in recorte if t["idGestor"] == supervisor_id]
-            supervisor_obj = next((t["supervisor"] for t in todos_tecnicos if t["idGestor"] == supervisor_id), None)
+            recorte = [
+                t for t in recorte
+                if t.get("idSupervisor") == supervisor_id or t.get("idGestor") == supervisor_id
+            ]
+            supervisor_obj = next(
+                (t["supervisor"] for t in todos_tecnicos if t.get("idSupervisor") == supervisor_id or t.get("idGestor") == supervisor_id),
+                None
+            )
             if supervisor_obj:
                 label_gestao = supervisor_obj
 
@@ -1071,8 +1086,7 @@ def get_tecnico_sla_perdidos(
                 if r_ct and r_ct.get("assistencia_centro_trabalho"):
                     ct_list = [r_ct["assistencia_centro_trabalho"]]
         elif sup_id:
-            cur.execute("SELECT DISTINCT ct_codigo FROM tb_base_atp WHERE id_supervisor = %s AND ct_codigo IS NOT NULL;", (sup_id,))
-            ct_list = [r["ct_codigo"] for r in cur.fetchall() if r.get("ct_codigo")]
+            ct_list = resolver_cts_supervisor(cur, sup_id)
 
         if equipe_val:
             ct_list = [equipe_val]
@@ -1102,6 +1116,8 @@ def get_tecnico_sla_perdidos(
                 if ct_list:
                     csla_conds.append("ct_codigo = ANY(%s)")
                     csla_params.append(ct_list)
+                elif sup_id and not equipe_val:
+                    csla_conds.append("1=0")
                 elif id_tecnico > 0 and nome_tecnico:
                     csla_conds.append("UPPER(TRIM(tecnico_nome)) = UPPER(TRIM(%s))")
                     csla_params.append(nome_tecnico)
@@ -1185,6 +1201,9 @@ def get_tecnico_sla_perdidos(
                 p_c.append(ct_list)
                 where_conds_ch.append("ch.assistencia_centro_trabalho = ANY(%s)")
                 p_ch.append(ct_list)
+            elif sup_id and not equipe_val:
+                where_conds_c.append("1=0")
+                where_conds_ch.append("1=0")
             elif id_tecnico > 0 and nome_tecnico:
                 where_conds_c.append("(c.id_tecnico = %s OR UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(%s)))")
                 p_c.extend([id_tecnico, nome_tecnico])
@@ -1377,25 +1396,28 @@ def get_tecnico_sla_segmentos(
                             cts.add(str(r["ct_codigo"]))
                 ct_list = list(cts)
         elif sup_id:
-            cur.execute("""
-                SELECT DISTINCT ON (ct_codigo) ct_codigo, nome_atp, cidade, uf, atp_resumidas, supervisor 
-                FROM tb_base_atp 
-                WHERE id_supervisor = %s AND ct_codigo IS NOT NULL;
-            """, (sup_id,))
-            sup_rows = cur.fetchall()
-            if sup_rows:
-                ct_list = [r["ct_codigo"] for r in sup_rows if r.get("ct_codigo")]
-                sup_nome = sup_rows[0].get("supervisor") or "Supervisor"
-                op_info = {
-                    "nomeBase": f"Supervisão ({len(ct_list)} ATPs)",
-                    "cidade": sup_rows[0].get("cidade") or "",
-                    "uf": sup_rows[0].get("uf") or "",
-                    "ctCodigo": ct_list[0] if ct_list else "",
-                    "codigoAtp": ct_list[0] if ct_list else "",
-                    "atpResumidas": "REGIONAL",
-                    "supervisor": sup_nome,
-                    "rotuloCompleto": f"Supervisão {sup_nome} ({len(ct_list)} ATPs)"
-                }
+            ct_list = resolver_cts_supervisor(cur, sup_id)
+            if ct_list:
+                cur.execute("""
+                    SELECT DISTINCT ON (b.ct_codigo) b.ct_codigo, b.nome_atp, b.cidade, b.uf, b.atp_resumidas,
+                           COALESCE(s.nome_completo, b.supervisor) AS supervisor
+                    FROM tb_base_atp b
+                    LEFT JOIN tb_supervisor s ON s.id_supervisor = %s
+                    WHERE b.ct_codigo = ANY(%s);
+                """, (sup_id, ct_list))
+                sup_rows = cur.fetchall()
+                if sup_rows:
+                    sup_nome = sup_rows[0].get("supervisor") or "Supervisor"
+                    op_info = {
+                        "nomeBase": f"Supervisão ({len(ct_list)} ATPs)",
+                        "cidade": sup_rows[0].get("cidade") or "",
+                        "uf": sup_rows[0].get("uf") or "",
+                        "ctCodigo": ct_list[0] if ct_list else "",
+                        "codigoAtp": ct_list[0] if ct_list else "",
+                        "atpResumidas": "REGIONAL",
+                        "supervisor": sup_nome,
+                        "rotuloCompleto": f"Supervisão {sup_nome} ({len(ct_list)} ATPs)"
+                    }
 
         if equipe_val:
             cur.execute("""
@@ -1598,6 +1620,12 @@ def get_tecnico_sla_segmentos(
             # Se chamados_sla não tiver registros para este centro de trabalho, faz fallback para tb_chamado
             if not res_equipe or res_equipe["total"]["totalChamados"] == 0:
                 res_equipe = _calc_segmentos("c.assistencia_centro_trabalho = ANY(%s)", [ct_list])
+        elif sup_id and not equipe_val:
+            res_equipe = {
+                "total": {"totalChamados": 0, "noPrazo": 0, "sla": 0.0},
+                "gov": {"totalChamados": 0, "noPrazo": 0, "sla": 0.0},
+                "corp": {"totalChamados": 0, "noPrazo": 0, "sla": 0.0}
+            }
         else:
             if has_chamados_sla:
                 res_equipe = _calc_segmentos_from_chamados_sla(None, None)
@@ -1678,10 +1706,13 @@ def get_tecnico_perdas(
             where_conds.append("(c.id_tecnico = %s OR UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(%s)))")
             params.extend([id_tecnico, nome_tec])
         else:
-            cts = resolver_ct_codigos_perdas(cur, equipe_input=equipe, id_tecnico=id_tecnico, id_supervisor=safe_int(idSupervisor))
+            sup_id = safe_int(idSupervisor)
+            cts = resolver_ct_codigos_perdas(cur, equipe_input=equipe, id_tecnico=id_tecnico, id_supervisor=sup_id)
             if cts:
                 where_conds.append("c.assistencia_centro_trabalho = ANY(%s)")
                 params.append(cts)
+            elif sup_id:
+                where_conds.append("1=0")
 
         where_clause = " AND ".join(where_conds)
         sql = f"""
@@ -1776,10 +1807,13 @@ def get_tecnico_perdas_semanais(
             where_conds.append("(c.id_tecnico = %s OR UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(%s)))")
             params.extend([id_tecnico, nome_tec])
         else:
-            cts = resolver_ct_codigos_perdas(cur, equipe_input=equipe, id_tecnico=id_tecnico, id_supervisor=safe_int(idSupervisor))
+            sup_id = safe_int(idSupervisor)
+            cts = resolver_ct_codigos_perdas(cur, equipe_input=equipe, id_tecnico=id_tecnico, id_supervisor=sup_id)
             if cts:
                 where_conds.append("c.assistencia_centro_trabalho = ANY(%s)")
                 params.append(cts)
+            elif sup_id:
+                where_conds.append("1=0")
 
         cur_monday = (d_ini - timedelta(days=d_ini.weekday())).date()
         fim_date = d_fim.date()
@@ -1848,6 +1882,7 @@ def get_tecnico_reincidentes_semanais(
         elif segmento == 'Corp':
             where_conds.append("NOT (r.projeto_rrc LIKE 'H3-%%' OR UPPER(COALESCE(r.segmento_rrc, '')) LIKE '%%GOV%%')")
 
+        sup_id = safe_int(idSupervisor)
         if id_tecnico > 0:
             cur.execute("SELECT nome_completo, matricula FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
             t = cur.fetchone()
@@ -1862,9 +1897,13 @@ def get_tecnico_reincidentes_semanais(
         elif equipe_val:
             where_conds.append("r.ct_anterior = %s")
             params.append(equipe_val)
-        elif idSupervisor:
-            where_conds.append("r.ct_anterior IN (SELECT ct_codigo FROM tb_base_atp WHERE id_supervisor = %s)")
-            params.append(idSupervisor)
+        elif sup_id:
+            cts_sup = resolver_cts_supervisor(cur, sup_id)
+            if cts_sup:
+                where_conds.append("r.ct_anterior = ANY(%s)")
+                params.append(cts_sup)
+            else:
+                where_conds.append("1=0")
         else:
             where_conds.append("r.ct_anterior IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP'))")
 
@@ -1973,6 +2012,9 @@ def get_tecnico_pecas_distribuicao(
             ch_conds.append("NOT (c.projeto LIKE 'H3-%%' OR UPPER(COALESCE(c.projeto, '')) LIKE '%%GOV%%')")
             pecas_conds.append("NOT (p.projeto LIKE 'H3-%%' OR UPPER(COALESCE(p.segmento, '')) LIKE '%%GOV%%' OR UPPER(COALESCE(p.projeto, '')) LIKE '%%GOV%%')")
 
+        sup_id = safe_int(idSupervisor)
+        cts_sup = resolver_cts_supervisor(cur, sup_id) if (sup_id and not (id_tecnico > 0) and not equipe_val) else []
+
         if id_tecnico > 0:
             cur.execute("SELECT nome_completo, matricula FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
             t = cur.fetchone()
@@ -1987,11 +2029,15 @@ def get_tecnico_pecas_distribuicao(
             ch_params.append(equipe_val)
             pecas_conds.append("p.ct = %s")
             pecas_params.append(equipe_val)
-        elif safe_int(idSupervisor):
-            ch_conds.append("c.assistencia_centro_trabalho IN (SELECT ct_codigo FROM tb_base_atp WHERE id_supervisor = %s)")
-            ch_params.append(safe_int(idSupervisor))
-            pecas_conds.append("p.ct IN (SELECT ct_codigo FROM tb_base_atp WHERE id_supervisor = %s)")
-            pecas_params.append(safe_int(idSupervisor))
+        elif sup_id:
+            if cts_sup:
+                ch_conds.append("c.assistencia_centro_trabalho = ANY(%s)")
+                ch_params.append(cts_sup)
+                pecas_conds.append("p.ct = ANY(%s)")
+                pecas_params.append(cts_sup)
+            else:
+                ch_conds.append("1=0")
+                pecas_conds.append("1=0")
         else:
             ch_conds.append("c.assistencia_centro_trabalho IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP'))")
             pecas_conds.append("p.ct IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP'))")
@@ -2085,9 +2131,12 @@ def get_tecnico_pecas_distribuicao(
                 pecas_real_conds.append("UPPER(TRIM(p.tecnico_nome)) = UPPER(TRIM(%s))")
                 pecas_real_conds.append("p.chamado IN (SELECT chamado::text FROM tb_chamado WHERE (id_tecnico = %s OR UPPER(TRIM(tecnico_nome)) = UPPER(TRIM(%s))) AND NOT COALESCE(is_urna, false))")
                 pecas_real_params.extend([nome_tec, id_tecnico, nome_tec])
-            elif idSupervisor:
-                pecas_real_conds.append("p.chamado IN (SELECT chamado::text FROM tb_chamado WHERE assistencia_centro_trabalho IN (SELECT ct_codigo FROM tb_base_atp WHERE id_supervisor = %s))")
-                pecas_real_params.append(idSupervisor)
+            elif sup_id and not equipe_val:
+                if cts_sup:
+                    pecas_real_conds.append("p.chamado IN (SELECT chamado::text FROM tb_chamado WHERE assistencia_centro_trabalho = ANY(%s))")
+                    pecas_real_params.append(cts_sup)
+                else:
+                    pecas_real_conds.append("1=0")
             elif equipe_val:
                 pecas_real_conds.append("p.chamado IN (SELECT chamado::text FROM tb_chamado WHERE assistencia_centro_trabalho = %s)")
                 pecas_real_params.append(equipe_val)
@@ -2211,18 +2260,19 @@ def get_tecnico_reincidentes(
             where_conds.append("r.ct_anterior = %s")
             params.append(equipe_val)
         elif sup_id:
-            cur.execute("SELECT DISTINCT ct_codigo FROM tb_base_atp WHERE id_supervisor = %s AND ct_codigo IS NOT NULL;", (sup_id,))
-            cts = [r["ct_codigo"] for r in cur.fetchall() if r.get("ct_codigo")]
+            cts = resolver_cts_supervisor(cur, sup_id)
             if cts:
                 where_conds.append("r.ct_anterior = ANY(%s)")
                 params.append(cts)
             else:
-                cur.execute("SELECT nome_completo, matricula FROM tb_tecnico WHERE id_supervisor = %s;", (sup_id,))
+                cur.execute("SELECT nome_completo, matricula FROM tb_tecnico WHERE id_supervisor = %s OR id_supervisor_emprestimo = %s;", (sup_id, sup_id))
                 tec_rows = cur.fetchall()
                 nomes_tecs = [r["nome_completo"].strip().upper() for r in tec_rows if r.get("nome_completo")]
                 if nomes_tecs:
                     where_conds.append("UPPER(TRIM(r.tecnico_nome_anterior)) = ANY(%s)")
                     params.append(nomes_tecs)
+                else:
+                    where_conds.append("1=0")
         else:
             where_conds.append("r.ct_anterior IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP'))")
 
@@ -2408,8 +2458,12 @@ def get_tecnico_chamados(
             tec_conds.append("c.assistencia_centro_trabalho = %s")
             base_params.append(equipe_val)
         elif sup_id:
-            tec_conds.append("c.assistencia_centro_trabalho IN (SELECT ct_codigo FROM tb_base_atp WHERE id_supervisor = %s)")
-            base_params.append(sup_id)
+            cts_sup = resolver_cts_supervisor(cur, sup_id)
+            if cts_sup:
+                tec_conds.append("c.assistencia_centro_trabalho = ANY(%s)")
+                base_params.append(cts_sup)
+            else:
+                tec_conds.append("1=0")
         else:
             tec_conds.append("1=1")
 
@@ -2540,9 +2594,14 @@ def get_chamados_sem_tecnico(mesAno: Optional[str] = Query(None), idSupervisor: 
             )
         """
         params = []
-        if idSupervisor:
-            sql += " AND b.id_supervisor = %s"
-            params.append(idSupervisor)
+        sup_id = safe_int(idSupervisor)
+        if sup_id:
+            cts_sup = resolver_cts_supervisor(cur, sup_id)
+            if cts_sup:
+                sql += " AND c.assistencia_centro_trabalho = ANY(%s)"
+                params.append(cts_sup)
+            else:
+                sql += " AND 1=0"
 
         mes_filtro = (mesAno or "").strip().lower()
         if "jul" in mes_filtro or "2026-07" in mes_filtro or mes_filtro == "7":
