@@ -60,6 +60,7 @@ export const themeColors = {
 
         // ✍️ Tipografia e Textos
         textMain: '#BBBFBF',                                // Títulos dos cards, números grandes de pontuação/SLA e cabeçalhos principais
+        textSecondary: '#D4D8D8',                           // Textos descritivos e corpo de mensagens com alto contraste no tema escuro
         textMuted: '#BBBFBF',                               // Textos secundários, legendas de metas (ex: 'Meta >= 90%') e rótulos auxiliares
         textHover: '#5F9598',                               // Cor do texto ao passar o mouse (hover) sobre botões e itens interativos
 
@@ -174,6 +175,7 @@ export default {
                 'border-glass': themeColors.dark.borderGlass,
                 text: {
                     main: themeColors.dark.textMain,
+                    secondary: themeColors.dark.textSecondary,
                     muted: themeColors.dark.textMuted,
                     hover: themeColors.dark.textHover,
                 },

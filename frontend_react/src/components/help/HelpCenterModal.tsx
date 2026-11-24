@@ -33,7 +33,7 @@ export const HelpCenterModal: React.FC = () => {
 
   const { user } = useAuthStore();
   const userRole = (user?.role || 'PADRAO').toUpperCase();
-  const isGestorOuModerador = userRole === 'SUPERVISOR' || userRole === 'MODERADOR' || userRole === 'ADMIN';
+  const isGestorOuModerador = userRole === 'ADMINISTRADOR' || userRole === 'MODERADOR' || userRole === 'ROLE_MODERADOR';
 
   // State para envio de nova dúvida
   const [destinatarioTipo, setDestinatarioTipo] = useState<'SUPERVISOR' | 'MODERADOR'>('SUPERVISOR');
