@@ -96,7 +96,7 @@ export default function LoginScreen() {
       {/* Plano de Fundo Matrix Cyber Ciano Procedural */}
       <MatrixBackground opacity={0.2} fontSize={10} />
 
-      <div className="relative z-10 min-h-screen w-full flex flex-col md:flex-row items-center justify-center gap-12 md:gap-24 py-12 px-4 sm:px-6 lg:px-8">
+      <div className="relative z-10 min-h-screen w-full flex flex-col md:flex-row items-center justify-center gap-8 md:gap-12 lg:gap-20 py-12 px-4 sm:px-6 lg:px-8">
 
         {/* Coluna Esquerda: Marca & Logo Brilha+ */}
         <div className="flex flex-col items-center">
@@ -105,7 +105,7 @@ export default function LoginScreen() {
             <img
               src="/Logo/brilha-mais-logo-V3.svg"
               alt="Brilha+ Logo"
-              className="w-[260px] sm:w-[320px] md:w-[400px] lg:w-[440px] h-auto object-contain relative z-10 drop-shadow-glow-primary select-none pointer-events-none"
+              className="w-[220px] sm:w-[280px] md:w-[300px] lg:w-[400px] 2xl:w-[440px] h-auto object-contain relative z-10 drop-shadow-glow-primary select-none pointer-events-none"
               onError={(e) => {
                 (e.target as HTMLImageElement).src = '/Logo/brilha-mais-logo-V3-trimmed.png';
               }}

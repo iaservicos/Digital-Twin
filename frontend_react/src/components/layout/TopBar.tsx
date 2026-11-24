@@ -90,7 +90,7 @@ export default function TopBar() {
         <img 
           src="/Logo/positivo_tecnologia.png" 
           alt="Positivo Tecnologia" 
-          className="h-6 sm:h-9 md:h-12 w-auto max-w-[76px] sm:max-w-none object-contain dark:filter-none filter brightness-0 dark:brightness-100 transition-all duration-200" 
+          className="h-6 sm:h-9 md:h-12 w-auto max-w-[64px] sm:max-w-none object-contain dark:filter-none filter brightness-0 dark:brightness-100 transition-all duration-200" 
         />
       </div>
 
@@ -107,13 +107,13 @@ export default function TopBar() {
       </div>
 
       {/* Direita: Ações e Perfil */}
-      <div className="flex items-center space-x-1.5 sm:space-x-4 md:space-x-6">
+      <div className="flex items-center space-x-1 sm:space-x-4 md:space-x-6">
 
         {/* Toggle de Tema (Acessível em Mobile e Desktop) */}
         <button
           type="button"
           onClick={toggleTheme}
-          className="p-1.5 sm:p-2 rounded-full text-light-text-muted hover:text-light-text-secondary dark:text-text-muted dark:hover:text-text-main transition-colors cursor-pointer"
+          className="p-1 sm:p-2 rounded-full text-light-text-muted hover:text-light-text-secondary dark:text-text-muted dark:hover:text-text-main transition-colors cursor-pointer"
           title="Alternar Tema Claro / Escuro"
         >
           {theme === 'dark' ? <Sun size={18} className="sm:w-5 sm:h-5" /> : <Moon size={18} className="sm:w-5 sm:h-5" />}
@@ -123,7 +123,7 @@ export default function TopBar() {
         <button
           type="button"
           onClick={() => openHelpCenter('regras')}
-          className="p-1.5 sm:p-2 rounded-full text-light-text-muted hover:text-light-text-secondary dark:text-text-muted dark:hover:text-text-main transition-colors cursor-pointer"
+          className="p-1 sm:p-2 rounded-full text-light-text-muted hover:text-light-text-secondary dark:text-text-muted dark:hover:text-text-main transition-colors cursor-pointer"
           title="Central de Ajuda, Regras e Atendimento"
         >
           <HelpCircle size={18} className="sm:w-5 sm:h-5" />
@@ -133,7 +133,7 @@ export default function TopBar() {
         <button 
           type="button"
           onClick={openDrawer}
-          className="relative p-1.5 sm:p-2 rounded-full text-light-text-muted hover:text-light-text-secondary dark:text-text-muted dark:hover:text-text-main transition-colors cursor-pointer"
+          className="relative p-1 sm:p-2 rounded-full text-light-text-muted hover:text-light-text-secondary dark:text-text-muted dark:hover:text-text-main transition-colors cursor-pointer"
           title="Central de Alertas e Notificações"
         >
           <Bell size={18} className="sm:w-5 sm:h-5" />

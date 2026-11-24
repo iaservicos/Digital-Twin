@@ -353,8 +353,8 @@ export default function ProfileScreen() {
         <div className="absolute top-0 right-0 w-72 h-72 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
 
         {/* Barra superior de status & matrícula */}
-        <div className="flex items-center justify-between pb-4 border-b border-light-borderStrong/60 dark:border-border/60">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-light-borderStrong/60 dark:border-border/60">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-black uppercase tracking-wider text-primary flex items-center gap-1.5">
               <ShieldCheck size={14} /> Credencial Oficial
             </span>
@@ -365,7 +365,7 @@ export default function ProfileScreen() {
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-surface-elevated text-text-main border border-border">
               Matrícula: {user?.matricula || '--'}
             </span>
@@ -675,7 +675,7 @@ export default function ProfileScreen() {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-3">
               {campanhas.map((camp) => {
                 const isSelected = camp.idCampanha === campanhaAtivaId;
                 const dataInicioFormatada = camp.dataInicio ? format(parseISO(camp.dataInicio), 'MMM/yy', { locale: ptBR }) : '';
@@ -745,8 +745,8 @@ export default function ProfileScreen() {
                 <Trophy size={22} />
               </span>
               <div>
-                <div className="flex items-center gap-2">
-                  <h4 className="text-base sm:text-lg font-black text-light-text-main dark:text-text-main flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h4 className="text-base sm:text-lg font-black text-light-text-main dark:text-text-main flex flex-wrap items-center gap-2">
                     Ranking da Campanha:
                     <span className="text-primary">
                       {campanhaAtual?.dataInicio && campanhaAtual?.dataFim
@@ -762,7 +762,7 @@ export default function ProfileScreen() {
             </div>
 
             {/* Ações e Controles do Ranking */}
-            <div className="flex items-center gap-2 self-start md:self-auto">
+            <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
               {/* Botão de Definir como Campanha Ativa */}
               <button
                 type="button"
@@ -977,7 +977,7 @@ export default function ProfileScreen() {
               {/* TABELA CONDENSADA COM OS DEMAIS COLABORADORES */}
               {rankingCampanha.length > 3 && (
                 <div className="pt-2">
-                  <div className="overflow-x-auto scrollbar-hide rounded-xl border border-light-borderStrong dark:border-border">
+                  <div className="overflow-x-auto scrollbar-subtle rounded-xl border border-light-borderStrong dark:border-border">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead>
                         <tr className="bg-input-bg text-text-muted text-[10px] font-bold uppercase tracking-wider border-b border-border">

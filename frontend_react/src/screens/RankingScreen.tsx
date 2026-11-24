@@ -502,17 +502,17 @@ export default function RankingScreen() {
         </div>
 
         {/* Tabela de Ranking */}
-        <div className="overflow-x-auto scrollbar-hide rounded-2xl border border-light-borderStrong dark:border-border">
-          <table className="w-full text-left border-collapse min-w-[850px]">
+        <div className="overflow-x-auto scrollbar-subtle rounded-2xl border border-light-borderStrong dark:border-border">
+          <table className="w-full text-left border-collapse min-w-[680px]">
             <thead>
               <tr className="bg-light-background dark:bg-input-bg text-text-muted text-[11px] font-bold uppercase tracking-wider border-b border-light-borderStrong dark:border-border">
-                <th className="py-3 px-4 text-center w-16">#</th>
-                <th className="py-3 px-4">Técnico</th>
-                <th className="py-3 px-4 text-center">Pontos Total</th>
-                <th className="py-3 px-4 text-center">SLA</th>
-                <th className="py-3 px-4 text-center">Eficiência Peças</th>
-                <th className="py-3 px-4 text-center">Status</th>
-                {canViewDetails && <th className="py-3 px-4 text-right">Ação</th>}
+                <th className="py-3 px-2.5 lg:px-3.5 text-center w-14">#</th>
+                <th className="py-3 px-2.5 lg:px-3.5">Técnico</th>
+                <th className="py-3 px-2.5 lg:px-3.5 text-center">Pontos Total</th>
+                <th className="py-3 px-2.5 lg:px-3.5 text-center">SLA</th>
+                <th className="py-3 px-2.5 lg:px-3.5 text-center">Eficiência Peças</th>
+                <th className="py-3 px-2.5 lg:px-3.5 text-center">Status</th>
+                {canViewDetails && <th className="py-3 px-2.5 lg:px-3.5 text-right">Ação</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-light-borderStrong/60 dark:divide-border/60 text-xs">
@@ -536,7 +536,7 @@ export default function RankingScreen() {
                       } ${usr.isMe ? 'bg-primary/10 font-bold relative' : ''}`}
                     >
                       {/* Posição */}
-                      <td className="py-3 px-4 text-center">
+                      <td className="py-3 px-2.5 lg:px-3.5 text-center">
                         <span className={`w-7 h-7 rounded-full font-bold text-xs flex items-center justify-center mx-auto border ${
                           rankPos === 1 ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' :
                           rankPos === 2 ? 'bg-surface-elevated/40 text-text-main border-border' :
@@ -549,7 +549,7 @@ export default function RankingScreen() {
                       </td>
 
                       {/* Foto / Bonequinho Vazio + Nome + Base */}
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-2.5 lg:px-3.5">
                         <div className="flex items-center gap-3">
                           <div className="w-9 h-9 rounded-full overflow-hidden border border-border bg-surface shrink-0 flex items-center justify-center text-text-muted">
                             {usr.fotoPerfil ? (
@@ -577,7 +577,7 @@ export default function RankingScreen() {
                       </td>
 
                       {/* Pontos Total */}
-                      <td className="py-3 px-4 text-center">
+                      <td className="py-3 px-2.5 lg:px-3.5 text-center">
                         <span className="font-black text-sm text-light-text-main dark:text-text-main">
                           {typeof usr.score === 'number' ? usr.score.toFixed(1) : usr.score}
                         </span>
@@ -585,7 +585,7 @@ export default function RankingScreen() {
                       </td>
 
                       {/* SLA */}
-                      <td className="py-3 px-4 text-center">
+                      <td className="py-3 px-2.5 lg:px-3.5 text-center">
                         <span className={`inline-flex px-2 py-0.5 rounded-full font-bold text-[11px] ${
                           usr.percentualSla >= 90.0 
                             ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
@@ -596,7 +596,7 @@ export default function RankingScreen() {
                       </td>
 
                       {/* Peças */}
-                      <td className="py-3 px-4 text-center">
+                      <td className="py-3 px-2.5 lg:px-3.5 text-center">
                         <span className={`inline-flex px-2 py-0.5 rounded-full font-bold text-[11px] ${
                           usr.percentualEficienciaPecas <= 25.0 
                             ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
@@ -607,7 +607,7 @@ export default function RankingScreen() {
                       </td>
 
                       {/* Status */}
-                      <td className="py-3 px-4 text-center">
+                      <td className="py-3 px-2.5 lg:px-3.5 text-center">
                         {usr.elegivel ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                             <CheckCircle2 size={11} /> Elegível
@@ -621,7 +621,7 @@ export default function RankingScreen() {
 
                       {/* Ação */}
                       {canViewDetails && (
-                        <td className="py-3 px-4 text-right">
+                        <td className="py-3 px-2.5 lg:px-3.5 text-right">
                           <button
                             type="button"
                             className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:text-primary-light group-hover:translate-x-0.5 transition-transform"
@@ -707,7 +707,7 @@ export default function RankingScreen() {
               </button>
             </div>
 
-            <div className="p-6 overflow-x-auto overflow-y-auto max-h-[70vh] scrollbar-hide">
+            <div className="p-6 overflow-x-auto overflow-y-auto max-h-[70vh] scrollbar-subtle">
               <table className="w-full text-left border-collapse min-w-[750px]">
                 <thead>
                   <tr className="bg-light-surface/60 dark:bg-surface-elevated/60 text-text-muted text-xs font-bold uppercase tracking-wider border-b border-light-border dark:border-border">

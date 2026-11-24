@@ -193,7 +193,7 @@ export const TechnicianSearchSelect: React.FC<TechnicianSearchSelectProps> = ({
             e.target.select();
           }}
           onClick={() => setIsOpen(true)}
-          className="w-full sm:w-[18rem] glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-[0.75rem] font-semibold rounded-full pl-[2.5rem] pr-[2.25rem] py-[0.625rem] focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner cursor-pointer placeholder:text-light-text-muted dark:placeholder:text-text-muted/60"
+          className="w-full sm:w-64 xl:w-[18rem] max-w-full glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-[0.75rem] font-semibold rounded-full pl-[2.5rem] pr-[2.25rem] py-[0.625rem] focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner cursor-pointer placeholder:text-light-text-muted dark:placeholder:text-text-muted/60"
         />
 
         {searchQuery || isSelectedDifferentFromDefault ? (

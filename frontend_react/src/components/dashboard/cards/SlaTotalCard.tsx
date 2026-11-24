@@ -70,12 +70,12 @@ export const SlaTotalCard: React.FC<SlaTotalCardProps> = ({
   return (
     <BentoCard
       hoverable
-      className={`min-h-auto sm:min-h-[22.5rem] 2xl:min-h-[25rem] flex flex-col justify-between ${className}`}
+      className={`min-h-auto sm:min-h-[18.5rem] xl:min-h-[19.25rem] 2xl:min-h-[24rem] flex flex-col justify-between ${className}`}
       title="SLA da Operação & Individual"
     >
       {/* Cabeçalho Padronizado: Pílula 'SLA da Operação/Individual' + Seletor Bimodal + Botão Ação ↗ */}
       <div className="flex flex-col gap-[0.375rem]">
-        <div className="flex items-center justify-between gap-[0.375rem] flex-wrap sm:flex-nowrap">
+        <div className="flex items-center justify-between gap-1.5 flex-wrap 2xl:flex-nowrap">
           <div className="flex items-center gap-[0.375rem]">
             <div className="inline-flex items-center px-[0.625rem] py-[0.1875rem] rounded-full bg-light-surface-elevated/90 dark:bg-surface-elevated/80 border border-light-border dark:border-white/10 text-[0.6875rem] sm:text-[0.75rem] font-bold text-light-text-main dark:text-text-main shadow-xs">
               {slaMode === 'equipe' ? 'SLA da Operação' : 'SLA Individual'}
@@ -140,13 +140,12 @@ export const SlaTotalCard: React.FC<SlaTotalCardProps> = ({
           value={slaExibicao}
           target={90.0}
           max={100.0}
-          height="15.5rem"
           label={slaMode === 'equipe' ? 'Taxa da Operação' : 'Taxa Individual'}
         />
       </div>
 
       {/* Rodapé Padronizado: Pílula de Status com Meta + Pontuação */}
-      <div className="pt-[0.5rem] border-t border-light-border dark:border-border/60 flex items-center justify-between text-[0.6875rem] sm:text-[0.75rem] gap-[0.5rem]">
+      <div className="pt-[0.5rem] border-t border-light-border dark:border-border/60 flex items-center justify-between flex-wrap 2xl:flex-nowrap text-[0.6875rem] sm:text-[0.75rem] gap-1.5">
         {/* Pílula de Status com Meta Integrada */}
         {slaExibicao >= 90.0 ? (
           <span className="inline-flex items-center gap-[0.3125rem] px-[0.5625rem] py-[0.1875rem] rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-bold text-[0.6875rem] shadow-xs">

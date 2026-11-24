@@ -26,26 +26,19 @@
 }
 
 /* ==========================================================================
-   OCULTAÇÃO GLOBAL E DEFINITIVA DE BARRAS DE ROLAGEM (HORIZONTAL E VERTICAL)
-   - Mantém 100% da rolagem ativa via mousewheel, trackpad, touch e teclado
-   - Remove trilhos, polegares e botões visuais em todos os navegadores
+   OCULTAÇÃO DA BARRA DE ROLAGEM DA JANELA RAIZ (PRESERVA .scrollbar-subtle)
+   - Mantém rolagem ativa e permite que .scrollbar-subtle exiba trilhos finos
    ========================================================================== */
 html,
-body,
-*,
-*::before,
-*::after {
-  scrollbar-width: none !important;
-  -ms-overflow-style: none !important;
+body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-::-webkit-scrollbar,
-*::-webkit-scrollbar,
 html::-webkit-scrollbar,
 body::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
-  background: transparent !important;
-  -webkit-appearance: none !important;
+  display: none;
+  width: 0;
+  height: 0;
+  background: transparent;
 }

@@ -16,7 +16,7 @@ export const ThermometerSlaGauge: React.FC<ThermometerSlaGaugeProps> = ({
   target = 90.0,
   max = 100.0,
   className = '',
-  height = '16rem',
+  height,
   label = 'Taxa da Operação',
 }) => {
   const { theme } = useThemeStore();
@@ -92,12 +92,12 @@ export const ThermometerSlaGauge: React.FC<ThermometerSlaGaugeProps> = ({
 
   return (
     <div
-      className={`relative flex items-center justify-center select-none ${className}`}
-      style={{ height: typeof height === 'number' ? `${height}px` : height }}
+      className={`relative flex items-center justify-center select-none w-full ${height === undefined ? 'h-[12rem] xl:h-[12.5rem] 2xl:h-[15.5rem]' : ''} ${className}`}
+      style={height !== undefined ? { height: typeof height === 'number' ? `${height}px` : height } : undefined}
     >
       <svg
-        viewBox="0 0 210 230"
-        className="h-full w-auto overflow-visible drop-shadow-md"
+        viewBox="0 0 230 230"
+        className="h-full w-auto max-w-full overflow-visible drop-shadow-md"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
@@ -383,7 +383,7 @@ export const ThermometerSlaGauge: React.FC<ThermometerSlaGaugeProps> = ({
           <text
             x="125"
             y="5"
-            fontSize="30"
+            fontSize="26"
             fontWeight="800"
             fill={colors.primary}
             letterSpacing="-0.3"

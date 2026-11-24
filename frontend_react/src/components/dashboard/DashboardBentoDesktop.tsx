@@ -250,7 +250,7 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
   );
 
   return (
-    <div className="w-full space-y-[1.5rem]">
+    <div className="w-full space-y-3.5 xl:space-y-4 2xl:space-y-6">
       {/* 1. CABEÇALHO SUPERIOR (Responsivo para Mobile, Tablet e Desktop) */}
       <header className="flex flex-col md:flex-row md:items-center justify-between gap-[0.75rem] md:gap-[1rem]">
         <div>
@@ -325,7 +325,7 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
       </header>
 
       {/* 2. GRID BENTO 4x2: ESTRUTURA HOMOLOGADA COM 4 COLUNAS E 2 LINHAS */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-[0.875rem] sm:gap-[1.25rem] xl:gap-[1.25rem]">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 xl:gap-4 2xl:gap-5">
         {/* LINHA 1 - COL-SPAN-3: Card Hero Superior (Pontuação, Campanha, Barras KPI e Atendimentos) */}
         <CampanhaAtivaCard
           className="md:col-span-2 xl:col-span-3"

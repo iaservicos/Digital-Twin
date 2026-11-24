@@ -19,7 +19,7 @@ export default function MainLayout() {
   }, [fetchAlertas]);
 
   return (
-    <div className="h-screen w-screen overflow-hidden relative font-sans transition-colors flex flex-col lg:flex-row bg-light-background dark:bg-background">
+    <div className="h-screen h-dvh w-screen overflow-hidden relative font-sans transition-colors flex flex-col lg:flex-row bg-light-background dark:bg-background">
       {/* Background Grid Estático (Dark e Light) */}
       <InteractiveWaterRippleGrid />
 
@@ -28,14 +28,14 @@ export default function MainLayout() {
         <TopBar />
       </div>
 
-      {/* Desktop Sidebar: Painel Congelado com Gradiente e scrollbar oculta */}
-      <aside className="hidden lg:flex w-64 h-screen flex-shrink-0 flex-col justify-between bg-gradient-to-r from-light-surface to-light-surface-elevated dark:from-surface dark:to-black border-r border-light-borderStrong dark:border-border p-5 z-40 transition-colors overflow-y-auto scrollbar-hide shadow-sidebar dark:shadow-sidebar-dark">
+      {/* Desktop Sidebar: Painel Congelado com Gradiente e scrollbar sutil */}
+      <aside className="hidden lg:flex lg:w-56 xl:w-60 2xl:w-64 h-screen h-dvh flex-shrink-0 flex-col justify-between bg-gradient-to-r from-light-surface to-light-surface-elevated dark:from-surface dark:to-black border-r border-light-borderStrong dark:border-border p-3.5 xl:p-4 2xl:p-5 z-40 transition-colors overflow-y-auto scrollbar-subtle shadow-sidebar dark:shadow-sidebar-dark">
         <DesktopSidebar />
       </aside>
 
       {/* Área de Conteúdo Principal: Único container de rolagem vertical da aplicação */}
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto overflow-x-hidden scrollbar-hide pb-20 sm:pb-24 lg:pb-0 pt-14 sm:pt-16 lg:pt-0 relative z-10">
-        <main className="flex-1 w-full max-w-[105rem] mx-auto p-3 sm:p-4 md:p-6 lg:p-8 pb-6 lg:pb-8">
+      <div className="flex-1 flex flex-col min-w-0 h-screen h-dvh overflow-y-auto overflow-x-hidden scrollbar-hide pb-20 sm:pb-24 lg:pb-0 pt-14 sm:pt-16 lg:pt-0 relative z-10">
+        <main className="flex-1 w-full max-w-[105rem] mx-auto p-3 sm:p-4 md:p-5 xl:p-5 2xl:p-8 pb-6 xl:pb-6 2xl:pb-8">
           <Outlet />
         </main>
       </div>

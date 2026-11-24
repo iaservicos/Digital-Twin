@@ -619,7 +619,7 @@ export default function SettingsScreen() {
         </div>
 
         {/* Abas Principais Roláveis Suavemente no Mobile */}
-        <div className="flex items-center gap-2 p-1.5 glass-bento border rounded-2xl w-full sm:w-fit overflow-x-auto scrollbar-hide flex-nowrap max-w-full">
+        <div className="flex items-center gap-2 p-1.5 glass-bento border rounded-2xl w-full sm:w-fit overflow-x-auto scrollbar-subtle flex-nowrap max-w-full">
           {isModerador && (
             <button
               onClick={() => handleTabChange('UPLOADS')}

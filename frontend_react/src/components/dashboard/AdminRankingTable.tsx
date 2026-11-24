@@ -145,13 +145,13 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
       <BentoCard className="p-5 md:p-6 shadow-xl space-y-5">
       
       {/* 1. CABEÇALHO DO RANKING & TÍTULO */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-light-borderStrong/60 dark:border-border/60">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-light-borderStrong/60 dark:border-border/60">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center shadow-inner">
             <Trophy size={22} />
           </div>
           <div>
-            <h2 className="text-lg md:text-xl font-black text-light-text-main dark:text-text-main tracking-tight flex items-center gap-2">
+            <h2 className="text-lg md:text-xl font-black text-light-text-main dark:text-text-main tracking-tight flex flex-wrap items-center gap-2">
               Ranking de Pontos dos Técnicos
               <span className="text-xs font-bold text-primary bg-primary/10 border border-primary/20 px-2.5 py-0.5 rounded-full">
                 {filteredAndSortedList.length} {filteredAndSortedList.length === 1 ? 'técnico' : 'técnicos'}
@@ -164,7 +164,7 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
         </div>
 
         {/* Ações e Busca Rápida na Tabela */}
-        <div className="flex items-center gap-2.5 w-full lg:w-auto">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full xl:w-auto">
           <button
             onClick={() => setIsExportModalOpen(true)}
             className="px-3.5 py-2 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 rounded-full text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shadow-xs whitespace-nowrap"
@@ -174,7 +174,7 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
             <span>Extrair Resultados</span>
           </button>
 
-          <div className="relative w-full lg:w-72">
+          <div className="relative w-full xl:w-72">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-light-text-muted dark:text-text-muted pointer-events-none" />
             <input
               type="text"
@@ -201,14 +201,14 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
           </span>
 
           {/* Filtro de Base ATP */}
-          <div className="relative">
+          <div className="relative max-w-full">
             <select
               value={selectedEquipe}
               onChange={(e) => {
                 onSelectEquipe(e.target.value);
                 setCurrentPage(1);
               }}
-              className="appearance-none bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border text-light-text-main dark:text-text-main text-xs font-semibold rounded-xl py-1.5 pl-3 pr-8 focus:border-primary outline-none transition-all cursor-pointer"
+              className="max-w-full appearance-none bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border text-light-text-main dark:text-text-main text-xs font-semibold rounded-xl py-1.5 pl-3 pr-8 focus:border-primary outline-none transition-all cursor-pointer"
             >
               <option value="all">Todas as Bases ({basesDisponiveis.length})</option>
               {basesDisponiveis.map(b => (
@@ -221,14 +221,14 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
           </div>
 
           {/* Filtro / Ordenação por KPI */}
-          <div className="relative">
+          <div className="relative max-w-full">
             <select
               value={kpiSort}
               onChange={(e) => {
                 setKpiSort(e.target.value as any);
                 setCurrentPage(1);
               }}
-              className="appearance-none bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border text-primary text-xs font-bold rounded-xl py-1.5 pl-3 pr-8 focus:border-primary outline-none transition-all cursor-pointer"
+              className="max-w-full appearance-none bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border text-primary text-xs font-bold rounded-xl py-1.5 pl-3 pr-8 focus:border-primary outline-none transition-all cursor-pointer"
             >
               <option value="PONTOS">🏆 Ordenar: Pontos Total</option>
               <option value="SLA">⚡ Ordenar: Maior SLA</option>
@@ -277,20 +277,20 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
       </div>
 
       {/* 3. TABELA DE RANKING COM DESIGN CYBER CIANO POSITIVO */}
-      <div className="overflow-x-auto scrollbar-hide rounded-2xl border border-light-borderStrong dark:border-border">
-        <table className="w-full text-left border-collapse min-w-[950px]">
+      <div className="overflow-x-auto scrollbar-subtle rounded-2xl border border-light-borderStrong dark:border-border">
+        <table className="w-full text-left border-collapse min-w-[780px]">
           <thead>
             <tr className="bg-light-background dark:bg-input-bg text-light-text-muted dark:text-text-muted text-[11px] font-bold uppercase tracking-wider border-b border-light-borderStrong dark:border-border">
-              <th className="py-3 px-4 text-center w-16">#</th>
-              <th className="py-3 px-4">Técnico</th>
-              <th className="py-3 px-4 text-center">Pontos Total</th>
-              <th className="py-3 px-4 text-center">SLA</th>
-              <th className="py-3 px-4 text-center">Eficiência Peças</th>
-              <th className="py-3 px-4 text-center">Reincidência</th>
-              <th className="py-3 px-4 text-center">Perdas SLA</th>
-              <th className="py-3 px-4 text-center">Volume</th>
-              <th className="py-3 px-4 text-center">Status</th>
-              <th className="py-3 px-4 text-right">Ação</th>
+              <th className="py-3 px-2.5 xl:px-3.5 text-center w-14">#</th>
+              <th className="py-3 px-2.5 xl:px-3.5">Técnico</th>
+              <th className="py-3 px-2.5 xl:px-3.5 text-center">Pontos Total</th>
+              <th className="py-3 px-2.5 xl:px-3.5 text-center">SLA</th>
+              <th className="py-3 px-2.5 xl:px-3.5 text-center">Eficiência Peças</th>
+              <th className="py-3 px-2.5 xl:px-3.5 text-center">Reincidência</th>
+              <th className="py-3 px-2.5 xl:px-3.5 text-center">Perdas SLA</th>
+              <th className="py-3 px-2.5 xl:px-3.5 text-center">Volume</th>
+              <th className="py-3 px-2.5 xl:px-3.5 text-center">Status</th>
+              <th className="py-3 px-2.5 xl:px-3.5 text-right">Ação</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-light-borderStrong/60 dark:divide-border/60 text-xs">
@@ -339,17 +339,17 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
                     title={`Clique para abrir o Dashboard de ${item.nomeCompleto}`}
                   >
                     {/* 1. Posição */}
-                    <td className="py-3 px-4 text-center">
+                    <td className="py-3 px-2.5 xl:px-3.5 text-center">
                       {rankBadge}
                     </td>
 
                     {/* 2. Técnico & Base */}
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-2.5 xl:px-3.5">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center font-bold text-xs shrink-0 group-hover:scale-105 transition-transform">
                           {item.nomeCompleto.charAt(0).toUpperCase()}
                         </div>
-                        <div className="truncate max-w-[200px] sm:max-w-xs">
+                        <div className="truncate max-w-[180px] sm:max-w-xs">
                           <p className="font-bold text-light-text-main dark:text-text-main group-hover:text-primary transition-colors truncate">
                             {toTitleCase(item.nomeCompleto)}
                           </p>
@@ -363,7 +363,7 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
                     </td>
 
                     {/* 3. Pontos Total */}
-                    <td className="py-3 px-4 text-center">
+                    <td className="py-3 px-2.5 xl:px-3.5 text-center">
                       <span className="font-black text-base text-light-text-main dark:text-text-main">
                         {item.pontosTotal.toFixed(1)}
                       </span>
@@ -371,7 +371,7 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
                     </td>
 
                     {/* 4. SLA */}
-                    <td className="py-3 px-4 text-center">
+                    <td className="py-3 px-2.5 xl:px-3.5 text-center">
                       <span className={`inline-flex px-2 py-0.5 rounded-full font-bold text-[11px] ${
                         item.percentualSla >= 90.0 
                           ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
@@ -382,7 +382,7 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
                     </td>
 
                     {/* 5. Eficiência de Peças */}
-                    <td className="py-3 px-4 text-center">
+                    <td className="py-3 px-2.5 xl:px-3.5 text-center">
                       <span className={`inline-flex px-2 py-0.5 rounded-full font-bold text-[11px] ${
                         item.percentualEficienciaPecas <= 25.0 
                           ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
@@ -393,7 +393,7 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
                     </td>
 
                     {/* 6. Reincidência */}
-                    <td className="py-3 px-4 text-center">
+                    <td className="py-3 px-2.5 xl:px-3.5 text-center">
                       <span className={`inline-flex px-2 py-0.5 rounded-full font-bold text-[11px] ${
                         item.percentualReincidencia <= 7.0 
                           ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
@@ -406,7 +406,7 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
                     </td>
 
                     {/* 7. Perdas de SLA */}
-                    <td className="py-3 px-4 text-center">
+                    <td className="py-3 px-2.5 xl:px-3.5 text-center">
                       <span className={`inline-flex px-2 py-0.5 rounded-full font-bold text-[11px] ${
                         item.percentualPerdidos <= 1.0 
                           ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
@@ -419,12 +419,12 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
                     </td>
 
                     {/* 8. Volume de Produtividade */}
-                    <td className="py-3 px-4 text-center font-bold text-light-text-secondary dark:text-text-main">
+                    <td className="py-3 px-2.5 xl:px-3.5 text-center font-bold text-light-text-secondary dark:text-text-main">
                       {item.volumeChamados}
                     </td>
 
                     {/* 9. Status Elegibilidade */}
-                    <td className="py-3 px-4 text-center">
+                    <td className="py-3 px-2.5 xl:px-3.5 text-center">
                       {item.elegivel ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                           <CheckCircle2 size={11} />
@@ -439,7 +439,7 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
                     </td>
 
                     {/* 10. Ação */}
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-2.5 xl:px-3.5 text-right">
                       <button
                         type="button"
                         onClick={(e) => {

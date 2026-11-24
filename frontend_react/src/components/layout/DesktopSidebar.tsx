@@ -35,11 +35,11 @@ export const DesktopSidebar: React.FC = () => {
   };
 
   return (
-    <div className="h-full flex flex-col justify-between">
-      <div className="space-y-6">
+    <div className="h-full flex flex-col justify-between min-h-0">
+      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-subtle space-y-3 xl:space-y-4 2xl:space-y-6 pr-0.5">
 
         {/* 1. Logotipo Oficial Brilha+ (V3) com Linha Divisória e Suporte a Temas */}
-        <div className="pb-3.5 border-b border-light-borderStrong dark:border-border">
+        <div className="pb-2.5 xl:pb-3 2xl:pb-3.5 border-b border-light-borderStrong dark:border-border">
           <div
             onClick={() => navigate('/dashboard')}
             className="flex items-center justify-center cursor-pointer group select-none px-1 pt-1"
@@ -57,8 +57,8 @@ export const DesktopSidebar: React.FC = () => {
         </div>
 
         {/* 2. Card do Usuário Logado */}
-        <div className="flex flex-col items-center text-center p-3.5 bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border rounded-2xl shadow-sm">
-          <div className="w-[62px] h-[62px] rounded-full bg-light-surface dark:bg-surface border-2 border-primary/40 p-0.5 shadow-md mb-2 overflow-hidden flex items-center justify-center">
+        <div className="flex flex-col items-center text-center p-2.5 xl:p-3 2xl:p-3.5 bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border rounded-2xl shadow-sm">
+          <div className="w-11 h-11 xl:w-12 xl:h-12 2xl:w-[62px] 2xl:h-[62px] rounded-full bg-light-surface dark:bg-surface border-2 border-primary/40 p-0.5 shadow-md mb-1.5 2xl:mb-2 overflow-hidden flex items-center justify-center">
             {user?.fotoPerfil ? (
               <img src={user.fotoPerfil} alt="Perfil" className="w-full h-full object-cover rounded-full" />
             ) : (
@@ -75,18 +75,18 @@ export const DesktopSidebar: React.FC = () => {
           </span>
           <button
             onClick={() => navigate('/profile')}
-            className="mt-2 text-[10px] text-light-text-muted dark:text-text-muted hover:text-primary transition-colors font-medium cursor-pointer"
+            className="mt-1.5 2xl:mt-2 text-[10px] text-light-text-muted dark:text-text-muted hover:text-primary transition-colors font-medium cursor-pointer"
           >
             Ver Perfil
           </button>
         </div>
 
         {/* 3. Menu de Navegação Vertical */}
-        <nav className="space-y-1.5">
+        <nav className="space-y-1 2xl:space-y-1.5">
           {/* Dashboard */}
           <button
             onClick={() => navigate('/dashboard')}
-            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/dashboard' || location.pathname === '/'
+            className={`w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/dashboard' || location.pathname === '/'
               ? 'bg-primary/15 text-primary border border-primary/30 shadow-sm shadow-primary/10'
               : 'text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover'
               }`}
@@ -104,7 +104,7 @@ export const DesktopSidebar: React.FC = () => {
           {isGestor && (
             <button
               onClick={() => navigate('/ranking')}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/ranking'
+              className={`w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/ranking'
                 ? 'bg-primary/15 text-primary border border-primary/30 shadow-sm shadow-primary/10'
                 : 'text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover'
                 }`}
@@ -118,7 +118,7 @@ export const DesktopSidebar: React.FC = () => {
           {(isAdmin || isModerador || isSupervisor) && (
             <button
               onClick={() => navigate('/supervisao')}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/supervisao'
+              className={`w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/supervisao'
                 ? 'bg-primary/15 text-primary border border-primary/30 shadow-sm shadow-primary/10'
                 : 'text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover'
                 }`}
@@ -132,7 +132,7 @@ export const DesktopSidebar: React.FC = () => {
           {(isAdmin || isModerador || isSupervisor) && (
             <button
               onClick={() => navigate('/configuracoes')}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/configuracoes'
+              className={`w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/configuracoes'
                 ? 'bg-primary/15 text-primary border border-primary/30 shadow-sm shadow-primary/10'
                 : 'text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover'
                 }`}
@@ -145,7 +145,7 @@ export const DesktopSidebar: React.FC = () => {
           {/* Central de Ajuda & Regras */}
           <button
             onClick={() => openHelpCenter('regras')}
-            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover"
+            className="w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover"
             title="Manual de Regras, FAQ e Suporte"
           >
             <HelpCircle size={18} className="text-light-text-muted dark:text-text-muted" />
@@ -155,7 +155,7 @@ export const DesktopSidebar: React.FC = () => {
           {/* Notificações / Alertas */}
           <button
             onClick={openDrawer}
-            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover"
+            className="w-full flex items-center justify-between px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover"
             title="Central de Alertas e Notificações"
           >
             <div className="flex items-center gap-3">
@@ -172,7 +172,7 @@ export const DesktopSidebar: React.FC = () => {
           {/* Perfil */}
           <button
             onClick={() => navigate('/profile')}
-            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/profile'
+            className={`w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/profile'
               ? 'bg-primary/15 text-primary border border-primary/30 shadow-sm shadow-primary/10'
               : 'text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover'
               }`}
@@ -184,21 +184,21 @@ export const DesktopSidebar: React.FC = () => {
       </div>
 
       {/* 4. Rodapé da Sidebar: Logo Positivo (acima da linha) + Linha Divisória + Sair e Toggle Tema */}
-      <div className="space-y-3">
+      <div className="shrink-0 pt-2 space-y-2 2xl:space-y-3">
         {/* Logotipo Positivo Tecnologia Oficial (tamanho aumentado para destaque e nitidez) */}
-        <div className="flex items-center justify-center px-2 py-1.5">
+        <div className="flex items-center justify-center px-2 py-0.5 2xl:py-1.5">
           <img
             src="/Logo/positivo_tecnologia.png"
             alt="Positivo Tecnologia"
-            className="h-14 w-auto max-w-[200px] object-contain dark:filter-none filter brightness-0 dark:brightness-100 opacity-95 hover:opacity-100 transition-all select-none"
+            className="h-9 xl:h-11 2xl:h-14 w-auto max-w-[200px] object-contain dark:filter-none filter brightness-0 dark:brightness-100 opacity-95 hover:opacity-100 transition-all select-none"
           />
         </div>
 
         {/* Linha Divisória e Ações */}
-        <div className="pt-3 border-t border-light-borderStrong dark:border-border space-y-2">
+        <div className="pt-2 2xl:pt-3 border-t border-light-borderStrong dark:border-border space-y-1.5 2xl:space-y-2">
           <button
             onClick={handleLogout}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-light-text-muted dark:text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3 py-1.5 2xl:py-2 rounded-xl text-xs font-semibold text-light-text-muted dark:text-text-muted hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
           >
             <LogOut size={16} />
             <span>Sair</span>

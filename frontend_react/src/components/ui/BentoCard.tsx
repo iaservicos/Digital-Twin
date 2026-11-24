@@ -37,7 +37,7 @@ export const BentoCard = React.forwardRef<HTMLDivElement, BentoCardProps>(({
         // Arredondamento padrão
         "rounded-bento",
         // Espaçamento interno padrão
-        "p-[1.125rem] sm:p-5 2xl:p-6",
+        "p-4 sm:p-4 xl:p-4 2xl:p-6",
         // Transições e comportamento de hover
         "transition-all duration-300",
         hoverable && "hover:border-primary/40 hover:shadow-card-hover",

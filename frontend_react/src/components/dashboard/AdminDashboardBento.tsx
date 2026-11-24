@@ -232,9 +232,9 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
   const isElegivel = pontosTotal >= 70;
 
   return (
-    <div className="w-full space-y-4 sm:space-y-6">
+    <div className="w-full space-y-3.5 xl:space-y-4 2xl:space-y-6">
       {/* GRID BENTO: NOVO FORMATO 4x2 SEGUNDO dash4.excalidraw e dash5.excalidraw */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-[0.875rem] sm:gap-[1.25rem] xl:gap-[1.25rem]">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 xl:gap-4 2xl:gap-5">
         {/* LINHA 1 - COL-SPAN-3: Card Hero Campanha Ativa */}
         <CampanhaAtivaCard
           className="md:col-span-2 xl:col-span-3"

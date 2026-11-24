@@ -293,6 +293,33 @@ export default {
                         display: 'none',
                     },
                 },
+                '.scrollbar-subtle': {
+                    'scrollbar-width': 'thin',
+                    'scrollbar-color': `${themeColors.light.chart_track} transparent`,
+                    '&::-webkit-scrollbar': {
+                        width: '5px',
+                        height: '5px',
+                    },
+                    '&::-webkit-scrollbar-track': {
+                        background: 'transparent',
+                    },
+                    '&::-webkit-scrollbar-thumb': {
+                        'background-color': themeColors.light.chart_track,
+                        'border-radius': '9999px',
+                    },
+                    '&::-webkit-scrollbar-thumb:hover': {
+                        'background-color': themeColors.light.chart_primary,
+                    },
+                },
+                '.dark .scrollbar-subtle': {
+                    'scrollbar-color': `${themeColors.dark.chart_track} transparent`,
+                    '&::-webkit-scrollbar-thumb': {
+                        'background-color': themeColors.dark.chart_track,
+                    },
+                    '&::-webkit-scrollbar-thumb:hover': {
+                        'background-color': themeColors.dark.chart_primary,
+                    },
+                },
                 '.dark-autofill': {
                     'caret-color': 'currentColor !important',
                     '&:-webkit-autofill, &:-webkit-autofill:hover, &:-webkit-autofill:focus, &:-webkit-autofill:active': {

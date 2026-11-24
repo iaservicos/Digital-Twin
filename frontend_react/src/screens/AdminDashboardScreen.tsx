@@ -551,7 +551,7 @@ export default function AdminDashboardScreen() {
 
   return (
     <div className="w-full space-y-4 sm:space-y-6 pb-8">
-      <BentoCard className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 sm:gap-5 p-3.5 sm:p-5 md:p-6 shadow-xl relative z-30 overflow-visible">
+      <BentoCard className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3 sm:gap-5 p-3.5 sm:p-5 md:p-6 shadow-xl relative z-30 overflow-visible">
         <div>
           <div className="flex items-center gap-2.5 sm:gap-3">
             <div className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shadow-inner">
@@ -571,7 +571,7 @@ export default function AdminDashboardScreen() {
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-end gap-2 sm:gap-3 w-full xl:w-auto">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-end gap-2 sm:gap-3 w-full 2xl:w-auto">
           
           {/* SELETOR GLOBAL DE SEGMENTO [ Total | Gov | Corp ] conforme dashboard5.excalidraw */}
           <div className="w-full sm:w-auto">
@@ -596,7 +596,7 @@ export default function AdminDashboardScreen() {
                 <select
                   value={selectedSupervisor}
                   onChange={(e) => setSelectedSupervisor(e.target.value)}
-                  className="w-full sm:w-48 appearance-none glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full py-2.5 pl-4 pr-9 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner cursor-pointer [&>option]:bg-light-surface [&>option]:dark:bg-surface [&>option]:text-light-text-main [&>option]:dark:text-text-main"
+                  className="w-full sm:w-44 lg:w-48 max-w-full appearance-none glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full py-2.5 pl-4 pr-9 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner cursor-pointer [&>option]:bg-light-surface [&>option]:dark:bg-surface [&>option]:text-light-text-main [&>option]:dark:text-text-main"
                 >
                   <option value="all">Todos os Supervisores</option>
                   {listaSupervisores
@@ -621,7 +621,7 @@ export default function AdminDashboardScreen() {
               <select
                 value={selectedEquipe}
                 onChange={(e) => setSelectedEquipe(e.target.value)}
-                className="w-full sm:w-60 appearance-none glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full py-2.5 pl-4 pr-9 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner cursor-pointer [&>option]:bg-light-surface [&>option]:dark:bg-surface [&>option]:text-light-text-main [&>option]:dark:text-text-main"
+                className="w-full sm:w-52 lg:w-60 max-w-full appearance-none glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full py-2.5 pl-4 pr-9 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner cursor-pointer [&>option]:bg-light-surface [&>option]:dark:bg-surface [&>option]:text-light-text-main [&>option]:dark:text-text-main"
               >
                 <option value="all">Todas as Bases ({equipesDisponiveis.length})</option>
                 {equipesDisponiveis.map(base => {
@@ -666,7 +666,7 @@ export default function AdminDashboardScreen() {
                   e.target.select();
                 }}
                 onClick={() => setIsSearchOpen(true)}
-                className="w-full sm:w-64 glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full pl-10 pr-9 py-2.5 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner cursor-pointer placeholder:text-light-text-muted dark:placeholder:text-text-muted/60"
+                className="w-full sm:w-56 lg:w-64 max-w-full glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full pl-10 pr-9 py-2.5 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner cursor-pointer placeholder:text-light-text-muted dark:placeholder:text-text-muted/60"
               />
               {searchTecnicoQuery ? (
                 <button
