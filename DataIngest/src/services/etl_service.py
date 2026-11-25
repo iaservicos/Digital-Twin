@@ -164,6 +164,7 @@ class ETLService:
                     WHEN UPPER(COALESCE(c.ocorrencia_chamado, '')) ILIKE '%TRANSFERENCIA%' THEN 'TRANSFERENCIA ENTRE BASES'
                     WHEN ps.ch IS NOT NULL THEN 'PEDIDO DE PEÇA'
                     WHEN UPPER(COALESCE(c.ocorrencia_chamado, '')) IN ('BACKUP EM TRANSPORTE', 'EQUIVALENCIA NAO CADASTRADA', 'ATUALIZACAO DE INFORMACOES PELA ENGENHARIA') THEN 'PP PAGO COM BACKUP'
+                    WHEN UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%SERVIDOR%' AND UPPER(COALESCE(c.sla_status, '')) = 'FORA' THEN 'FORA DO SLA (SERVIDOR)'
                     WHEN UPPER(COALESCE(c.sla_status, '')) = 'FORA' THEN 'PERFORMANCE FALHA GESTAO'
                     ELSE 'DENTRO DO SLA'
                 END AS classifica_chamado

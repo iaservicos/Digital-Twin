@@ -11,7 +11,7 @@ try:
     from routes.dashboard_helpers import (
         MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
         carregar_lookup_bases, resolver_intervalo_datas, safe_int,
-        resolver_codigo_atp, extrair_componente_laudo, resolver_cts_supervisor,
+        resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
         resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
     )
 except ImportError:
@@ -21,7 +21,7 @@ except ImportError:
         from backend_python.routes.dashboard_helpers import (
             MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
             carregar_lookup_bases, resolver_intervalo_datas, safe_int,
-            resolver_codigo_atp, extrair_componente_laudo, resolver_cts_supervisor,
+            resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
             resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
         )
     except ImportError:
@@ -30,7 +30,7 @@ except ImportError:
         from api.routes.dashboard_helpers import (
             MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
             carregar_lookup_bases, resolver_intervalo_datas, safe_int,
-            resolver_codigo_atp, extrair_componente_laudo, resolver_cts_supervisor,
+            resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
             resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
         )
 
@@ -52,6 +52,19 @@ def resolver_macro_regiao(base_regiao: Optional[str], base_uf: Optional[str], co
         return base_regiao.strip().upper()
     uf = (base_uf or colab_regiao or '').strip().upper()
     return MAPA_UF_REGIAO_BRASIL.get(uf, 'OUTRA')
+
+# Diretriz Brilha+: SERVIDOR mantém volume/SLA/RRC, mas não contabiliza perda por falha de gestão
+SQL_FILTRO_CHAMADOS_PERDAS = (
+    "UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES') "
+    "AND NOT (UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) = 'PERFORMANCE FALHA GESTAO' "
+    "AND UPPER(COALESCE(c.equipamento, '')) LIKE '%%SERVIDOR%%')"
+)
+
+# Diretriz Brilha+: Peças solicitadas em chamados de ORÇAMENTO (uso inadequado cobrado do cliente) ou improdutivos/cancelados não contabilizam
+SQL_EXCLUSAO_ENCDESC_NAO_GARANTIA = (
+    "UPPER(COALESCE(ch.encdesc, '')) NOT IN "
+    "('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')"
+)
 
 
 
@@ -118,7 +131,7 @@ def get_ranking(
                    COALESCE(ge.nome_completo, g.nome_completo) AS nome_gestor,
                    COALESCE(s_emp.id_supervisor, s_dir.id_supervisor) AS id_supervisor_gestor,
                    b.nome_atp, b.cidade AS base_cidade, b.uf AS base_uf, b.regiao AS base_regiao,
-                   COALESCE((SELECT ARRAY_AGG(cb.ct_codigo) FROM tb_colaborador_base cb WHERE cb.id_colaborador = c.id_colaborador), '{}') AS ct_bases,
+                   COALESCE((SELECT ARRAY_AGG(cb.ct_codigo) FROM tb_colaborador_base cb WHERE cb.id_colaborador = c.id_colaborador AND EXISTS (SELECT 1 FROM tb_base_atp ba WHERE ba.ct_codigo = cb.ct_codigo AND COALESCE(ba.ativa, true) = true)), '{}') AS ct_bases,
                    (SELECT fp.foto_base64 FROM tb_foto_perfil fp WHERE fp.id_tecnico = c.id_colaborador LIMIT 1) AS foto_perfil
             FROM tb_apuracao_mensal a
             JOIN tb_colaborador c ON c.id_colaborador = a.id_tecnico 
@@ -316,7 +329,6 @@ def resolver_macro_regiao(base_regiao: Optional[str], base_uf: Optional[str], co
         return base_regiao.strip().upper()
     uf = (base_uf or colab_regiao or '').strip().upper()
     return MAPA_UF_REGIAO_BRASIL.get(uf, 'OUTRA')
-
 
 @router.get("/dashboard/export/ranking/xlsx")
 def export_ranking_xlsx(
@@ -801,14 +813,25 @@ def export_ranking_xlsx(
         )
 
 @router.get("/dashboard/tecnico/{id_tecnico}/pecas")
-def get_tecnico_pecas(id_tecnico: int, mesAno: Optional[str] = Query(None)):
+def get_tecnico_pecas(
+    id_tecnico: int,
+    mesAno: Optional[str] = Query(None),
+    equipe: Optional[str] = Query(None),
+    idSupervisor: Optional[int] = Query(None),
+    segmento: Optional[str] = Query(None)
+):
     with get_db_cursor() as cur:
-        # Busca nome do técnico
-        cur.execute("SELECT nome_completo FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
-        t = cur.fetchone()
-        nome_tecnico = t["nome_completo"] if t else None
+        nome_tecnico = None
+        if id_tecnico > 0:
+            cur.execute("SELECT nome_completo FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
+            t = cur.fetchone()
+            nome_tecnico = t["nome_completo"] if t else None
+        equipe_val = resolver_codigo_atp(cur, equipe)
+        equipe_cts = resolver_cts_equipe(cur, equipe_val) if equipe_val else []
+        sup_id = safe_int(idSupervisor)
+        sup_cts = resolver_cts_supervisor(cur, sup_id) if (sup_id and not equipe_cts and not nome_tecnico) else []
 
-        sql = """
+        sql = f"""
             SELECT 
                 p.chamado,
                 p.ft,
@@ -842,7 +865,9 @@ def get_tecnico_pecas(id_tecnico: int, mesAno: Optional[str] = Query(None)):
                 p.texto_encerrado
             FROM tb_consumo_peca p
             LEFT JOIN tb_chamado c ON p.chamado = c.chamado::text
+            LEFT JOIN chamados ch ON p.chamado = ch.chamado
             WHERE UPPER(COALESCE(p.tipo, '')) = 'ATENDIMENTO ON SITE'
+              AND {SQL_EXCLUSAO_ENCDESC_NAO_GARANTIA}
               AND NOT (
                 COALESCE(c.is_urna, false) = true
                 OR UPPER(COALESCE(p.equipamento, '')) LIKE '%%URNA%%'
@@ -892,6 +917,20 @@ def get_tecnico_pecas(id_tecnico: int, mesAno: Optional[str] = Query(None)):
         if nome_tecnico:
             sql += " AND UPPER(TRIM(p.tecnico_nome)) LIKE UPPER(TRIM(%s)) || '%%'"
             params.append(nome_tecnico)
+        elif equipe_cts:
+            sql += " AND COALESCE(ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho, p.ct) = ANY(%s)"
+            params.append(equipe_cts)
+        elif sup_id:
+            if sup_cts:
+                sql += " AND COALESCE(ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho, p.ct) = ANY(%s)"
+                params.append(sup_cts)
+            else:
+                sql += " AND 1=0"
+
+        if segmento == 'Gov':
+            sql += " AND (UPPER(COALESCE(p.segmento, '')) LIKE '%%GOV%%' OR p.projeto LIKE 'H3-%%' OR c.projeto LIKE 'H3-%%')"
+        elif segmento == 'Corp':
+            sql += " AND NOT (UPPER(COALESCE(p.segmento, '')) LIKE '%%GOV%%' OR p.projeto LIKE 'H3-%%' OR c.projeto LIKE 'H3-%%')"
 
         mes_filtro = (mesAno or "").strip().lower()
         if "jul" in mes_filtro or "2026-07" in mes_filtro or mes_filtro == "7":
@@ -916,7 +955,7 @@ def get_tecnico_pecas(id_tecnico: int, mesAno: Optional[str] = Query(None)):
 
         # Fallback de resiliência: se tb_consumo_peca estiver vazia, consulta a base real pecas (210k registros)
         if not rows:
-            sql_fb = """
+            sql_fb = f"""
                 SELECT 
                     p.chamado,
                     p.ft,
@@ -952,6 +991,7 @@ def get_tecnico_pecas(id_tecnico: int, mesAno: Optional[str] = Query(None)):
                 LEFT JOIN chamados ch ON p.chamado = ch.chamado
                 LEFT JOIN tb_chamado c ON p.chamado = c.chamado::text
                 WHERE UPPER(COALESCE(ch.tipo, '')) = 'ATENDIMENTO ON SITE'
+                  AND {SQL_EXCLUSAO_ENCDESC_NAO_GARANTIA}
                   AND NOT (
                     COALESCE(c.is_urna, false) = true
                     OR UPPER(COALESCE(p.tipo_equipamento, '')) LIKE '%%URNA%%'
@@ -1001,6 +1041,20 @@ def get_tecnico_pecas(id_tecnico: int, mesAno: Optional[str] = Query(None)):
             if nome_tecnico:
                 sql_fb += " AND UPPER(TRIM(p.tecnico_nome)) LIKE UPPER(TRIM(%s)) || '%%'"
                 params_fb.append(nome_tecnico)
+            elif equipe_cts:
+                sql_fb += " AND COALESCE(ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho) = ANY(%s)"
+                params_fb.append(equipe_cts)
+            elif sup_id:
+                if sup_cts:
+                    sql_fb += " AND COALESCE(ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho) = ANY(%s)"
+                    params_fb.append(sup_cts)
+                else:
+                    sql_fb += " AND 1=0"
+
+            if segmento == 'Gov':
+                sql_fb += " AND (UPPER(COALESCE(ch.gp_segmento, '')) LIKE '%%GOV%%' OR UPPER(COALESCE(ch.projeto, '')) LIKE 'H3-%%' OR UPPER(COALESCE(c.projeto, '')) LIKE 'H3-%%')"
+            elif segmento == 'Corp':
+                sql_fb += " AND NOT (UPPER(COALESCE(ch.gp_segmento, '')) LIKE '%%GOV%%' OR UPPER(COALESCE(ch.projeto, '')) LIKE 'H3-%%' OR UPPER(COALESCE(c.projeto, '')) LIKE 'H3-%%')"
 
             if "jul" in mes_filtro or "2026-07" in mes_filtro or mes_filtro == "7":
                 sql_fb += " AND TO_CHAR(p.ft, 'YYYY-MM') = '2026-07'"
@@ -1089,7 +1143,7 @@ def get_tecnico_sla_perdidos(
             ct_list = resolver_cts_supervisor(cur, sup_id)
 
         if equipe_val:
-            ct_list = [equipe_val]
+            ct_list = resolver_cts_equipe(cur, equipe_val)
 
         # Prioriza chamados_sla (Base DL oficial do SLA)
         cur.execute("""
@@ -1382,18 +1436,10 @@ def get_tecnico_sla_segmentos(
                     "rotuloCompleto": rotulo
                 }
 
-                cts = {str(r["ct_codigo"]) for r in base_rows if r.get("ct_codigo")}
-                # Expande para todos os centros de trabalho daquela ATP / UF (mesma base operacional da apuração oficial)
-                if atp_res or uf:
-                    cur.execute("""
-                        SELECT DISTINCT ct_codigo 
-                        FROM tb_base_atp 
-                        WHERE (atp_resumidas IS NOT NULL AND atp_resumidas = %s)
-                           OR (uf IS NOT NULL AND uf = %s);
-                    """, (atp_res or uf, uf or atp_res))
-                    for r in cur.fetchall():
-                        if r.get("ct_codigo"):
-                            cts.add(str(r["ct_codigo"]))
+                cts = set()
+                for b_row in base_rows:
+                    if b_row.get("ct_codigo"):
+                        cts.update(resolver_cts_equipe(cur, str(b_row["ct_codigo"])))
                 ct_list = list(cts)
         elif sup_id:
             ct_list = resolver_cts_supervisor(cur, sup_id)
@@ -1403,7 +1449,8 @@ def get_tecnico_sla_segmentos(
                            COALESCE(s.nome_completo, b.supervisor) AS supervisor
                     FROM tb_base_atp b
                     LEFT JOIN tb_supervisor s ON s.id_supervisor = %s
-                    WHERE b.ct_codigo = ANY(%s);
+                    WHERE b.ct_codigo = ANY(%s)
+                      AND COALESCE(b.ativa, true) = true;
                 """, (sup_id, ct_list))
                 sup_rows = cur.fetchall()
                 if sup_rows:
@@ -1420,11 +1467,14 @@ def get_tecnico_sla_segmentos(
                     }
 
         if equipe_val:
+            cts_polo = resolver_cts_equipe(cur, equipe_val)
             cur.execute("""
                 SELECT ct_codigo, nome_atp, cidade, uf, atp_resumidas, supervisor 
                 FROM tb_base_atp 
-                WHERE ct_codigo = %s OR atp_resumidas = %s OR uf = %s;
-            """, (equipe_val, equipe_val, equipe_val))
+                WHERE COALESCE(ativa, true) = true
+                  AND ct_codigo = ANY(%s)
+                ORDER BY CASE WHEN ct_codigo = %s THEN 0 ELSE 1 END, ct_codigo;
+            """, (cts_polo, equipe_val))
             eq_rows = cur.fetchall()
             if eq_rows:
                 eq_row = eq_rows[0]
@@ -1442,12 +1492,15 @@ def get_tecnico_sla_segmentos(
                     "rotuloCompleto": rotulo
                 }
                 ct_list = list({str(r["ct_codigo"]) for r in eq_rows if r.get("ct_codigo")})
+            else:
+                ct_list = cts_polo
 
         if not ct_list and not id_tecnico and not sup_id and not equipe_val:
             cur.execute("""
                 SELECT DISTINCT ct_codigo 
                 FROM tb_base_atp 
                 WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP')
+                  AND COALESCE(ativa, true) = true
                   AND ct_codigo IS NOT NULL;
             """)
             ct_list = [str(r["ct_codigo"]) for r in cur.fetchall() if r.get("ct_codigo")]
@@ -1646,9 +1699,9 @@ def get_tecnico_sla_segmentos(
 
         def _calc_pts(s_val: float) -> float:
             if s_val >= 100.0:
-                return 33.5
+                return 35.0
             if s_val >= 90.0:
-                return 29.0
+                return 30.0
             return 0.0
 
         pts_equipe = _calc_pts(res_equipe["total"]["sla"])
@@ -1688,7 +1741,7 @@ def get_tecnico_perdas(
         d_ini, d_fim = resolver_intervalo_datas(cur, mesAno=mesAno, dataInicio=dataInicio, dataFim=dataFim, campanhaId=campanhaId)
 
         where_conds = [
-            "UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES')",
+            SQL_FILTRO_CHAMADOS_PERDAS,
             "c.ft >= %s",
             "c.ft <= %s"
         ]
@@ -1789,7 +1842,7 @@ def get_tecnico_perdas_semanais(
         d_ini, d_fim = resolver_intervalo_datas(cur, mesAno=mesAno, dataInicio=dataInicio, dataFim=dataFim, campanhaId=campanhaId)
         
         where_conds = [
-            "UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES')",
+            SQL_FILTRO_CHAMADOS_PERDAS,
             "c.ft >= %s",
             "c.ft <= %s"
         ]
@@ -1895,8 +1948,9 @@ def get_tecnico_reincidentes_semanais(
                 where_conds.append("UPPER(TRIM(r.tecnico_nome_anterior)) = UPPER(TRIM(%s))")
                 params.append(nome_tec)
         elif equipe_val:
-            where_conds.append("r.ct_anterior = %s")
-            params.append(equipe_val)
+            cts_polo = resolver_cts_equipe(cur, equipe_val)
+            where_conds.append("r.ct_anterior = ANY(%s)")
+            params.append(cts_polo)
         elif sup_id:
             cts_sup = resolver_cts_supervisor(cur, sup_id)
             if cts_sup:
@@ -1905,7 +1959,7 @@ def get_tecnico_reincidentes_semanais(
             else:
                 where_conds.append("1=0")
         else:
-            where_conds.append("r.ct_anterior IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP'))")
+            where_conds.append("r.ct_anterior IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP') AND COALESCE(ativa, true) = true)")
 
         cur_monday = (d_ini - timedelta(days=d_ini.weekday())).date()
         fim_date = d_fim.date()
@@ -2001,7 +2055,8 @@ def get_tecnico_pecas_distribuicao(
             "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%ORÇAMENTO%%'",
             "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A028%%'",
             "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%RMDF%%'",
-            "UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')"
+            "UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')",
+            SQL_EXCLUSAO_ENCDESC_NAO_GARANTIA
         ]
         pecas_params: List[Any] = [d_ini, d_fim]
 
@@ -2014,6 +2069,7 @@ def get_tecnico_pecas_distribuicao(
 
         sup_id = safe_int(idSupervisor)
         cts_sup = resolver_cts_supervisor(cur, sup_id) if (sup_id and not (id_tecnico > 0) and not equipe_val) else []
+        cts_polo = resolver_cts_equipe(cur, equipe_val) if equipe_val else []
 
         if id_tecnico > 0:
             cur.execute("SELECT nome_completo, matricula FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
@@ -2024,23 +2080,23 @@ def get_tecnico_pecas_distribuicao(
             pecas_conds.append("UPPER(TRIM(p.tecnico_nome)) = UPPER(TRIM(%s))")
             pecas_conds.append("p.chamado IN (SELECT chamado::text FROM tb_chamado WHERE (id_tecnico = %s OR UPPER(TRIM(tecnico_nome)) = UPPER(TRIM(%s))) AND NOT COALESCE(is_urna, false))")
             pecas_params.extend([nome_tec, id_tecnico, nome_tec])
-        elif equipe_val:
-            ch_conds.append("c.assistencia_centro_trabalho = %s")
-            ch_params.append(equipe_val)
-            pecas_conds.append("p.ct = %s")
-            pecas_params.append(equipe_val)
+        elif cts_polo:
+            ch_conds.append("c.assistencia_centro_trabalho = ANY(%s)")
+            ch_params.append(cts_polo)
+            pecas_conds.append("COALESCE(p.ct, ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho) = ANY(%s)")
+            pecas_params.append(cts_polo)
         elif sup_id:
             if cts_sup:
                 ch_conds.append("c.assistencia_centro_trabalho = ANY(%s)")
                 ch_params.append(cts_sup)
-                pecas_conds.append("p.ct = ANY(%s)")
+                pecas_conds.append("COALESCE(p.ct, ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho) = ANY(%s)")
                 pecas_params.append(cts_sup)
             else:
                 ch_conds.append("1=0")
                 pecas_conds.append("1=0")
         else:
-            ch_conds.append("c.assistencia_centro_trabalho IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP'))")
-            pecas_conds.append("p.ct IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP'))")
+            ch_conds.append("c.assistencia_centro_trabalho IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP') AND COALESCE(ativa, true) = true)")
+            pecas_conds.append("COALESCE(p.ct, ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho) IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP') AND COALESCE(ativa, true) = true)")
 
         # Total de chamados atendidos na Base DL (tb_chamado) e chamados computacionais (sem Urnas e sem Prodesp)
         cur.execute(f"""
@@ -2084,6 +2140,7 @@ def get_tecnico_pecas_distribuicao(
                 ) AS plm
             FROM tb_consumo_peca p
             LEFT JOIN tb_chamado c ON p.chamado = c.chamado::text
+            LEFT JOIN chamados ch ON p.chamado = ch.chamado
             WHERE {' AND '.join(pecas_conds)};
         """, tuple(pecas_params))
         row = cur.fetchone()
@@ -2099,6 +2156,8 @@ def get_tecnico_pecas_distribuicao(
             pecas_real_conds = [
                 "p.ft >= %s", 
                 "p.ft <= %s",
+                "UPPER(COALESCE(ch.tipo, '')) = 'ATENDIMENTO ON SITE'",
+                SQL_EXCLUSAO_ENCDESC_NAO_GARANTIA,
                 """NOT (
                     COALESCE(c.is_urna, false) = true
                     OR UPPER(COALESCE(p.tipo_equipamento, '')) LIKE '%%URNA%%'
@@ -2115,9 +2174,9 @@ def get_tecnico_pecas_distribuicao(
                 "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A028%%'",
                 "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%RMDF%%'",
                 "UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')",
-                "NOT (COALESCE(c.projeto, '') LIKE '%%4328%%')",
+                "NOT (COALESCE(c.projeto, ch.projeto, '') LIKE '%%4328%%')",
                 """NOT (
-                    (COALESCE(c.projeto, '') LIKE '%%3229%%' OR COALESCE(c.projeto, '') LIKE '%%3665%%')
+                    (COALESCE(c.projeto, ch.projeto, '') LIKE '%%3229%%' OR COALESCE(c.projeto, ch.projeto, '') LIKE '%%3665%%')
                     AND (
                         p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
                         OR (COALESCE(p.subgrupo, '') IN ('Tela / LCD', 'LCD') AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%%')
@@ -2127,26 +2186,28 @@ def get_tecnico_pecas_distribuicao(
                 )"""
             ]
             pecas_real_params: List[Any] = [d_ini, d_fim]
+            if segmento == 'Gov':
+                pecas_real_conds.append("(UPPER(COALESCE(ch.gp_segmento, '')) LIKE '%%GOV%%' OR COALESCE(c.projeto, ch.projeto, '') LIKE 'H3-%%')")
+            elif segmento == 'Corp':
+                pecas_real_conds.append("NOT (UPPER(COALESCE(ch.gp_segmento, '')) LIKE '%%GOV%%' OR COALESCE(c.projeto, ch.projeto, '') LIKE 'H3-%%')")
+
             if id_tecnico > 0 and nome_tec:
-                pecas_real_conds.append("UPPER(TRIM(p.tecnico_nome)) = UPPER(TRIM(%s))")
-                pecas_real_conds.append("p.chamado IN (SELECT chamado::text FROM tb_chamado WHERE (id_tecnico = %s OR UPPER(TRIM(tecnico_nome)) = UPPER(TRIM(%s))) AND NOT COALESCE(is_urna, false))")
-                pecas_real_params.extend([nome_tec, id_tecnico, nome_tec])
-            elif sup_id and not equipe_val:
+                pecas_real_conds.append("UPPER(TRIM(p.tecnico_nome)) LIKE UPPER(TRIM(%s)) || '%%'")
+                pecas_real_params.append(nome_tec)
+            elif cts_polo:
+                pecas_real_conds.append("COALESCE(ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho) = ANY(%s)")
+                pecas_real_params.append(cts_polo)
+            elif sup_id:
                 if cts_sup:
-                    pecas_real_conds.append("p.chamado IN (SELECT chamado::text FROM tb_chamado WHERE assistencia_centro_trabalho = ANY(%s))")
+                    pecas_real_conds.append("COALESCE(ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho) = ANY(%s)")
                     pecas_real_params.append(cts_sup)
                 else:
                     pecas_real_conds.append("1=0")
-            elif equipe_val:
-                pecas_real_conds.append("p.chamado IN (SELECT chamado::text FROM tb_chamado WHERE assistencia_centro_trabalho = %s)")
-                pecas_real_params.append(equipe_val)
             else:
-                pecas_real_conds.append("""p.chamado IN (
-                    SELECT chamado::text FROM tb_chamado 
-                    WHERE assistencia_centro_trabalho IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP'))
-                      AND NOT COALESCE(is_urna, false)
-                      AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%%URNA%%' OR projeto IN ('H3-02956', 'H3-03509'))
-                      AND NOT (projeto LIKE '%%4328%%')
+                pecas_real_conds.append("""COALESCE(ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho) IN (
+                    SELECT ct_codigo FROM tb_base_atp 
+                    WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP')
+                      AND COALESCE(ativa, true) = true
                 )""")
 
             cur.execute(f"""
@@ -2173,6 +2234,7 @@ def get_tecnico_pecas_distribuicao(
                         OR (p.cod_aplic_desc ILIKE 'PLM %%' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA'))
                     ) AS plm
                 FROM pecas p
+                LEFT JOIN chamados ch ON p.chamado = ch.chamado
                 LEFT JOIN tb_chamado c ON p.chamado = c.chamado::text
                 WHERE {' AND '.join(pecas_real_conds)};
             """, tuple(pecas_real_params))
@@ -2257,8 +2319,9 @@ def get_tecnico_reincidentes(
             where_conds.append("(UPPER(TRIM(r.tecnico_nome_anterior)) = UPPER(TRIM(%s)) OR UPPER(TRIM(r.tecnico_nome_anterior)) = UPPER(TRIM(%s)))")
             params.extend([nome_tec, mat_tec])
         elif equipe_val:
-            where_conds.append("r.ct_anterior = %s")
-            params.append(equipe_val)
+            cts_polo = resolver_cts_equipe(cur, equipe_val)
+            where_conds.append("r.ct_anterior = ANY(%s)")
+            params.append(cts_polo)
         elif sup_id:
             cts = resolver_cts_supervisor(cur, sup_id)
             if cts:
@@ -2274,7 +2337,7 @@ def get_tecnico_reincidentes(
                 else:
                     where_conds.append("1=0")
         else:
-            where_conds.append("r.ct_anterior IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP'))")
+            where_conds.append("r.ct_anterior IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP') AND COALESCE(ativa, true) = true)")
 
         sql = f"""
             SELECT 
@@ -2455,8 +2518,9 @@ def get_tecnico_chamados(
             tec_conds.append("(c.id_tecnico = %s OR UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(%s)))")
             base_params.extend([id_tecnico, nome_tecnico])
         elif equipe_val:
-            tec_conds.append("c.assistencia_centro_trabalho = %s")
-            base_params.append(equipe_val)
+            cts_polo = resolver_cts_equipe(cur, equipe_val)
+            tec_conds.append("c.assistencia_centro_trabalho = ANY(%s)")
+            base_params.append(cts_polo)
         elif sup_id:
             cts_sup = resolver_cts_supervisor(cur, sup_id)
             if cts_sup:

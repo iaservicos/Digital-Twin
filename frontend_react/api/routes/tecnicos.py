@@ -205,7 +205,7 @@ def list_tecnicos(
                    t.centro_custo, t.codigo_base_atp,
                    t.id_supervisor_emprestimo, s_emp.nome_completo AS nome_supervisor_emprestimo,
                    t.codigo_base_atp_emprestimo, t.fl_validado,
-                   COALESCE((SELECT ARRAY_AGG(tb.ct_codigo) FROM tb_tecnico_base tb WHERE tb.id_tecnico = t.id_tecnico), '{}') AS ct_bases
+                   COALESCE((SELECT ARRAY_AGG(tb.ct_codigo) FROM tb_tecnico_base tb WHERE tb.id_tecnico = t.id_tecnico AND EXISTS (SELECT 1 FROM tb_base_atp ba WHERE ba.ct_codigo = tb.ct_codigo AND COALESCE(ba.ativa, true) = true)), '{}') AS ct_bases
             FROM tb_tecnico t
             LEFT JOIN tb_supervisor s ON t.id_supervisor = s.id_supervisor
             LEFT JOIN tb_supervisor s_emp ON t.id_supervisor_emprestimo = s_emp.id_supervisor

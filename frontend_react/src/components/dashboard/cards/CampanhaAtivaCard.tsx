@@ -554,9 +554,9 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
         {/* CENTRO: TÍTULO DA CAMPANHA CENTRALIZADO COM DESTAQUE MÁXIMO */}
         <div className="flex-1 flex flex-col items-center justify-center text-center px-[0.25rem] sm:px-[0.5rem]">
           <h3 className="text-[0.875rem] sm:text-[1.125rem] font-black text-light-text-main dark:text-text-main tracking-tight leading-none">
-            {campanhaInfo?.nomeCampanha || 'Campanha Outubro 2026'}{' '}
+            {campanhaInfo?.nomeCampanha || 'Campanha Ativa'}{' '}
             <span className="text-primary font-bold">
-              • {campanhaInfo?.tema || 'Conexão Total'}
+              • {campanhaInfo?.tema || 'Brilha+'}
             </span>
           </h3>
         </div>
@@ -667,9 +667,11 @@ export const CampanhaAtivaCard: React.FC<CampanhaAtivaCardProps> = ({
             </div>
             <div className="flex items-center justify-between gap-[0.5rem] mt-[0.125rem]">
               <p className="text-[0.75rem] sm:text-[0.8125rem] font-black text-light-text-main dark:text-text-main leading-tight shrink-0">
-                {isEncerrada ? (
+                {!campanhaInfo ? (
+                  <span className="text-light-text-secondary dark:text-text-secondary font-semibold">Carregando...</span>
+                ) : isEncerrada ? (
                   <span className="text-amber-500 dark:text-amber-400 font-bold">Encerrada</span>
-                ) : campanhaInfo?.diasRestantes && campanhaInfo.diasRestantes > 0 ? (
+                ) : (campanhaInfo.diasRestantes ?? 0) > 0 ? (
                   `${campanhaInfo.diasRestantes} dias restantes`
                 ) : (
                   <span className="text-amber-500 dark:text-amber-400 font-bold">Encerrada</span>

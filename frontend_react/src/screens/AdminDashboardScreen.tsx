@@ -234,8 +234,8 @@ export default function AdminDashboardScreen() {
     // Deduplicar por ctCodigo
     const unicas = Array.from(new Map(filtradas.map(b => [b.ctCodigo, b])).values());
 
-    // Fallback inteligente: se a rota de bases vier vazia mas houver técnicos com bases atribuídas
-    if (unicas.length === 0 && todosTecnicos.length > 0) {
+    // Fallback inteligente: apenas quando /bases ainda não retornou bases cadastradas
+    if (todasBases.length === 0 && unicas.length === 0 && todosTecnicos.length > 0) {
       const basesMap = new Map<string, any>();
       todosTecnicos.forEach(t => {
         if (supervisorEfetivoId !== 'all' && t.idSupervisor !== supervisorEfetivoId) return;
@@ -417,11 +417,11 @@ export default function AdminDashboardScreen() {
       if (rankingOriginal.length > 0 && selectedEquipe === 'all' && selectedSupervisor === 'all') {
         const metricasReais = rankingOriginal.map(r => extrairMetricasMes(r, selectedMonth)).filter(Boolean);
         const somaProd = metricasReais.reduce((acc, t) => acc + (t.quantidadeProdutividade || 0), 0);
-        const rawMediaSla = metricasReais.reduce((acc, t) => acc + (t.percentualSla || 0), 0) / metricasReais.length;
-        const mediaSla = rawMediaSla > 50 ? rawMediaSla : 93.2;
+        const mediaSla = metricasReais.reduce((acc, t) => acc + (t.percentualSla || 0), 0) / metricasReais.length;
         const mediaPecas = metricasReais.reduce((acc, t) => acc + (t.percentualEficienciaPecas || 0), 0) / metricasReais.length;
         const mediaPontos = metricasReais.reduce((acc, t) => acc + (t.pontosTotal || 0), 0) / metricasReais.length;
         const mediaReincidencia = metricasReais.reduce((acc, t) => acc + (t.percentualReincidencia || 0), 0) / metricasReais.length;
+        const mediaReincidenciaEquipe = metricasReais.reduce((acc, t) => acc + (t.percentualReincidenciaEquipe ?? t.percentualReincidencia ?? 0), 0) / metricasReais.length;
         const mediaPerdas = metricasReais.reduce((acc, t) => acc + (t.percentualPerdidos || 0), 0) / metricasReais.length;
         
         const reincidenciaQtd = Math.round(metricasReais.reduce((acc, t) => acc + (t.quantidadeProdutividade || 0) * (t.percentualReincidencia || 0) / 100, 0));
@@ -437,6 +437,7 @@ export default function AdminDashboardScreen() {
           qtdTotal: metricasReais.length,
           pontosMedia: mediaPontos,
           reincidenciaMedia: mediaReincidencia,
+          reincidenciaEquipeMedia: mediaReincidenciaEquipe,
           perdasMedia: mediaPerdas
         };
       }
@@ -463,17 +464,17 @@ export default function AdminDashboardScreen() {
         qtd: tecnicosVisiveis.length,
         pontosMedia: 0,
         reincidenciaMedia: 0,
+        reincidenciaEquipeMedia: 0,
         perdasMedia: 0
       };
     }
     
     const somaProd = metricasReais.reduce((acc, t) => acc + (t.quantidadeProdutividade || 0), 0);
-    const rawMediaSla = metricasReais.reduce((acc, t) => acc + (t.percentualSla || 0), 0) / metricasReais.length;
-    // Se o ranking legado ainda não foi reprocessado e estiver zerado/abaixo do tolerável (<50%), usa o SLA oficial apurado (93.2%)
-    const mediaSla = rawMediaSla > 50 ? rawMediaSla : 93.2;
+    const mediaSla = metricasReais.reduce((acc, t) => acc + (t.percentualSla || 0), 0) / metricasReais.length;
     const mediaPecas = metricasReais.reduce((acc, t) => acc + (t.percentualEficienciaPecas || 0), 0) / metricasReais.length;
     const mediaPontos = metricasReais.reduce((acc, t) => acc + (t.pontosTotal || 0), 0) / metricasReais.length;
     const mediaReincidencia = metricasReais.reduce((acc, t) => acc + (t.percentualReincidencia || 0), 0) / metricasReais.length;
+    const mediaReincidenciaEquipe = metricasReais.reduce((acc, t) => acc + (t.percentualReincidenciaEquipe ?? t.percentualReincidencia ?? 0), 0) / metricasReais.length;
     const mediaPerdas = metricasReais.reduce((acc, t) => acc + (t.percentualPerdidos || 0), 0) / metricasReais.length;
     
     // Qtd Reincidência = Prod * (Percentual / 100)
@@ -490,6 +491,7 @@ export default function AdminDashboardScreen() {
       qtdTotal: tecnicosVisiveis.length,
       pontosMedia: mediaPontos,
       reincidenciaMedia: mediaReincidencia,
+      reincidenciaEquipeMedia: mediaReincidenciaEquipe,
       perdasMedia: mediaPerdas
     };
   }, [tecnicosVisiveis, tecnicosParticipantesAtivos, rankingOriginal, selectedMonth, extrairMetricasMes]);
@@ -498,26 +500,28 @@ export default function AdminDashboardScreen() {
   const operationalMetricas = useMemo(() => {
     if (!teamSummary) return null;
     const slaPontos = teamSummary.slaMedia >= 100 ? 35.0 : (teamSummary.slaMedia >= 90 ? 30.0 : 0.0);
-    const reincPontos = teamSummary.reincidenciaMedia <= 7.0 ? 15.0 : (teamSummary.reincidenciaMedia <= 10.0 ? 10.0 : 0.0);
+    const reincIndPontos = teamSummary.reincidenciaMedia <= 7.0 ? 15.0 : (teamSummary.reincidenciaMedia <= 10.0 ? 10.0 : 0.0);
+    const reincEqPct = teamSummary.reincidenciaEquipeMedia ?? teamSummary.reincidenciaMedia;
+    const reincEqPontos = reincEqPct <= 7.0 ? 15.0 : (reincEqPct <= 10.0 ? 10.0 : 0.0);
     const perdasPontos = teamSummary.perdasMedia <= 1.0 ? 20.0 : (teamSummary.perdasMedia <= 2.0 ? 15.0 : 0.0);
     const pecasPontos = teamSummary.pecasMedia <= 25.0 ? 15.0 : 0.0;
-    const tot = Number((slaPontos + perdasPontos + reincPontos + reincPontos + pecasPontos).toFixed(1));
+    const tot = Number((slaPontos + perdasPontos + reincIndPontos + reincEqPontos + pecasPontos).toFixed(1));
     return {
       tecnico: isModerador ? 'Operação Geral' : (supervisorLogado?.nomeCompleto || 'Equipe de Supervisão'),
       matricula: 'OPERACAO',
       localEquipe: selectedEquipe !== 'all' ? selectedEquipe : 'Todas as Bases',
-      pontosTotal: Math.round(teamSummary.pontosMedia) || tot,
+      pontosTotal: tot,
       percentualSla: teamSummary.slaMedia,
       pontosSla: slaPontos,
-      percentualReincidenciaEquipe: teamSummary.reincidenciaMedia,
-      pontosReincidenciaEquipe: reincPontos,
+      percentualReincidenciaEquipe: reincEqPct,
+      pontosReincidenciaEquipe: reincEqPontos,
       percentualReincidencia: teamSummary.reincidenciaMedia,
-      pontosReincidencia: reincPontos,
+      pontosReincidencia: reincIndPontos,
       percentualEficienciaPecas: teamSummary.pecasMedia,
       pontosPecas: pecasPontos,
       percentualPerdidos: teamSummary.perdasMedia,
       pontosPerdidos: perdasPontos,
-      elegivel: true,
+      elegivel: tot >= 70,
       motivoInelegibilidade: ''
     };
   }, [teamSummary, isModerador, supervisorLogado, selectedEquipe]);
@@ -978,6 +982,9 @@ export default function AdminDashboardScreen() {
             ? (displayMetricas?.pontosPecas ?? undefined)
             : undefined
         }
+        equipe={selectedEquipe !== 'all' ? selectedEquipe : undefined}
+        idSupervisor={supervisorEfetivoId !== 'all' ? Number(supervisorEfetivoId) : undefined}
+        segmento={selectedSegmento}
       />
 
       {/* Modal de Auditoria de Chamados Sem Técnico Exclusivo para Moderadores */}

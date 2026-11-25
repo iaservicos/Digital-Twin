@@ -238,12 +238,18 @@ class SpreadsheetIngestService:
                         else:
                             final_sla = None
 
+                        equip_val = str(row.get('equipamento'))[:255] if pd.notna(row.get('equipamento')) else None
+                        classif_val = str(row.get('classifica_chamado'))[:255] if pd.notna(row.get('classifica_chamado')) else None
+                        # Diretriz Brilha+: chamados de SERVIDOR não contabilizam perda por falha de gestão
+                        if equip_val and 'SERVIDOR' in equip_val.upper() and classif_val and 'FALHA' in classif_val.upper() and 'GEST' in classif_val.upper():
+                            classif_val = 'FORA DO SLA (SERVIDOR)'
+
                         chamados_insert.append((
                             ch_num,
                             str(row.get('projeto'))[:255] if pd.notna(row.get('projeto')) else None,
                             data_ft,
                             final_sla,
-                            str(row.get('equipamento'))[:255] if pd.notna(row.get('equipamento')) else None,
+                            equip_val,
                             str(row.get('material_descricao'))[:255] if pd.notna(row.get('material_descricao')) else None,
                             str(row.get('comercial'))[:255] if pd.notna(row.get('comercial')) else None,
                             str(row.get('assistencia_centro_trabalho'))[:255] if pd.notna(row.get('assistencia_centro_trabalho')) else None,
@@ -251,7 +257,7 @@ class SpreadsheetIngestService:
                             nome_tec_final if nome_tec_final else None,
                             str(row.get('texto_encerrado')) if pd.notna(row.get('texto_encerrado')) else None,
                             str(row.get('reincidente'))[:255] if pd.notna(row.get('reincidente')) else None,
-                            str(row.get('classifica_chamado'))[:255] if pd.notna(row.get('classifica_chamado')) else None,
+                            classif_val,
                             id_tec
                         ))
 

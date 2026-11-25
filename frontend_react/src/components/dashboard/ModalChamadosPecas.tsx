@@ -43,6 +43,9 @@ interface ModalChamadosPecasProps {
   selectedMonth?: string;
   percentualConsumo?: number;
   pontosPecas?: number;
+  equipe?: string;
+  idSupervisor?: number;
+  segmento?: string;
 }
 
 // Helper de formatação de data e hora no padrão 'DD/MM/AAAA HH:mm'
@@ -152,7 +155,10 @@ export default function ModalChamadosPecas({
   tecnicoNome = 'Técnico',
   selectedMonth,
   percentualConsumo = 0,
-  pontosPecas = 15.0
+  pontosPecas = 15.0,
+  equipe,
+  idSupervisor,
+  segmento
 }: ModalChamadosPecasProps) {
   const user = useAuthStore(state => state.user);
   const role = (user?.role || '').toUpperCase();
@@ -173,9 +179,18 @@ export default function ModalChamadosPecas({
     const fetchPecas = async () => {
       try {
         setLoading(true);
-        const params: Record<string, string> = {};
+        const params: Record<string, any> = {};
         if (selectedMonth && selectedMonth !== 'Campanha Inteira' && selectedMonth !== 'Média Final') {
           params.mesAno = selectedMonth;
+        }
+        if (equipe && equipe !== 'all' && equipe !== 'TODAS') {
+          params.equipe = equipe;
+        }
+        if (idSupervisor !== undefined && idSupervisor !== null && Number(idSupervisor) > 0) {
+          params.idSupervisor = Number(idSupervisor);
+        }
+        if (segmento && segmento !== 'Total') {
+          params.segmento = segmento;
         }
 
         const idParaBuscar = targetId ?? 0;
@@ -194,7 +209,7 @@ export default function ModalChamadosPecas({
     };
 
     fetchPecas();
-  }, [isOpen, targetId, selectedMonth]);
+  }, [isOpen, targetId, selectedMonth, equipe, idSupervisor, segmento]);
 
   // Contadores por categoria elegível
   const contadores = useMemo(() => {

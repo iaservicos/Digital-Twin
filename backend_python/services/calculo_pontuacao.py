@@ -264,7 +264,13 @@ class CalculoPontuacaoService:
         has_tb_chamado_p = bool(row_p and (row_p["total"] or 0) > 0)
         table_p = "tb_chamado" if has_tb_chamado_p else "chamados"
         col_perda = "c.classifica_chamado" if has_tb_chamado_p else "c.ocorrencia_chamado"
-        filtro_perda_urna = ""
+        col_equip = "c.equipamento" if has_tb_chamado_p else "c.tipo_equipamento"
+        # Diretriz Brilha+: SERVIDOR permanece no total da base, mas não contabiliza perda por falha de gestão
+        cond_perda = (
+            f"(UPPER(TRIM(COALESCE({col_perda}, ''))) IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES') "
+            f"AND NOT (UPPER(TRIM(COALESCE({col_perda}, ''))) = 'PERFORMANCE FALHA GESTAO' "
+            f"AND UPPER(COALESCE({col_equip}, '')) LIKE '%SERVIDOR%'))"
+        )
 
         query = f"""
             SELECT 
@@ -275,8 +281,8 @@ class CalculoPontuacaoService:
                     ELSE COALESCE(b.atp_resumidas, b.uf)
                 END AS base_atp,
                 COUNT(*) AS total_chamados_base,
-                COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE({col_perda}, ''))) IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES')) AS chamados_perda,
-                ROUND((COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE({col_perda}, ''))) IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES'))::numeric / NULLIF(COUNT(*), 0)::numeric) * 100, 2) AS perc_perdas
+                COUNT(*) FILTER (WHERE {cond_perda}) AS chamados_perda,
+                ROUND((COUNT(*) FILTER (WHERE {cond_perda})::numeric / NULLIF(COUNT(*), 0)::numeric) * 100, 2) AS perc_perdas
             FROM {table_p} c
             LEFT JOIN (
                 SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf 
@@ -715,6 +721,7 @@ class CalculoPontuacaoService:
                 LEFT JOIN tb_chamado c ON p.chamado = c.chamado::text
                 WHERE TO_CHAR(p.ft, 'YYYY-MM') = '{ano_mes_str}'
                   AND UPPER(COALESCE(ch.tipo, p.tipo, '')) = 'ATENDIMENTO ON SITE'
+                  AND UPPER(COALESCE(ch.encdesc, '')) NOT IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
                   AND NOT (
                       COALESCE(c.is_urna, false) = true
                       OR UPPER(COALESCE(p.equipamento, '')) LIKE '%URNA%'
@@ -782,6 +789,7 @@ class CalculoPontuacaoService:
                 LEFT JOIN tb_chamado c ON p.chamado = c.chamado::text
                 WHERE TO_CHAR(p.ft, 'YYYY-MM') = '{ano_mes_str}'
                   AND UPPER(COALESCE(ch.tipo, '')) = 'ATENDIMENTO ON SITE'
+                  AND UPPER(COALESCE(ch.encdesc, '')) NOT IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
                   AND NOT (
                       COALESCE(c.is_urna, false) = true
                       OR UPPER(COALESCE(p.tipo_equipamento, '')) LIKE '%URNA%'

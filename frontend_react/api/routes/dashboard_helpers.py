@@ -202,17 +202,20 @@ def resolver_codigo_atp(cur, equipe_input: Any) -> Optional[str]:
     val = str(equipe_input).strip()
     if not val or val.lower() == 'all':
         return None
-    # 1. Se já for o ct_codigo numérico direto existente em tb_base_atp
-    cur.execute("SELECT ct_codigo FROM tb_base_atp WHERE ct_codigo = %s LIMIT 1;", (val,))
+    # 1. Se já for o ct_codigo numérico direto existente em tb_base_atp ativa
+    cur.execute("SELECT ct_codigo FROM tb_base_atp WHERE ct_codigo = %s AND COALESCE(ativa, true) = true LIMIT 1;", (val,))
     row = cur.fetchone()
     if row and row.get("ct_codigo"):
         return str(row["ct_codigo"])
-    # 2. Se for sigla/UF ou nome da ATP
+    # 2. Se for sigla/UF ou nome da ATP ativa
     cur.execute("""
         SELECT ct_codigo FROM tb_base_atp 
-        WHERE UPPER(TRIM(atp_resumidas)) = UPPER(TRIM(%s))
-           OR UPPER(TRIM(uf)) = UPPER(TRIM(%s))
-           OR UPPER(TRIM(nome_atp)) ILIKE UPPER(TRIM(%s))
+        WHERE COALESCE(ativa, true) = true
+          AND (
+              UPPER(TRIM(atp_resumidas)) = UPPER(TRIM(%s))
+              OR UPPER(TRIM(uf)) = UPPER(TRIM(%s))
+              OR UPPER(TRIM(nome_atp)) ILIKE UPPER(TRIM(%s))
+          )
         LIMIT 1;
     """, (val, val, f"%{val}%"))
     row2 = cur.fetchone()
@@ -220,8 +223,86 @@ def resolver_codigo_atp(cur, equipe_input: Any) -> Optional[str]:
         return str(row2["ct_codigo"])
     return val
 
+def resolver_cts_equipe(cur, equipe_input: Any) -> List[str]:
+    """
+    Expande um código/sigla de equipe para todos os ct_codigos ativos do mesmo polo operacional (atp_resumidas),
+    garantindo paridade entre Painel de Supervisão, Visão do Técnico e apuração oficial em polos multi-CT.
+    """
+    if equipe_input is None or not isinstance(equipe_input, (str, int)):
+        return []
+    val = str(equipe_input).strip()
+    if not val or val.lower() == 'all':
+        return []
+
+    cur.execute("""
+        SELECT ct_codigo, atp_resumidas, uf
+        FROM tb_base_atp
+        WHERE ct_codigo = %s AND COALESCE(ativa, true) = true
+        LIMIT 1;
+    """, (val,))
+    row = cur.fetchone()
+    if row:
+        atp = (row.get("atp_resumidas") or "").strip().upper()
+        uf = (row.get("uf") or "").strip().upper()
+        if atp in ("PE", "AL") or (not atp and uf in ("PE", "AL")):
+            cur.execute("""
+                SELECT DISTINCT ct_codigo
+                FROM tb_base_atp
+                WHERE COALESCE(ativa, true) = true
+                  AND ct_codigo IS NOT NULL
+                  AND uf IN ('PE', 'AL')
+                  AND UPPER(TRIM(COALESCE(atp_resumidas, ''))) IN ('PE', 'AL')
+                ORDER BY ct_codigo;
+            """)
+            cts = [str(r["ct_codigo"]).strip() for r in cur.fetchall() if r.get("ct_codigo")]
+            if cts:
+                return cts
+        if atp in ("RO", "AC") or (not atp and uf in ("RO", "AC")):
+            cur.execute("""
+                SELECT DISTINCT ct_codigo
+                FROM tb_base_atp
+                WHERE COALESCE(ativa, true) = true
+                  AND ct_codigo IS NOT NULL
+                  AND uf IN ('RO', 'AC')
+                  AND UPPER(TRIM(COALESCE(atp_resumidas, ''))) IN ('RO', 'AC')
+                ORDER BY ct_codigo;
+            """)
+            cts = [str(r["ct_codigo"]).strip() for r in cur.fetchall() if r.get("ct_codigo")]
+            if cts:
+                return cts
+        if atp:
+            cur.execute("""
+                SELECT DISTINCT ct_codigo
+                FROM tb_base_atp
+                WHERE COALESCE(ativa, true) = true
+                  AND ct_codigo IS NOT NULL
+                  AND UPPER(TRIM(atp_resumidas)) = UPPER(TRIM(%s))
+                ORDER BY ct_codigo;
+            """, (atp,))
+            cts = [str(r["ct_codigo"]).strip() for r in cur.fetchall() if r.get("ct_codigo")]
+            if cts:
+                return cts
+        return [str(row["ct_codigo"]).strip()]
+
+    cur.execute("""
+        SELECT DISTINCT ct_codigo
+        FROM tb_base_atp
+        WHERE COALESCE(ativa, true) = true
+          AND ct_codigo IS NOT NULL
+          AND (
+              UPPER(TRIM(atp_resumidas)) = UPPER(TRIM(%s))
+              OR UPPER(TRIM(uf)) = UPPER(TRIM(%s))
+              OR UPPER(TRIM(nome_atp)) ILIKE UPPER(TRIM(%s))
+              OR (UPPER(TRIM(%s)) IN ('PE', 'AL') AND uf IN ('PE', 'AL') AND UPPER(TRIM(COALESCE(atp_resumidas, ''))) IN ('PE', 'AL'))
+              OR (UPPER(TRIM(%s)) IN ('RO', 'AC') AND uf IN ('RO', 'AC') AND UPPER(TRIM(COALESCE(atp_resumidas, ''))) IN ('RO', 'AC'))
+          )
+        ORDER BY ct_codigo;
+    """, (val, val, f"%{val}%", val, val))
+    cts = [str(r["ct_codigo"]).strip() for r in cur.fetchall() if r.get("ct_codigo")]
+    return cts if cts else [val]
+
 def resolver_cts_supervisor(cur, id_supervisor: Optional[int]) -> List[str]:
-    """Retorna lista distinta de ct_codigos sob gestão direta ou co-supervisão (equipe ativa)."""
+    """Retorna lista distinta de ct_codigos ativos sob gestão direta ou co-supervisão (equipe ativa)."""
     sup_id = safe_int(id_supervisor)
     if not sup_id:
         return []
@@ -237,6 +318,7 @@ def resolver_cts_supervisor(cur, id_supervisor: Optional[int]) -> List[str]:
             UNION
             SELECT t.codigo_base_atp AS ct_codigo
             FROM tb_tecnico t
+            JOIN tb_base_atp ba ON ba.ct_codigo = t.codigo_base_atp AND COALESCE(ba.ativa, true) = true
             WHERE t.id_supervisor = %s
               AND COALESCE(t.ativo, true) = true
               AND COALESCE(t.status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado')
@@ -245,6 +327,7 @@ def resolver_cts_supervisor(cur, id_supervisor: Optional[int]) -> List[str]:
             UNION
             SELECT t.codigo_base_atp_emprestimo AS ct_codigo
             FROM tb_tecnico t
+            JOIN tb_base_atp ba ON ba.ct_codigo = t.codigo_base_atp_emprestimo AND COALESCE(ba.ativa, true) = true
             WHERE t.id_supervisor_emprestimo = %s
               AND COALESCE(t.ativo, true) = true
               AND COALESCE(t.status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado')
@@ -256,26 +339,9 @@ def resolver_cts_supervisor(cur, id_supervisor: Optional[int]) -> List[str]:
     return [str(r["ct_codigo"]).strip() for r in cur.fetchall() if r.get("ct_codigo")]
 
 def resolver_ct_codigos_perdas(cur, equipe_input: Any = None, id_tecnico: int = 0, id_supervisor: Optional[int] = None) -> List[str]:
-    """Resolve todos os ct_codigos de uma base ATP, equipe, supervisor ou do técnico fornecido."""
+    """Resolve todos os ct_codigos ativos de uma base ATP, equipe, supervisor ou do técnico fornecido."""
     if equipe_input and str(equipe_input).strip().lower() != 'all':
-        val = str(equipe_input).strip()
-        cur.execute("SELECT ct_codigo FROM tb_base_atp WHERE ct_codigo = %s;", (val,))
-        rows = cur.fetchall()
-        if rows:
-            return [str(r["ct_codigo"]) for r in rows if r.get("ct_codigo")]
-        cur.execute("""
-            SELECT DISTINCT ct_codigo 
-            FROM tb_base_atp 
-            WHERE UPPER(TRIM(atp_resumidas)) = UPPER(TRIM(%s))
-               OR UPPER(TRIM(uf)) = UPPER(TRIM(%s))
-               OR UPPER(TRIM(nome_atp)) ILIKE UPPER(TRIM(%s))
-               OR (UPPER(TRIM(%s)) = 'PE' AND uf IN ('PE', 'AL'))
-               OR (UPPER(TRIM(%s)) = 'RO' AND uf IN ('RO', 'AC'));
-        """, (val, val, f"%{val}%", val, val))
-        rows = cur.fetchall()
-        if rows:
-            return [str(r["ct_codigo"]) for r in rows if r.get("ct_codigo")]
-        return [val]
+        return resolver_cts_equipe(cur, equipe_input)
 
     if id_supervisor:
         return resolver_cts_supervisor(cur, id_supervisor)
@@ -284,7 +350,7 @@ def resolver_ct_codigos_perdas(cur, equipe_input: Any = None, id_tecnico: int = 
         cur.execute("""
             SELECT c.ct_codigo_base, b.atp_resumidas, b.uf 
             FROM tb_colaborador c
-            LEFT JOIN tb_base_atp b ON b.ct_codigo = c.ct_codigo_base
+            LEFT JOIN tb_base_atp b ON b.ct_codigo = c.ct_codigo_base AND COALESCE(b.ativa, true) = true
             WHERE c.id_colaborador = %s
             LIMIT 1;
         """, (id_tecnico,))
@@ -293,7 +359,7 @@ def resolver_ct_codigos_perdas(cur, equipe_input: Any = None, id_tecnico: int = 
             cur.execute("""
                 SELECT tb.ct_codigo, b.atp_resumidas, b.uf
                 FROM tb_tecnico_base tb
-                LEFT JOIN tb_base_atp b ON b.ct_codigo = tb.ct_codigo
+                JOIN tb_base_atp b ON b.ct_codigo = tb.ct_codigo AND COALESCE(b.ativa, true) = true
                 WHERE tb.id_tecnico = %s
                 LIMIT 1;
             """, (id_tecnico,))
@@ -302,16 +368,17 @@ def resolver_ct_codigos_perdas(cur, equipe_input: Any = None, id_tecnico: int = 
             uf = row.get("uf")
             atp = row.get("atp_resumidas") or uf
             if atp:
-                return resolver_ct_codigos_perdas(cur, equipe_input=atp)
+                return resolver_cts_equipe(cur, atp)
             ct = row.get("ct_codigo_base") or row.get("ct_codigo")
             if ct:
                 return [str(ct)]
 
-    # Se nenhum filtro for especificado (visão geral da operação), retorna as ATPs próprias da campanha
+    # Se nenhum filtro for especificado (visão geral da operação), retorna as ATPs próprias ativas da campanha
     cur.execute("""
         SELECT DISTINCT ct_codigo 
         FROM tb_base_atp 
         WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP')
+          AND COALESCE(ativa, true) = true
           AND ct_codigo IS NOT NULL;
     """)
     rows = cur.fetchall()

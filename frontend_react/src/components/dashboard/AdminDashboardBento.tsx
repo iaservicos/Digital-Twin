@@ -23,6 +23,7 @@ interface TeamSummary {
   qtd: number;
   pontosMedia: number;
   reincidenciaMedia: number;
+  reincidenciaEquipeMedia?: number;
   perdasMedia: number;
 }
 
@@ -221,14 +222,19 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
   );
 
   // Pontuação e elegibilidade da Operação / Equipe para a matriz de 5 KPIs oficiais
-  const pontosSla = percentualSla >= 100 ? 35.0 : percentualSla >= 90 ? 30.0 : 0.0;
-  const pontosReincidenciaEquipe = percentualReincidencia <= 7.0 ? 15.0 : percentualReincidencia <= 10.0 ? 10.0 : 0.0;
+  const slaLiveTotal = slaSegmentosData.equipe?.total?.totalChamados ?? 0;
+  const slaEfetivo = slaLiveTotal > 0 ? (slaSegmentosData.equipe?.total?.sla ?? percentualSla) : percentualSla;
+  const pontosSla = slaEfetivo >= 100 ? 35.0 : slaEfetivo >= 90 ? 30.0 : 0.0;
+
+  const percReincEquipe = teamSummary.reincidenciaEquipeMedia ?? percentualReincidencia;
+  const pontosReincidenciaEquipe = percReincEquipe <= 7.0 ? 15.0 : percReincEquipe <= 10.0 ? 10.0 : 0.0;
   const pontosReincidencia = percentualReincidencia <= 7.0 ? 15.0 : percentualReincidencia <= 10.0 ? 10.0 : 0.0;
   const pontosPerdidos = percentualPerdidos <= 1.0 ? 20.0 : percentualPerdidos <= 2.0 ? 15.0 : 0.0;
-  const pontosPecas = pecasDistribuicao.percentualConsumo <= 25.0 ? 15.0 : 0.0;
+  const percPecasEfetivo = pecasDistribuicao.totalAtendimentos > 0 ? pecasDistribuicao.percentualConsumo : teamSummary.pecasMedia;
+  const pontosPecas = percPecasEfetivo <= 25.0 ? 15.0 : 0.0;
   const pontosTreinamento = undefined; // Fase 2
   const somaPontos = Number((pontosSla + pontosReincidenciaEquipe + pontosReincidencia + pontosPerdidos + pontosPecas).toFixed(1));
-  const pontosTotal = Math.round(teamSummary.pontosMedia) || somaPontos;
+  const pontosTotal = somaPontos;
   const isElegivel = pontosTotal >= 70;
 
   return (
@@ -242,7 +248,7 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
           campanhaPeriodoFormatado={campanhaPeriodoFormatado}
           selectedMonth={selectedMonth}
           onSelectMonth={setSelectedMonth}
-          percentualSla={percentualSla}
+          percentualSla={slaEfetivo}
           pontosTotal={pontosTotal}
           elegivel={isElegivel}
           pontosSla={pontosSla}
@@ -266,7 +272,7 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
           slaTotal={slaSegmentosData.equipe?.total?.sla ?? slaSegmentosData.total?.sla ?? 0}
           slaGov={slaSegmentosData.equipe?.gov?.sla ?? slaSegmentosData.gov?.sla}
           slaCorp={slaSegmentosData.equipe?.corp?.sla ?? slaSegmentosData.corp?.sla}
-          pontosSla={slaSegmentosData.equipe?.pontos ?? pontosSla ?? 0}
+          pontosSla={pontosSla}
           selectedSegmento={selectedSegmento}
           onSelectSegmento={setSelectedSegmento}
           canToggleMode={false}
