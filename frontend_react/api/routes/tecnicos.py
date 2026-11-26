@@ -447,191 +447,350 @@ def create_tecnico(request: TecnicoCreateRequest, current_user: Dict[str, Any] =
         logger.exception("Erro ao cadastrar colaborador")
         raise HTTPException(status_code=500, detail="Erro interno ao cadastrar colaborador.")
 
+def _is_moderator_role(role: str) -> bool:
+    return (role or "").strip().upper() in ("MODERADOR", "ROLE_MODERADOR", "SUPER_ADMIN")
+
+def _sync_usuario_perfil(
+    cur,
+    *,
+    id_usuario: Optional[int],
+    matricula_atual: str,
+    nova_matricula: Optional[str],
+    nome_completo: str,
+    primeiro_nome: str,
+    sobrenome: str,
+    email: Optional[str],
+    role_val: str,
+    ativo_val: bool,
+) -> None:
+    """Sincroniza perfil_acesso, nivel_organizacional, matricula e dados cadastrais em tb_usuario."""
+    role_up = (role_val or "PADRAO").strip().upper()
+    if role_up not in ("MODERADOR", "ADMINISTRADOR", "PADRAO"):
+        role_up = "ADMINISTRADOR" if role_up in ("ADMIN", "SUPERVISOR") else "PADRAO"
+    nivel_org = "TI" if role_up == "MODERADOR" else ("SUPERVISOR" if role_up == "ADMINISTRADOR" else "TECNICO")
+    mat_final = (nova_matricula or matricula_atual or "").strip()
+
+    if id_usuario:
+        cur.execute("""
+            UPDATE tb_usuario
+            SET matricula = %s,
+                nome_completo = %s,
+                primeiro_nome = %s,
+                sobrenome = %s,
+                email = %s,
+                perfil_acesso = %s::enum_perfil_acesso,
+                nivel_organizacional = %s::enum_nivel_organizacional,
+                ativo = %s,
+                updated_at = NOW()
+            WHERE id_usuario = %s;
+        """, (mat_final, nome_completo, primeiro_nome, sobrenome, email, role_up, nivel_org, ativo_val, id_usuario))
+    elif matricula_atual:
+        cur.execute("""
+            UPDATE tb_usuario
+            SET matricula = %s,
+                nome_completo = %s,
+                primeiro_nome = %s,
+                sobrenome = %s,
+                email = %s,
+                perfil_acesso = %s::enum_perfil_acesso,
+                nivel_organizacional = %s::enum_nivel_organizacional,
+                ativo = %s,
+                updated_at = NOW()
+            WHERE UPPER(TRIM(matricula)) = UPPER(TRIM(%s));
+        """, (mat_final, nome_completo, primeiro_nome, sobrenome, email, role_up, nivel_org, ativo_val, matricula_atual))
+
 @router.put("/tecnicos/{id_tecnico}")
 def update_tecnico(id_tecnico: int, request: TecnicoUpdateRequest, current_user: Dict[str, Any] = Depends(get_current_user)):
     user_role = current_user.get("role", "").upper()
-    
-    with get_db_cursor(commit=True) as cur:
-        is_sup, sup_id, sup_bases = obter_contexto_supervisor(cur, current_user)
-        if user_role in ("PADRAO", "ROLE_PADRAO") or (is_sup and not sup_id):
-            raise HTTPException(
-                status_code=403,
-                detail="Acesso não autorizado para alterar colaboradores."
-            )
-        
-        if is_sup:
-            # Validação estrita de titularidade: o técnico pertence à supervisão deste supervisor?
-            cur.execute("""
-                SELECT id_tecnico, id_supervisor, codigo_base_atp, id_supervisor_emprestimo, codigo_base_atp_emprestimo
-                FROM tb_tecnico
-                WHERE id_tecnico = %s AND (
-                    id_supervisor = %s
-                    OR id_supervisor_emprestimo = %s
-                );
-            """, (id_tecnico, sup_id, sup_id))
-            tec_autorizado = cur.fetchone()
-            if not tec_autorizado:
+    is_mod_actor = _is_moderator_role(user_role)
+
+    try:
+        with get_db_cursor(commit=True) as cur:
+            is_sup, sup_id, _sup_bases = obter_contexto_supervisor(cur, current_user)
+            if user_role in ("PADRAO", "ROLE_PADRAO") or (not is_mod_actor and is_sup and not sup_id):
                 raise HTTPException(
                     status_code=403,
-                    detail="Acesso não autorizado: Este colaborador não pertence à sua supervisão."
+                    detail="Acesso não autorizado para alterar colaboradores."
                 )
 
-        updates = []
-        params = []
-        
-        if request.primeiroNome is not None:
-            updates.append("primeiro_nome = %s")
-            params.append(request.primeiroNome.strip())
-        if request.sobrenome is not None:
-            updates.append("sobrenome = %s")
-            params.append(request.sobrenome.strip())
-        if request.nomeCompleto is not None:
-            updates.append("nome_completo = %s")
-            params.append(request.nomeCompleto.strip())
-        elif request.primeiroNome is not None or request.sobrenome is not None:
-            cur.execute("SELECT primeiro_nome, sobrenome FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
-            curr = cur.fetchone()
-            p_nome = request.primeiroNome.strip() if request.primeiroNome is not None else (curr["primeiro_nome"] or "")
-            s_nome = request.sobrenome.strip() if request.sobrenome is not None else (curr["sobrenome"] or "")
-            updates.append("nome_completo = %s")
-            params.append(f"{p_nome} {s_nome}".strip())
+            cur.execute("""
+                SELECT t.id_tecnico, t.matricula, t.role, t.nome_completo, t.primeiro_nome, t.sobrenome,
+                       t.email, t.ativo, t.status_colaborador, t.id_usuario, t.cargo
+                FROM tb_tecnico t
+                WHERE t.id_tecnico = %s;
+            """, (id_tecnico,))
+            tec_rec = cur.fetchone()
+            if not tec_rec:
+                raise HTTPException(status_code=404, detail="Colaborador não encontrado.")
 
-        if request.matricula is not None:
-            updates.append("matricula = %s")
-            params.append(request.matricula.strip())
-        if request.cargo is not None:
-            updates.append("cargo = %s")
-            params.append(request.cargo)
-            
-        # Apenas Moderadores podem transferir titularidade de supervisor de origem
-        if not is_sup and request.idSupervisor is not None:
-            updates.append("id_supervisor = %s")
-            params.append(request.idSupervisor)
-            
-        if request.role is not None:
-            if user_role != "MODERADOR" and request.role != "PADRAO":
-                raise HTTPException(status_code=403, detail="Supervisores só podem gerenciar usuários com perfil técnico.")
-            updates.append("role = %s")
-            params.append(request.role)
-            
-        # Supervisores podem alterar status (Ativo, Férias, Emprestado, Afastado, Inativo)
-        if request.statusColaborador is not None:
-            s_colab = normalizar_status(request.statusColaborador)
-            updates.append("status_colaborador = %s")
-            params.append(s_colab)
-            
-            is_ativo = s_colab in ("Ativo", "Emprestado")
-            updates.append("ativo = %s")
-            params.append(is_ativo)
+            curr_mat = str(tec_rec.get("matricula") or "").strip()
+            curr_role = str(tec_rec.get("role") or "PADRAO").strip().upper()
+            actor_mat = str(current_user.get("sub") or "").strip().upper()
+            is_self = bool(actor_mat and curr_mat.upper() == actor_mat)
 
-            if s_colab == "Emprestado":
+            if is_sup and not is_mod_actor:
+                # Validação estrita de titularidade: o técnico pertence à supervisão deste supervisor?
+                cur.execute("""
+                    SELECT id_tecnico
+                    FROM tb_tecnico
+                    WHERE id_tecnico = %s AND (
+                        id_supervisor = %s
+                        OR id_supervisor_emprestimo = %s
+                    );
+                """, (id_tecnico, sup_id, sup_id))
+                if not cur.fetchone():
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Acesso não autorizado: Este colaborador não pertence à sua supervisão."
+                    )
+                if curr_role in ("MODERADOR", "ADMINISTRADOR", "ADMIN"):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Operação não permitida: Supervisores não podem alterar contas com perfil de Moderador ou Administrador."
+                    )
+
+            # Proteção contra auto-bloqueio ou remoção do último moderador ativo
+            inativando = (request.statusColaborador in ("Inativo", "Afastado")) or (request.ativo is False)
+            novo_role = request.role.strip().upper() if request.role else None
+            if is_self and inativando:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Operação não permitida: você não pode inativar sua própria conta enquanto estiver logado."
+                )
+            if is_self and novo_role and not _is_moderator_role(novo_role) and _is_moderator_role(curr_role):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Operação não permitida: você não pode remover seu próprio perfil de Moderador."
+                )
+            if _is_moderator_role(curr_role) and (inativando or (novo_role and not _is_moderator_role(novo_role))):
+                cur.execute("""
+                    SELECT COUNT(*) AS total
+                    FROM tb_colaborador
+                    WHERE ativo = true
+                      AND UPPER(COALESCE(role, '')) IN ('MODERADOR', 'ROLE_MODERADOR', 'SUPER_ADMIN')
+                      AND id_colaborador <> %s;
+                """, (id_tecnico,))
+                outros_mods = (cur.fetchone() or {}).get("total", 0)
+                if outros_mods == 0:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Operação não permitida: deve existir pelo menos um Moderador ativo no sistema."
+                    )
+
+            updates = []
+            params = []
+
+            if request.primeiroNome is not None:
+                updates.append("primeiro_nome = %s")
+                params.append(request.primeiroNome.strip())
+            if request.sobrenome is not None:
+                updates.append("sobrenome = %s")
+                params.append(request.sobrenome.strip())
+            if request.nomeCompleto is not None:
+                updates.append("nome_completo = %s")
+                params.append(request.nomeCompleto.strip())
+            elif request.primeiroNome is not None or request.sobrenome is not None:
+                p_nome = request.primeiroNome.strip() if request.primeiroNome is not None else (tec_rec.get("primeiro_nome") or "")
+                s_nome = request.sobrenome.strip() if request.sobrenome is not None else (tec_rec.get("sobrenome") or "")
+                updates.append("nome_completo = %s")
+                params.append(f"{p_nome} {s_nome}".strip())
+
+            nova_mat = None
+            if request.matricula is not None:
+                nova_mat = request.matricula.strip()
+                if not nova_mat:
+                    raise HTTPException(status_code=400, detail="A matrícula não pode ficar vazia.")
+                if nova_mat.upper() != curr_mat.upper():
+                    if not is_mod_actor:
+                        raise HTTPException(status_code=403, detail="Apenas moderadores podem alterar matrícula.")
+                    cur.execute(
+                        "SELECT id_colaborador FROM tb_colaborador WHERE UPPER(TRIM(matricula)) = UPPER(TRIM(%s)) AND id_colaborador <> %s LIMIT 1;",
+                        (nova_mat, id_tecnico)
+                    )
+                    if cur.fetchone():
+                        raise HTTPException(status_code=400, detail=f"Já existe outro colaborador com a matrícula {nova_mat}.")
+                    updates.append("matricula = %s")
+                    params.append(nova_mat)
+
+            if request.cargo is not None:
+                updates.append("cargo = %s")
+                params.append(request.cargo)
+
+            # Apenas Moderadores podem transferir titularidade de supervisor de origem
+            if not is_sup and request.idSupervisor is not None:
+                updates.append("id_supervisor = %s")
+                params.append(request.idSupervisor)
+
+            if request.role is not None:
+                if not is_mod_actor and novo_role != "PADRAO":
+                    raise HTTPException(status_code=403, detail="Supervisores só podem gerenciar usuários com perfil técnico.")
+                updates.append("role = %s")
+                params.append(novo_role)
+                if request.cargo is None:
+                    if novo_role == "ADMINISTRADOR" and "SUPERVISOR" not in (tec_rec.get("cargo") or "").upper():
+                        updates.append("cargo = %s")
+                        params.append("Supervisor de Campo")
+                    elif novo_role == "PADRAO" and "TECNIC" not in (tec_rec.get("cargo") or "").upper():
+                        updates.append("cargo = %s")
+                        params.append("Tecnico On-site")
+
+            # Supervisores podem alterar status (Ativo, Férias, Emprestado, Afastado, Inativo)
+            if request.statusColaborador is not None:
+                s_colab = normalizar_status(request.statusColaborador)
+                updates.append("status_colaborador = %s")
+                params.append(s_colab)
+
+                is_ativo = s_colab in ("Ativo", "Emprestado")
+                updates.append("ativo = %s")
+                params.append(is_ativo)
+
+                if s_colab == "Emprestado":
+                    if request.idSupervisorEmprestimo is not None:
+                        updates.append("id_supervisor_emprestimo = %s")
+                        params.append(request.idSupervisorEmprestimo)
+                    if request.codigoBaseAtpEmprestimo is not None:
+                        updates.append("codigo_base_atp_emprestimo = %s")
+                        params.append(request.codigoBaseAtpEmprestimo.strip())
+                else:
+                    updates.append("id_supervisor_emprestimo = NULL")
+                    updates.append("codigo_base_atp_emprestimo = NULL")
+            else:
                 if request.idSupervisorEmprestimo is not None:
                     updates.append("id_supervisor_emprestimo = %s")
                     params.append(request.idSupervisorEmprestimo)
                 if request.codigoBaseAtpEmprestimo is not None:
                     updates.append("codigo_base_atp_emprestimo = %s")
                     params.append(request.codigoBaseAtpEmprestimo.strip())
-            else:
-                updates.append("id_supervisor_emprestimo = NULL")
-                updates.append("codigo_base_atp_emprestimo = NULL")
-        else:
-            if request.idSupervisorEmprestimo is not None:
-                updates.append("id_supervisor_emprestimo = %s")
-                params.append(request.idSupervisorEmprestimo)
-            if request.codigoBaseAtpEmprestimo is not None:
-                updates.append("codigo_base_atp_emprestimo = %s")
-                params.append(request.codigoBaseAtpEmprestimo.strip())
 
-        if request.ativo is not None and request.statusColaborador is None:
-            updates.append("ativo = %s")
-            params.append(request.ativo)
-            updates.append("status_colaborador = %s")
-            params.append("Ativo" if request.ativo else "Inativo")
+            if request.ativo is not None and request.statusColaborador is None:
+                updates.append("ativo = %s")
+                params.append(request.ativo)
+                updates.append("status_colaborador = %s")
+                params.append("Ativo" if request.ativo else "Inativo")
 
-        if request.centroCusto is not None:
-            updates.append("centro_custo = %s")
-            params.append(request.centroCusto.strip() if request.centroCusto else None)
+            if request.centroCusto is not None:
+                updates.append("centro_custo = %s")
+                params.append(request.centroCusto.strip() if request.centroCusto else None)
 
-        # Apenas Moderadores podem alterar permanentemente a Base ATP de origem (empréstimos usam o bloco de empréstimo)
-        if not is_sup and request.codigoBaseAtp is not None:
-            updates.append("codigo_base_atp = %s")
-            params.append(request.codigoBaseAtp.strip() if request.codigoBaseAtp else None)
+            # Apenas Moderadores podem alterar permanentemente a Base ATP de origem
+            if not is_sup and request.codigoBaseAtp is not None:
+                updates.append("codigo_base_atp = %s")
+                params.append(request.codigoBaseAtp.strip() if request.codigoBaseAtp else None)
 
-        if request.email is not None:
-            updates.append("email = %s")
-            params.append(request.email.strip() if request.email else None)
+            if request.email is not None:
+                updates.append("email = %s")
+                params.append(request.email.strip() if request.email else None)
 
-        if request.celularCorporativo is not None:
-            updates.append("celular_corporativo = %s")
-            params.append(request.celularCorporativo.strip() if request.celularCorporativo else None)
+            if request.celularCorporativo is not None:
+                updates.append("celular_corporativo = %s")
+                params.append(request.celularCorporativo.strip() if request.celularCorporativo else None)
 
-        # Proteção permanente de contas com perfil de Moderador ou Administrador
-        cur.execute("SELECT matricula, role FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
-        tec_rec = cur.fetchone()
-        if tec_rec and str(tec_rec.get("role", "")).upper() in ("MODERADOR", "ADMINISTRADOR", "ADMIN"):
-            if request.statusColaborador in ("Inativo", "Afastado") or (request.ativo is False):
-                raise HTTPException(
-                    status_code=403,
-                    detail="Operação não permitida: Contas com perfil de Moderador ou Administrador são protegidas e não podem ser inativadas."
+            if updates:
+                sql = " ".join(["UPDATE tb_tecnico SET", ", ".join(updates), "WHERE id_tecnico = %s;"])
+                params.append(id_tecnico)
+                cur.execute(sql, tuple(params))
+
+            # Sincroniza explicitamente perfil_acesso, nivel_organizacional e matrícula em tb_usuario
+            cur.execute("""
+                SELECT matricula, nome_completo, primeiro_nome, sobrenome, email, role, ativo, id_usuario
+                FROM tb_colaborador
+                WHERE id_colaborador = %s;
+            """, (id_tecnico,))
+            pos_rec = cur.fetchone()
+            if pos_rec:
+                _sync_usuario_perfil(
+                    cur,
+                    id_usuario=pos_rec.get("id_usuario") or tec_rec.get("id_usuario"),
+                    matricula_atual=curr_mat,
+                    nova_matricula=pos_rec.get("matricula"),
+                    nome_completo=pos_rec.get("nome_completo") or curr_mat,
+                    primeiro_nome=pos_rec.get("primeiro_nome") or "",
+                    sobrenome=pos_rec.get("sobrenome") or "",
+                    email=pos_rec.get("email"),
+                    role_val=pos_rec.get("role") or "PADRAO",
+                    ativo_val=bool(pos_rec.get("ativo", True)),
                 )
 
-        if updates:
-            sql = " ".join(["UPDATE tb_tecnico SET", ", ".join(updates), "WHERE id_tecnico = %s;"])
-            params.append(id_tecnico)
-            cur.execute(sql, tuple(params))
+            # Preserva e sincroniza a base principal de lotação em tb_colaborador_base
+            base_principal = None
+            if not is_sup and request.codigoBaseAtp is not None:
+                base_principal = request.codigoBaseAtp.strip() if request.codigoBaseAtp else None
+            else:
+                cur.execute("SELECT codigo_base_atp FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
+                b_row = cur.fetchone()
+                if b_row and b_row.get("codigo_base_atp"):
+                    base_principal = b_row["codigo_base_atp"]
 
-        # Preserva e sincroniza a base principal de lotação em tb_colaborador_base
-        base_principal = None
-        if not is_sup and request.codigoBaseAtp is not None:
-            base_principal = request.codigoBaseAtp.strip() if request.codigoBaseAtp else None
-        else:
-            cur.execute("SELECT codigo_base_atp FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
-            b_row = cur.fetchone()
-            if b_row and b_row.get("codigo_base_atp"):
-                base_principal = b_row["codigo_base_atp"]
-
-        if request.ctBases is not None:
-            cur.execute("DELETE FROM tb_colaborador_base WHERE id_colaborador = %s;", (id_tecnico,))
-            if base_principal:
+            if request.ctBases is not None:
+                cur.execute("DELETE FROM tb_colaborador_base WHERE id_colaborador = %s;", (id_tecnico,))
+                if base_principal:
+                    cur.execute("""
+                        INSERT INTO tb_colaborador_base (id_colaborador, ct_codigo, tipo_vinculo)
+                        VALUES (%s, %s, 'PRINCIPAL')
+                        ON CONFLICT (id_colaborador, ct_codigo) DO NOTHING;
+                    """, (id_tecnico, base_principal))
+                for ct in request.ctBases:
+                    if ct and ct != base_principal:
+                        cur.execute("""
+                            INSERT INTO tb_colaborador_base (id_colaborador, ct_codigo, tipo_vinculo)
+                            VALUES (%s, %s, 'SECUNDARIO')
+                            ON CONFLICT (id_colaborador, ct_codigo) DO NOTHING;
+                        """, (id_tecnico, ct))
+            elif base_principal:
                 cur.execute("""
                     INSERT INTO tb_colaborador_base (id_colaborador, ct_codigo, tipo_vinculo)
                     VALUES (%s, %s, 'PRINCIPAL')
                     ON CONFLICT (id_colaborador, ct_codigo) DO NOTHING;
                 """, (id_tecnico, base_principal))
-            for ct in request.ctBases:
-                if ct and ct != base_principal:
-                    cur.execute("""
-                        INSERT INTO tb_colaborador_base (id_colaborador, ct_codigo, tipo_vinculo)
-                        VALUES (%s, %s, 'SECUNDARIO')
-                        ON CONFLICT (id_colaborador, ct_codigo) DO NOTHING;
-                    """, (id_tecnico, ct))
-        elif base_principal:
-            cur.execute("""
-                INSERT INTO tb_colaborador_base (id_colaborador, ct_codigo, tipo_vinculo)
-                VALUES (%s, %s, 'PRINCIPAL')
-                ON CONFLICT (id_colaborador, ct_codigo) DO NOTHING;
-            """, (id_tecnico, base_principal))
 
-        return {"message": "Técnico atualizado com sucesso."}
+            return {"message": "Técnico atualizado com sucesso."}
+    except HTTPException:
+        raise
+    except Exception as e:
+        err_msg = str(e)
+        if "tb_colaborador_ct_codigo_base_fkey" in err_msg or "tb_colaborador_base_ct_codigo_fkey" in err_msg:
+            raise HTTPException(status_code=400, detail="Base ATP ou CT informado não está cadastrado no sistema.")
+        if "unique constraint" in err_msg.lower() or "duplicate key" in err_msg.lower():
+            raise HTTPException(status_code=400, detail="Já existe um registro conflitante para a matrícula informada.")
+        logger.exception("Erro ao atualizar colaborador")
+        raise HTTPException(status_code=500, detail="Erro interno ao atualizar colaborador.")
 
 @router.delete("/tecnicos/{id_tecnico}")
 def delete_tecnico(id_tecnico: int, current_user: Dict[str, Any] = Depends(get_current_user)):
     user_role = current_user.get("role", "").upper()
-    if user_role != "MODERADOR":
+    if not _is_moderator_role(user_role):
         raise HTTPException(
             status_code=403,
             detail="Operação não permitida: Apenas moderadores podem excluir colaboradores. Para inativar, altere o status para 'Inativo'."
         )
     with get_db_cursor(commit=True) as cur:
-        # Proteção permanente de contas com perfil de Moderador ou Administrador
-        cur.execute("SELECT matricula, role FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
+        cur.execute("SELECT matricula, role, id_usuario FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
         t_row = cur.fetchone()
-        if t_row and str(t_row.get("role", "")).upper() in ("MODERADOR", "ADMINISTRADOR", "ADMIN"):
+        if not t_row:
+            raise HTTPException(status_code=404, detail="Colaborador não encontrado.")
+
+        matricula = str(t_row.get("matricula") or "").strip()
+        target_role = str(t_row.get("role") or "").strip().upper()
+        actor_mat = str(current_user.get("sub") or "").strip().upper()
+        if actor_mat and matricula.upper() == actor_mat:
             raise HTTPException(
                 status_code=403,
-                detail="Operação não permitida: Contas com perfil de Moderador ou Administrador são permanentemente protegidas contra exclusão."
+                detail="Operação não permitida: você não pode excluir sua própria conta."
             )
-        matricula = str(t_row.get("matricula", "")).strip() if t_row else None
+
+        if _is_moderator_role(target_role):
+            cur.execute("""
+                SELECT COUNT(*) AS total
+                FROM tb_colaborador
+                WHERE ativo = true
+                  AND UPPER(COALESCE(role, '')) IN ('MODERADOR', 'ROLE_MODERADOR', 'SUPER_ADMIN')
+                  AND id_colaborador <> %s;
+            """, (id_tecnico,))
+            if (cur.fetchone() or {}).get("total", 0) == 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Operação não permitida: não é possível excluir o último Moderador ativo do sistema."
+                )
 
         # Impede exclusão se houver chamados vinculados ao técnico
         cur.execute("SELECT COUNT(*) AS total FROM tb_chamado WHERE id_tecnico = %s;", (id_tecnico,))
@@ -642,21 +801,29 @@ def delete_tecnico(id_tecnico: int, current_user: Dict[str, Any] = Depends(get_c
                 detail="Operação não permitida: Este técnico possui chamados vinculados no histórico. Altere o status para 'Inativo' em vez de excluir."
             )
 
-        # Remove dependências filhas antes de excluir o colaborador
+        # Remove dependências filhas e auto-referências antes de excluir o colaborador
+        cur.execute("UPDATE tb_colaborador SET id_gestor = NULL WHERE id_gestor = %s;", (id_tecnico,))
+        cur.execute("UPDATE tb_colaborador SET id_gestor_emprestimo = NULL WHERE id_gestor_emprestimo = %s;", (id_tecnico,))
         cur.execute("DELETE FROM tb_apuracao_mensal WHERE id_tecnico = %s;", (id_tecnico,))
         cur.execute("DELETE FROM tb_colaborador_base WHERE id_colaborador = %s;", (id_tecnico,))
-        cur.execute("DELETE FROM tb_tecnico_base WHERE id_tecnico = %s;", (id_tecnico,))
-        cur.execute("DELETE FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
+        cur.execute("DELETE FROM tb_colaborador WHERE id_colaborador = %s;", (id_tecnico,))
 
-        # Limpa usuário associado se não houver outro colaborador vinculado à mesma matrícula
-        if matricula:
+        # Limpa usuário associado se não houver outro colaborador vinculado à mesma matrícula/id_usuario
+        id_usr = t_row.get("id_usuario")
+        if id_usr:
             cur.execute("""
-                DELETE FROM tb_usuario 
-                WHERE UPPER(TRIM(matricula)) = UPPER(TRIM(%s)) 
+                DELETE FROM tb_usuario
+                WHERE id_usuario = %s
+                  AND NOT EXISTS (SELECT 1 FROM tb_colaborador WHERE id_usuario = %s);
+            """, (id_usr, id_usr))
+        elif matricula:
+            cur.execute("""
+                DELETE FROM tb_usuario
+                WHERE UPPER(TRIM(matricula)) = UPPER(TRIM(%s))
                   AND NOT EXISTS (SELECT 1 FROM tb_colaborador WHERE UPPER(TRIM(matricula)) = UPPER(TRIM(%s)));
             """, (matricula, matricula))
 
-        return {"message": "Técnico removido com sucesso."}
+        return {"message": "Colaborador removido com sucesso."}
 
 @router.put("/tecnicos/{id_tecnico}/reset-senha")
 def reset_senha(id_tecnico: int, request: Optional[ResetSenhaRequest] = None, current_user: Dict[str, Any] = Depends(get_current_user)):

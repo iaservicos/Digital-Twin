@@ -198,10 +198,13 @@ export default function TecnicosManager() {
     setIsPasswordModalOpen(true);
   };
 
+  const isSameAccount = (tec?: Tecnico | null) =>
+    Boolean(tec?.matricula && user?.matricula && tec.matricula.trim().toUpperCase() === user.matricula.trim().toUpperCase());
+
   const handleDelete = async (id: number) => {
     const tecToDelete = tecnicos.find(t => t.idTecnico === id);
-    if (tecToDelete?.role === 'MODERADOR' || tecToDelete?.role === 'ADMINISTRADOR') {
-      alert('Operação não permitida: contas com perfil de Moderador ou Administrador não podem ser excluídas.');
+    if (isSameAccount(tecToDelete)) {
+      alert('Operação não permitida: você não pode excluir sua própria conta enquanto estiver logado.');
       return;
     }
     if (!isModerador && tecToDelete?.role !== 'PADRAO') {
@@ -1083,9 +1086,9 @@ export default function TecnicosManager() {
                         {isModerador && (
                           <button 
                             onClick={() => handleDelete(t.idTecnico)} 
-                            disabled={t.role === 'MODERADOR' || t.role === 'ADMINISTRADOR'}
+                            disabled={isSameAccount(t)}
                             className="p-1.5 rounded-xl bg-light-buttonBg dark:bg-buttonBg border border-light-border dark:border-white/10 text-light-text-muted dark:text-text-muted hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-400 transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed" 
-                            title="Excluir Usuário"
+                            title={isSameAccount(t) ? 'Sua conta atual não pode ser excluída' : 'Excluir Usuário'}
                           >
                             <Trash2 size={15} />
                           </button>
@@ -1205,7 +1208,7 @@ export default function TecnicosManager() {
                   <label className="text-xs font-semibold text-light-text-muted dark:text-text-muted uppercase tracking-wider">Matrícula</label>
                   <input 
                     required
-                    disabled={selectedTecnico?.role === 'MODERADOR' || selectedTecnico?.role === 'ADMINISTRADOR'}
+                    disabled={Boolean(selectedTecnico) && (!isModerador || isSameAccount(selectedTecnico))}
                     type="text" 
                     className="w-full glass-bento border border-light-border/60 dark:border-white/10 rounded-full px-5 py-2.5 text-sm font-mono text-light-text-main dark:text-text-main placeholder:text-light-text-muted dark:placeholder:text-text-muted/60 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner disabled:opacity-50 disabled:cursor-not-allowed"
                     value={matricula}
@@ -1611,7 +1614,7 @@ export default function TecnicosManager() {
                   <div className="relative z-40">
                     <button 
                       type="button"
-                      disabled={!isModerador}
+                      disabled={!isModerador || isSameAccount(selectedTecnico)}
                       onClick={() => setIsRoleDropdownOpen(!isRoleDropdownOpen)}
                       className="w-full flex items-center justify-between glass-bento border border-light-border/60 dark:border-white/10 rounded-full px-5 py-2.5 text-sm text-light-text-main dark:text-text-main focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed shadow-inner"
                     >
