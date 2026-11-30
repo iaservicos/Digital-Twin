@@ -100,12 +100,17 @@ const formatProjeto = (proj?: string | null, chamado?: string | null): 'Governo'
   return 'Corporativo';
 };
 
+const isPecaEstruturalOuAcessorio = (desc: string): boolean =>
+  /(TAMPA|COVER|MOLDURA|BEZEL|CARCACA|CARCAÇA|PALMREST|GABINETE|TOP CASE|BOTTOM CASE|DOBRADIC|DOBRADIÇ|HINGE|BRACKET|CADDY|GAVETA|TECLAD|BOTAO|BOTÃO|ADESIV|SUPORTE|\bADES|\bCABO\b|\bCABLE\b|\bFLAT\b)/i.test(desc);
+
 // Helper de segmentação por grupo de peça elegível da campanha
 const categorizarPeca = (item: PecaAplicadaDTO): string => {
   const sub = (item.subgrupo || '').toUpperCase();
   const desc = (item.codAplicDesc || item.codSolicDesc || '').toUpperCase();
   const grupo = (item.grupoMercadoriaDesc || '').toUpperCase();
   const equip = (item.tipoEquipamento || '').toUpperCase();
+
+  if (desc && isPecaEstruturalOuAcessorio(desc)) return 'OUTROS';
 
   // 1. Placa Mãe
   if (

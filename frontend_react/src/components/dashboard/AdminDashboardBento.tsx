@@ -36,6 +36,8 @@ interface AdminDashboardBentoProps {
   setSelectedMonth: (month: string) => void;
   selectedSegmento?: SegmentoType;
   setSelectedSegmento?: (seg: SegmentoType) => void;
+  reincidenciaMode?: 'individual' | 'equipe';
+  onToggleReincidenciaMode?: (mode: 'individual' | 'equipe') => void;
   onOpenDetailsModal: () => void;
   onOpenSlaExplicacaoModal?: () => void;
   onOpenSlaModal: () => void;
@@ -54,6 +56,8 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
   setSelectedMonth,
   selectedSegmento = 'Total',
   setSelectedSegmento,
+  reincidenciaMode: controlledReincidenciaMode,
+  onToggleReincidenciaMode,
   onOpenDetailsModal,
   onOpenSlaExplicacaoModal,
   onOpenSlaModal,
@@ -68,6 +72,9 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
   const percentualPerdidos = teamSummary.perdasMedia;
 
   const [slaMode, setSlaMode] = useState<'individual' | 'equipe'>('equipe');
+  const [internalReincidenciaMode, setInternalReincidenciaMode] = useState<'individual' | 'equipe'>('equipe');
+  const reincidenciaMode = controlledReincidenciaMode ?? internalReincidenciaMode;
+  const setReincidenciaMode = onToggleReincidenciaMode ?? setInternalReincidenciaMode;
   const [selectedDate, setSelectedDate] = useState<string>(() => format(new Date(), 'yyyy-MM-dd'));
   const userSelectedDateRef = useRef<boolean>(false);
 
@@ -139,7 +146,8 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
     campanhaId,
     segmento: selectedSegmento,
     defaultSla: percentualSla,
-    slaMode
+    slaMode,
+    reincidenciaMode
   });
 
   const operacaoNome = useMemo(() => {
@@ -294,11 +302,14 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
         {/* LINHA 2 - CARD 2 (COL-SPAN-1): Reincidências */}
         <ReincidenciasCard
           className="xl:col-span-1"
-          percentualReincidencia={percentualReincidencia}
-          reincidenciaQtd={selectedSegmento !== 'Total' ? reincidenciasChartData.reduce((acc, c) => acc + (c.value || 0), 0) : teamSummary.reincidenciaQtd}
+          percentualReincidencia={reincidenciaMode === 'equipe' ? percReincEquipe : percentualReincidencia}
+          reincidenciaQtd={reincidenciasChartData.reduce((acc, c) => acc + (c.value || 0), 0)}
           pontosReincidencia={pontosReincidencia}
           pontosReincidenciaEquipe={pontosReincidenciaEquipe}
           chartData={reincidenciasChartData}
+          canToggleEquipe={true}
+          reincidenciaMode={reincidenciaMode}
+          onToggleMode={setReincidenciaMode}
           onOpenReincidentesModal={onOpenReincidentesModal}
         />
 

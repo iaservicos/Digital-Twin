@@ -179,6 +179,7 @@ class ETLService:
                   c.texto_encerrado NOT ILIKE '%CANCELAD%' 
                   AND c.texto_encerrado NOT ILIKE '%IMPRODUTIV%'
               ))
+              AND UPPER(TRIM(COALESCE(c.tecnico_nome, ''))) NOT IN ('TECNICO', 'TECNICO TESTE', 'TESTE', 'SCUE', 'SCUE OPERACAO')
             ORDER BY c.chamado::bigint, c.ft DESC NULLS LAST
             ON CONFLICT (chamado) DO UPDATE SET
                 id_tecnico = EXCLUDED.id_tecnico,
@@ -194,18 +195,20 @@ class ETLService:
                 is_urna = EXCLUDED.is_urna,
                 classifica_chamado = EXCLUDED.classifica_chamado;
         """
-        logger.info("Executando sincronização de chamados para tb_chamado (expurgando improdutivos e orçamentos)...")
+        logger.info("Executando sincronização de chamados para tb_chamado (expurgando improdutivos, orçamentos e nomes fictícios)...")
         with self.postgres._get_connection() as conn:
             with conn.cursor() as cur:
-                # 1. Expurgar de tb_chamado qualquer chamado improdutivo, cancelado ou orçamento
+                # 1. Expurgar de tb_chamado qualquer chamado improdutivo, cancelado, orçamento ou técnico fictício
                 query_clean = """
                     DELETE FROM tb_chamado
-                    WHERE chamado::text IN (
+                    WHERE UPPER(TRIM(COALESCE(tecnico_nome, ''))) IN ('TECNICO', 'TECNICO TESTE', 'TESTE', 'SCUE', 'SCUE OPERACAO')
+                       OR chamado::text IN (
                         SELECT c.chamado::text
                         FROM chamados c
                         WHERE UPPER(COALESCE(c.encdesc, '')) IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
                            OR UPPER(COALESCE(c.texto_encerrado, '')) ILIKE '%CANCELAD%'
                            OR UPPER(COALESCE(c.texto_encerrado, '')) ILIKE '%IMPRODUTIV%'
+                           OR UPPER(TRIM(COALESCE(c.tecnico_nome, ''))) IN ('TECNICO', 'TECNICO TESTE', 'TESTE', 'SCUE', 'SCUE OPERACAO')
                     );
                 """
                 cur.execute(query_clean)
@@ -267,6 +270,7 @@ class ETLService:
               AND c.encerramento IS NOT NULL
               AND UPPER(COALESCE(c.ocorrencia_chamado, '')) <> 'NÃO DEFINIDO'
               AND NOT (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR c.projeto IN ('H3-02956', 'H3-03509'))
+              AND UPPER(TRIM(COALESCE(c.tecnico_nome, ''))) NOT IN ('TECNICO', 'TECNICO TESTE', 'TESTE', 'SCUE', 'SCUE OPERACAO')
               {where_periodo}
             ORDER BY c.chamado, c.encerramento DESC NULLS LAST
             ON CONFLICT (chamado) DO UPDATE SET
@@ -288,6 +292,10 @@ class ETLService:
         logger.info("Executando sincronização de chamados para tb_encerrados_rrc...")
         with self.postgres._get_connection() as conn:
             with conn.cursor() as cur:
+                cur.execute("""
+                    DELETE FROM tb_encerrados_rrc
+                    WHERE UPPER(TRIM(COALESCE(tecnico_nome, ''))) IN ('TECNICO', 'TECNICO TESTE', 'TESTE', 'SCUE', 'SCUE OPERACAO');
+                """)
                 cur.execute(query_sync)
                 affected = cur.rowcount
             conn.commit()

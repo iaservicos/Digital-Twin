@@ -61,6 +61,7 @@ interface ModalChamadosReincidentesProps {
   pontosReincidencia?: number;
   idSupervisor?: number;
   equipe?: string;
+  mode?: 'individual' | 'equipe';
 }
 
 const formatCidadeBase = (cidade?: string, ct?: string): string => {
@@ -181,7 +182,8 @@ export default function ModalChamadosReincidentes({
   percentualReincidencia,
   pontosReincidencia = 0,
   idSupervisor,
-  equipe
+  equipe,
+  mode
 }: ModalChamadosReincidentesProps) {
   const user = useAuthStore(state => state.user);
   const role = (user?.role || '').toUpperCase();
@@ -210,6 +212,7 @@ export default function ModalChamadosReincidentes({
         if (mesFiltroAtivo) params.mesAno = mesFiltroAtivo;
         if (equipe && equipe !== 'all' && equipe !== 'TODAS') params.equipe = equipe;
         if (idSupervisor && Number(idSupervisor) > 0) params.idSupervisor = Number(idSupervisor);
+        if (mode) params.mode = mode;
 
         const res = await api.get(`/dashboard/tecnico/${targetId}/reincidentes`, { params });
         if (isMounted) {
@@ -232,7 +235,7 @@ export default function ModalChamadosReincidentes({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, targetId, mesFiltroAtivo, equipe, idSupervisor]);
+  }, [isOpen, targetId, mesFiltroAtivo, equipe, idSupervisor, mode]);
 
   // Filtros de busca e tipo de peça
   const filteredList = useMemo(() => {

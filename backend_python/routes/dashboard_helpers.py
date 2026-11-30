@@ -517,3 +517,201 @@ SQL_EXCLUSAO_REINCIDENTES_INVALIDOS = """
     )
 """
 
+def agrupar_eventos_por_semana_periodo(
+    rows: List[Dict[str, Any]],
+    d_ini: datetime,
+    d_fim: datetime,
+    date_key: str = "dia",
+    count_key: str = "qtd",
+) -> List[Dict[str, Any]]:
+    """
+    Agrupa contagens diárias em blocos semanais a partir do início do período:
+    - Dentro de um mês (<= 31 dias): Sem 1 (dias 1-7), Sem 2 (8-14), Sem 3 (15-21),
+      Sem 4 (22-28) e Sem 5 (29-31, quando aplicável), evitando semanas fantasmas (Sem 6).
+    - Para intervalos > 31 dias: semanas consecutivas de 7 dias.
+    """
+    ini_date = d_ini.date()
+    fim_date = d_fim.date()
+    total_dias = max(1, (fim_date - ini_date).days + 1)
+
+    if total_dias <= 28:
+        num_semanas = 4
+        max_idx = 3
+    elif total_dias <= 31:
+        num_semanas = 5
+        max_idx = 4
+    else:
+        num_semanas = (total_dias + 6) // 7
+        max_idx = num_semanas - 1
+
+    semanas = [{"label": f"Sem {i + 1}", "value": 0} for i in range(num_semanas)]
+
+    for r in rows:
+        raw_dt = r.get(date_key)
+        if not raw_dt:
+            continue
+        dt_val = raw_dt.date() if isinstance(raw_dt, datetime) else raw_dt
+        if isinstance(dt_val, str):
+            try:
+                dt_val = datetime.strptime(dt_val[:10], "%Y-%m-%d").date()
+            except Exception:
+                continue
+        if not isinstance(dt_val, date):
+            continue
+        offset = (dt_val - ini_date).days
+        if offset < 0:
+            continue
+        idx = min(offset // 7, max_idx)
+        semanas[idx]["value"] += int(r.get(count_key) or 0)
+
+    return semanas
+
+
+def aplicar_escopo_reincidentes(
+    cur,
+    where_conds: List[str],
+    params: List[Any],
+    id_tecnico: int,
+    equipe_val: Optional[str],
+    sup_id: Optional[int],
+    mode: Optional[str] = None,
+) -> None:
+    """Aplica o filtro de escopo (técnico individual ou polo/equipe/supervisor) nas consultas de reincidentes."""
+    modo = (mode or "").strip().lower()
+
+    if id_tecnico > 0:
+        if modo == "equipe":
+            cts_polo: List[str] = []
+            if equipe_val:
+                cts_polo = resolver_cts_equipe(cur, equipe_val)
+            else:
+                cur.execute("""
+                    SELECT COALESCE(
+                        NULLIF(TRIM(t.codigo_base_atp_emprestimo), ''),
+                        NULLIF(TRIM(t.codigo_base_atp), ''),
+                        (
+                            SELECT tb.ct_codigo
+                            FROM tb_tecnico_base tb
+                            JOIN tb_base_atp ba ON ba.ct_codigo = tb.ct_codigo AND COALESCE(ba.ativa, true) = true
+                            WHERE tb.id_tecnico = t.id_tecnico
+                            LIMIT 1
+                        )
+                    ) AS ct_codigo
+                    FROM tb_tecnico t
+                    WHERE t.id_tecnico = %s
+                    LIMIT 1;
+                """, (id_tecnico,))
+                row_ct = cur.fetchone()
+                ct_tec = (row_ct.get("ct_codigo") or "").strip() if row_ct else ""
+                if ct_tec:
+                    cts_polo = resolver_cts_equipe(cur, ct_tec)
+
+            if cts_polo:
+                where_conds.append("r.ct_anterior = ANY(%s)")
+                params.append(cts_polo)
+            elif sup_id:
+                cts_sup = resolver_cts_supervisor(cur, sup_id)
+                if cts_sup:
+                    where_conds.append("r.ct_anterior = ANY(%s)")
+                    params.append(cts_sup)
+                else:
+                    where_conds.append("1=0")
+            else:
+                where_conds.append("1=0")
+            return
+
+        cur.execute("SELECT nome_completo, matricula FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
+        t = cur.fetchone()
+        nome_tec = (t["nome_completo"] if t and t.get("nome_completo") else "").strip()
+        mat_tec = (t["matricula"] if t and t.get("matricula") else "").strip()
+        if mat_tec:
+            where_conds.append("(UPPER(TRIM(r.tecnico_nome_anterior)) = UPPER(TRIM(%s)) OR UPPER(TRIM(r.tecnico_nome_anterior)) = UPPER(TRIM(%s)))")
+            params.extend([nome_tec, mat_tec])
+        else:
+            where_conds.append("UPPER(TRIM(r.tecnico_nome_anterior)) = UPPER(TRIM(%s))")
+            params.append(nome_tec)
+        return
+
+    if modo == "individual" and (equipe_val or sup_id):
+        if equipe_val:
+            cts_polo = resolver_cts_equipe(cur, equipe_val)
+            cur.execute("""
+                SELECT nome_completo, matricula
+                FROM tb_tecnico
+                WHERE COALESCE(ativo, true) = true
+                  AND COALESCE(status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado')
+                  AND (codigo_base_atp = ANY(%s) OR codigo_base_atp_emprestimo = ANY(%s));
+            """, (cts_polo, cts_polo))
+        else:
+            cur.execute("""
+                SELECT nome_completo, matricula
+                FROM tb_tecnico
+                WHERE COALESCE(ativo, true) = true
+                  AND COALESCE(status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado')
+                  AND (id_supervisor = %s OR id_supervisor_emprestimo = %s);
+            """, (sup_id, sup_id))
+        tec_rows = cur.fetchall()
+        chaves = []
+        for tr in tec_rows:
+            if tr.get("nome_completo") and tr["nome_completo"].strip():
+                chaves.append(tr["nome_completo"].strip().upper())
+            if tr.get("matricula") and tr["matricula"].strip():
+                chaves.append(tr["matricula"].strip().upper())
+        if chaves:
+            where_conds.append("UPPER(TRIM(r.tecnico_nome_anterior)) = ANY(%s)")
+            params.append(chaves)
+        else:
+            where_conds.append("1=0")
+        return
+
+    if equipe_val:
+        cts_polo = resolver_cts_equipe(cur, equipe_val)
+        if cts_polo:
+            where_conds.append("r.ct_anterior = ANY(%s)")
+            params.append(cts_polo)
+        else:
+            where_conds.append("1=0")
+    elif sup_id:
+        cts_sup = resolver_cts_supervisor(cur, sup_id)
+        if cts_sup:
+            where_conds.append("r.ct_anterior = ANY(%s)")
+            params.append(cts_sup)
+        else:
+            cur.execute("SELECT nome_completo FROM tb_tecnico WHERE id_supervisor = %s OR id_supervisor_emprestimo = %s;", (sup_id, sup_id))
+            nomes_tecs = [r["nome_completo"].strip().upper() for r in cur.fetchall() if r.get("nome_completo")]
+            if nomes_tecs:
+                where_conds.append("UPPER(TRIM(r.tecnico_nome_anterior)) = ANY(%s)")
+                params.append(nomes_tecs)
+            else:
+                where_conds.append("1=0")
+    else:
+        where_conds.append("r.ct_anterior IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP') AND COALESCE(ativa, true) = true)")
+
+
+REGEX_PECAS_ESTRUTURAIS_NAO_ELEGIVEIS = (
+    r"(TAMPA|COVER|MOLDURA|BEZEL|CARCACA|CARCAÇA|PALMREST|GABINETE|"
+    r"TOP CASE|BOTTOM CASE|DOBRADIC|DOBRADIÇ|HINGE|BRACKET|CADDY|GAVETA|"
+    r"TECLAD|BOTAO|BOTÃO|ADESIV|\mADES|\mCABO\M|\mCABLE\M|\mFLAT\M|SUPORTE)"
+)
+
+
+def sql_exclusao_pecas_estruturais(col_aplic: str, col_solic: str) -> str:
+    """Exclui peças estruturais/carcaça ou acessórios mal classificados em grupos elegíveis no ERP."""
+    return (
+        f"UPPER(COALESCE(NULLIF(TRIM({col_aplic}), ''), {col_solic}, '')) "
+        f"!~ '{REGEX_PECAS_ESTRUTURAIS_NAO_ELEGIVEIS}'"
+    )
+
+
+def sql_exclusao_ssd_pep_3413(proj_expr: str, col_aplic: str) -> str:
+    """Ignora trocas de SSD vinculadas ao PEP H3-03413 (TJ-MT FUNAJURIS / TJ-PB), mantendo demais peças e chamados."""
+    return (
+        f"NOT (COALESCE({proj_expr}, '') ~ '3413' AND ("
+        f"p.grupo_mercadoria_desc = 'SSD' "
+        f"OR UPPER(COALESCE(p.subgrupo, '')) = 'SSD' "
+        f"OR (UPPER(COALESCE({col_aplic}, '')) ~ '^SSD ' AND UPPER(COALESCE({col_aplic}, '')) !~ '^SUPORTE')"
+        f"))"
+    )
+
+
+

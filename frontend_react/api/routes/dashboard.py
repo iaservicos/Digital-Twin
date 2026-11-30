@@ -12,7 +12,9 @@ try:
         MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
         carregar_lookup_bases, resolver_intervalo_datas, safe_int,
         resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
-        resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
+        resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
+        agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
+        sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413
     )
 except ImportError:
     try:
@@ -22,7 +24,9 @@ except ImportError:
             MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
             carregar_lookup_bases, resolver_intervalo_datas, safe_int,
             resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
-            resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
+            resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
+            agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
+            sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413
         )
     except ImportError:
         from api.core.database import get_db_cursor
@@ -31,7 +35,9 @@ except ImportError:
             MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
             carregar_lookup_bases, resolver_intervalo_datas, safe_int,
             resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
-            resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS
+            resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
+            agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
+            sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413
         )
 
 logger = logging.getLogger(__name__)
@@ -884,6 +890,8 @@ def get_tecnico_pecas(
             AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A009%%'
             AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%ORÇAMENTO%%'
             AND UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
+            AND {sql_exclusao_pecas_estruturais('p.codigo_aplicado_desc', 'p.codigo_solicitado_desc')}
+            AND {sql_exclusao_ssd_pep_3413('c.projeto, ch.projeto, p.projeto', 'p.codigo_aplicado_desc')}
             AND NOT (
                 (COALESCE(c.projeto, p.projeto, '') LIKE '%%3229%%' OR COALESCE(c.projeto, p.projeto, '') LIKE '%%3665%%')
                 AND (
@@ -1008,6 +1016,8 @@ def get_tecnico_pecas(
                 AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A009%%'
                 AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%ORÇAMENTO%%'
                 AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
+                AND {sql_exclusao_pecas_estruturais('p.cod_aplic_desc', 'p.cod_solic_desc')}
+                AND {sql_exclusao_ssd_pep_3413('c.projeto, ch.projeto', 'p.cod_aplic_desc')}
                 AND NOT (
                     (COALESCE(c.projeto, ch.projeto, '') LIKE '%%3229%%' OR COALESCE(c.projeto, ch.projeto, '') LIKE '%%3665%%')
                     AND (
@@ -1868,45 +1878,17 @@ def get_tecnico_perdas_semanais(
             elif sup_id:
                 where_conds.append("1=0")
 
-        cur_monday = (d_ini - timedelta(days=d_ini.weekday())).date()
-        fim_date = d_fim.date()
-        semanas_dict = {}
-        sem_num = 1
-        while cur_monday <= fim_date:
-            semanas_dict[cur_monday] = {"label": f"Sem {sem_num}", "value": 0}
-            cur_monday += timedelta(days=7)
-            sem_num += 1
-
         where_clause = " AND ".join(where_conds)
         cur.execute(f"""
-            SELECT date_trunc('week', c.ft)::date AS semana_inicio, COUNT(*) AS qtd
+            SELECT c.ft::date AS dia, COUNT(*) AS qtd
             FROM tb_chamado c
             WHERE {where_clause}
-            GROUP BY semana_inicio
-            ORDER BY semana_inicio ASC;
+            GROUP BY dia
+            ORDER BY dia ASC;
         """, tuple(params))
         rows = cur.fetchall()
 
-        for r in rows:
-            sem_data = r.get("semana_inicio")
-            if sem_data:
-                key = sem_data.date() if isinstance(sem_data, datetime) else sem_data
-                if isinstance(key, str):
-                    try:
-                        key = datetime.strptime(key[:10], "%Y-%m-%d").date()
-                    except Exception:
-                        pass
-                if key in semanas_dict:
-                    semanas_dict[key]["value"] = int(r["qtd"] or 0)
-
-        result = list(semanas_dict.values())
-        while len(result) < 4:
-            result.append({
-                "label": f"Sem {len(result) + 1}",
-                "value": 0
-            })
-
-        return result
+        return agrupar_eventos_por_semana_periodo(rows, d_ini, d_fim)
 
 @router.get("/dashboard/tecnico/{id_tecnico}/reincidentes-semanais")
 def get_tecnico_reincidentes_semanais(
@@ -1917,7 +1899,8 @@ def get_tecnico_reincidentes_semanais(
     campanhaId: Optional[int] = Query(None),
     equipe: Optional[str] = Query(None),
     idSupervisor: Optional[int] = Query(None),
-    segmento: Optional[str] = Query(None)
+    segmento: Optional[str] = Query(None),
+    mode: Optional[str] = Query(None)
 ):
     with get_db_cursor() as cur:
         d_ini, d_fim = resolver_intervalo_datas(cur, mesAno=mesAno, dataInicio=dataInicio, dataFim=dataFim, campanhaId=campanhaId)
@@ -1936,70 +1919,19 @@ def get_tecnico_reincidentes_semanais(
             where_conds.append("NOT (r.projeto_rrc LIKE 'H3-%%' OR UPPER(COALESCE(r.segmento_rrc, '')) LIKE '%%GOV%%')")
 
         sup_id = safe_int(idSupervisor)
-        if id_tecnico > 0:
-            cur.execute("SELECT nome_completo, matricula FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
-            t = cur.fetchone()
-            nome_tec = (t["nome_completo"] if t and t.get("nome_completo") else "").strip()
-            mat_tec = (t["matricula"] if t and t.get("matricula") else "").strip()
-            if mat_tec:
-                where_conds.append("(UPPER(TRIM(r.tecnico_nome_anterior)) = UPPER(TRIM(%s)) OR UPPER(TRIM(r.tecnico_nome_anterior)) = UPPER(TRIM(%s)))")
-                params.extend([nome_tec, mat_tec])
-            else:
-                where_conds.append("UPPER(TRIM(r.tecnico_nome_anterior)) = UPPER(TRIM(%s))")
-                params.append(nome_tec)
-        elif equipe_val:
-            cts_polo = resolver_cts_equipe(cur, equipe_val)
-            where_conds.append("r.ct_anterior = ANY(%s)")
-            params.append(cts_polo)
-        elif sup_id:
-            cts_sup = resolver_cts_supervisor(cur, sup_id)
-            if cts_sup:
-                where_conds.append("r.ct_anterior = ANY(%s)")
-                params.append(cts_sup)
-            else:
-                where_conds.append("1=0")
-        else:
-            where_conds.append("r.ct_anterior IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP') AND COALESCE(ativa, true) = true)")
-
-        cur_monday = (d_ini - timedelta(days=d_ini.weekday())).date()
-        fim_date = d_fim.date()
-        semanas_dict = {}
-        sem_num = 1
-        while cur_monday <= fim_date:
-            semanas_dict[cur_monday] = {"label": f"Sem {sem_num}", "value": 0}
-            cur_monday += timedelta(days=7)
-            sem_num += 1
+        aplicar_escopo_reincidentes(cur, where_conds, params, id_tecnico, equipe_val, sup_id, mode=mode)
 
         where_clause = " AND ".join(where_conds)
         cur.execute(f"""
-            SELECT date_trunc('week', COALESCE(r.encerramento_rrc, r.ft_rrc))::date AS semana_inicio, COUNT(*) AS qtd
+            SELECT COALESCE(r.encerramento_rrc, r.ft_rrc)::date AS dia, COUNT(*) AS qtd
             FROM reincidentes r
             WHERE {where_clause}
-            GROUP BY semana_inicio
-            ORDER BY semana_inicio ASC;
+            GROUP BY dia
+            ORDER BY dia ASC;
         """, tuple(params))
         rows = cur.fetchall()
 
-        for r in rows:
-            sem_data = r.get("semana_inicio")
-            if sem_data:
-                key = sem_data.date() if isinstance(sem_data, datetime) else sem_data
-                if isinstance(key, str):
-                    try:
-                        key = datetime.strptime(key[:10], "%Y-%m-%d").date()
-                    except Exception:
-                        pass
-                if key in semanas_dict:
-                    semanas_dict[key]["value"] = int(r["qtd"] or 0)
-
-        result = list(semanas_dict.values())
-        while len(result) < 4:
-            result.append({
-                "label": f"Sem {len(result) + 1}",
-                "value": 0
-            })
-
-        return result
+        return agrupar_eventos_por_semana_periodo(rows, d_ini, d_fim)
 
 @router.get("/dashboard/tecnico/{id_tecnico}/pecas-distribuicao")
 def get_tecnico_pecas_distribuicao(
@@ -2056,6 +1988,8 @@ def get_tecnico_pecas_distribuicao(
             "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A028%%'",
             "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%RMDF%%'",
             "UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')",
+            sql_exclusao_pecas_estruturais('p.codigo_aplicado_desc', 'p.codigo_solicitado_desc'),
+            sql_exclusao_ssd_pep_3413('c.projeto, ch.projeto, p.projeto', 'p.codigo_aplicado_desc'),
             SQL_EXCLUSAO_ENCDESC_NAO_GARANTIA
         ]
         pecas_params: List[Any] = [d_ini, d_fim]
@@ -2174,6 +2108,8 @@ def get_tecnico_pecas_distribuicao(
                 "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A028%%'",
                 "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%RMDF%%'",
                 "UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')",
+                sql_exclusao_pecas_estruturais('p.cod_aplic_desc', 'p.cod_solic_desc'),
+                sql_exclusao_ssd_pep_3413('c.projeto, ch.projeto', 'p.cod_aplic_desc'),
                 "NOT (COALESCE(c.projeto, ch.projeto, '') LIKE '%%4328%%')",
                 """NOT (
                     (COALESCE(c.projeto, ch.projeto, '') LIKE '%%3229%%' OR COALESCE(c.projeto, ch.projeto, '') LIKE '%%3665%%')
@@ -2292,7 +2228,8 @@ def get_tecnico_reincidentes(
     campanhaId: Optional[int] = Query(None),
     equipe: Optional[str] = Query(None),
     segmento: Optional[str] = Query(None),
-    idSupervisor: Optional[int] = Query(None)
+    idSupervisor: Optional[int] = Query(None),
+    mode: Optional[str] = Query(None)
 ):
     with get_db_cursor() as cur:
         d_ini, d_fim = resolver_intervalo_datas(cur, mesAno=mesAno, dataInicio=dataInicio, dataFim=dataFim, campanhaId=campanhaId)
@@ -2311,33 +2248,7 @@ def get_tecnico_reincidentes(
         elif segmento == 'Corp':
             where_conds.append("NOT (r.projeto_rrc LIKE 'H3-%%' OR UPPER(COALESCE(r.segmento_rrc, '')) LIKE '%%GOV%%')")
 
-        if id_tecnico > 0:
-            cur.execute("SELECT nome_completo, matricula FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
-            t = cur.fetchone()
-            nome_tec = t["nome_completo"] if t else ""
-            mat_tec = t["matricula"] if t else ""
-            where_conds.append("(UPPER(TRIM(r.tecnico_nome_anterior)) = UPPER(TRIM(%s)) OR UPPER(TRIM(r.tecnico_nome_anterior)) = UPPER(TRIM(%s)))")
-            params.extend([nome_tec, mat_tec])
-        elif equipe_val:
-            cts_polo = resolver_cts_equipe(cur, equipe_val)
-            where_conds.append("r.ct_anterior = ANY(%s)")
-            params.append(cts_polo)
-        elif sup_id:
-            cts = resolver_cts_supervisor(cur, sup_id)
-            if cts:
-                where_conds.append("r.ct_anterior = ANY(%s)")
-                params.append(cts)
-            else:
-                cur.execute("SELECT nome_completo, matricula FROM tb_tecnico WHERE id_supervisor = %s OR id_supervisor_emprestimo = %s;", (sup_id, sup_id))
-                tec_rows = cur.fetchall()
-                nomes_tecs = [r["nome_completo"].strip().upper() for r in tec_rows if r.get("nome_completo")]
-                if nomes_tecs:
-                    where_conds.append("UPPER(TRIM(r.tecnico_nome_anterior)) = ANY(%s)")
-                    params.append(nomes_tecs)
-                else:
-                    where_conds.append("1=0")
-        else:
-            where_conds.append("r.ct_anterior IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP') AND COALESCE(ativa, true) = true)")
+        aplicar_escopo_reincidentes(cur, where_conds, params, id_tecnico, equipe_val, sup_id, mode=mode)
 
         sql = f"""
             SELECT 

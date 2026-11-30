@@ -42,6 +42,7 @@ export const TecnicoMetricsUI: React.FC<TecnicoMetricsUIProps> = ({
   const [isInelegivelModalOpen, setIsInelegivelModalOpen] = useState(false);
   const [isHistoricoModalOpen, setIsHistoricoModalOpen] = useState(false);
   const [historicoInitialDate, setHistoricoInitialDate] = useState<string>('');
+  const [reincidenciaMode, setReincidenciaMode] = useState<'individual' | 'equipe'>('individual');
 
   if (!displayMetricas) {
     return (
@@ -72,6 +73,8 @@ export const TecnicoMetricsUI: React.FC<TecnicoMetricsUIProps> = ({
         setSelectedMonth={setSelectedMonth}
         selectedSegmento={selectedSegmento}
         setSelectedSegmento={setSelectedSegmento}
+        reincidenciaMode={reincidenciaMode}
+        onToggleReincidenciaMode={setReincidenciaMode}
         onOpenDetailsModal={() => setDetailsModalOpen(true)}
         onOpenSlaExplicacaoModal={() => setIsSlaExplicacaoModalOpen(true)}
         onOpenSlaModal={() => setIsSlaModalOpen(true)}
@@ -93,9 +96,17 @@ export const TecnicoMetricsUI: React.FC<TecnicoMetricsUIProps> = ({
         tecnicoId={displayMetricas.idTecnico || (displayMetricas as any).id || (user as any)?.idTecnico || (user as any)?.id}
         tecnicoNome={displayMetricas.tecnico || displayMetricas.nomeCompleto || user?.nomeCompleto}
         selectedMonth={selectedMonth}
-        percentualReincidencia={percentualReincidencia}
-        pontosReincidencia={displayMetricas.pontosReincidencia || 0}
-        equipe={displayMetricas.localEquipe}
+        percentualReincidencia={
+          reincidenciaMode === 'equipe'
+            ? (displayMetricas.percentualReincidenciaEquipe ?? percentualReincidencia)
+            : percentualReincidencia
+        }
+        pontosReincidencia={
+          reincidenciaMode === 'equipe'
+            ? (displayMetricas.pontosReincidenciaEquipe ?? 0)
+            : (displayMetricas.pontosReincidencia || 0)
+        }
+        mode={reincidenciaMode}
         idSupervisor={displayMetricas.idSupervisor}
       />
 

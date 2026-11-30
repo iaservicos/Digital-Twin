@@ -25,6 +25,8 @@ interface DashboardBentoDesktopProps {
   setSelectedMonth: (month: string) => void;
   selectedSegmento?: SegmentoType;
   setSelectedSegmento?: (seg: SegmentoType) => void;
+  reincidenciaMode?: 'individual' | 'equipe';
+  onToggleReincidenciaMode?: (mode: 'individual' | 'equipe') => void;
   onOpenDetailsModal: () => void;
   onOpenSlaExplicacaoModal?: () => void;
   onOpenPecasExplicacaoModal?: () => void;
@@ -44,6 +46,8 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
   setSelectedMonth,
   selectedSegmento = 'Total',
   setSelectedSegmento,
+  reincidenciaMode: controlledReincidenciaMode,
+  onToggleReincidenciaMode,
   onOpenDetailsModal,
   onOpenSlaExplicacaoModal,
   onOpenPecasExplicacaoModal,
@@ -73,7 +77,9 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
   }, [fetchAlertas]);
 
   const [slaMode, setSlaMode] = useState<'individual' | 'equipe'>('equipe');
-  const [reincidenciaMode, setReincidenciaMode] = useState<'individual' | 'equipe'>('individual');
+  const [internalReincidenciaMode, setInternalReincidenciaMode] = useState<'individual' | 'equipe'>('individual');
+  const reincidenciaMode = controlledReincidenciaMode ?? internalReincidenciaMode;
+  const setReincidenciaMode = onToggleReincidenciaMode ?? setInternalReincidenciaMode;
   const [selectedDate, setSelectedDate] = useState<string>(() => format(new Date(), 'yyyy-MM-dd'));
   const userSelectedDateRef = useRef<boolean>(false);
 
@@ -389,13 +395,7 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
         <ReincidenciasCard
           className="xl:col-span-1"
           percentualReincidencia={percentualReincidenciaFinal}
-          reincidenciaQtd={
-            selectedSegmento !== 'Total'
-              ? reincidenciasChartData.reduce((acc, c) => acc + (c.value || 0), 0)
-              : (reincidenciaMode === 'individual'
-                ? displayMetricas.reincidenciaQtd
-                : displayMetricas.reincidenciaEquipeQtd)
-          }
+          reincidenciaQtd={reincidenciasChartData.reduce((acc, c) => acc + (c.value || 0), 0)}
           pontosReincidencia={displayMetricas?.pontosReincidencia}
           pontosReincidenciaEquipe={displayMetricas?.pontosReincidenciaEquipe}
           chartData={reincidenciasChartData}

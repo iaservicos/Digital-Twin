@@ -50,6 +50,12 @@ class CalculoPontuacaoService:
     Zero dependências de arquivos Excel ou valores fixados.
     """
 
+    REGEX_PECAS_ESTRUTURAIS_NAO_ELEGIVEIS = (
+        r"(TAMPA|COVER|MOLDURA|BEZEL|CARCACA|CARCAÇA|PALMREST|GABINETE|"
+        r"TOP CASE|BOTTOM CASE|DOBRADIC|DOBRADIÇ|HINGE|BRACKET|CADDY|GAVETA|"
+        r"TECLAD|BOTAO|BOTÃO|ADESIV|\mADES|\mCABO\M|\mCABLE\M|\mFLAT\M|SUPORTE)"
+    )
+
     def __init__(self, postgres_client=None):
         self.pg_client = postgres_client or PostgreSQLClient()
 
@@ -432,7 +438,7 @@ class CalculoPontuacaoService:
                 CASE 
                     WHEN b.uf IN ('PE', 'AL') THEN 'PE'
                     WHEN b.uf IN ('RO', 'AC') THEN 'RO'
-                    ELSE COALESCE(b.atp_resumidas, b.uf, r.cliente_uf_rrc)
+                    ELSE COALESCE(b.atp_resumidas, b.uf)
                 END AS base_atp,
                 COUNT(*) AS tcbct
             FROM reincidentes r
@@ -441,6 +447,7 @@ class CalculoPontuacaoService:
                 FROM tb_base_atp
             ) b ON r.ct_anterior = b.ct_codigo
             WHERE TO_CHAR(r.encerramento_rrc, 'YYYY-MM') = '{ano_mes_str}'
+              AND (b.atp_resumidas IS NOT NULL OR b.uf IS NOT NULL)
               AND NOT (
                   -- 1. Segmentos fora do escopo corporativo/governo
                   (r.segmento_rrc IS NOT NULL AND r.segmento_rrc NOT IN ('PI-GOVERNO', 'PI-CORPORA'))
@@ -748,6 +755,7 @@ class CalculoPontuacaoService:
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORÇAMENTO%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%RMDF%'
                   AND UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
+                  AND UPPER(COALESCE(NULLIF(TRIM(p.codigo_aplicado_desc), ''), p.codigo_solicitado_desc, '')) !~ '{self.REGEX_PECAS_ESTRUTURAIS_NAO_ELEGIVEIS}'
                   AND NOT (
                       (COALESCE(c.projeto, ch.projeto, p.projeto, '') LIKE '%3229%' OR COALESCE(c.projeto, ch.projeto, p.projeto, '') LIKE '%3665%')
                       AND (
@@ -755,6 +763,14 @@ class CalculoPontuacaoService:
                           OR (COALESCE(p.subgrupo, '') IN ('Tela / LCD', 'LCD') AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'ADES%')
                           OR (COALESCE(p.codigo_aplicado_desc, '') ILIKE 'LCD %' AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.codigo_aplicado_desc, '') NOT ILIKE 'ADES%')
                           OR (COALESCE(p.codigo_aplicado_desc, '') ILIKE 'DISPLAY %' AND COALESCE(p.equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
+                      )
+                  )
+                  AND NOT (
+                      COALESCE(c.projeto, ch.projeto, p.projeto, '') ~ '3413'
+                      AND (
+                          p.grupo_mercadoria_desc = 'SSD'
+                          OR UPPER(COALESCE(p.subgrupo, '')) = 'SSD'
+                          OR (UPPER(COALESCE(p.codigo_aplicado_desc, '')) ~ '^SSD ' AND UPPER(COALESCE(p.codigo_aplicado_desc, '')) !~ '^SUPORTE')
                       )
                   )
                   AND (
@@ -816,6 +832,7 @@ class CalculoPontuacaoService:
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORÇAMENTO%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%RMDF%'
                   AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
+                  AND UPPER(COALESCE(NULLIF(TRIM(p.cod_aplic_desc), ''), p.cod_solic_desc, '')) !~ '{self.REGEX_PECAS_ESTRUTURAIS_NAO_ELEGIVEIS}'
                   AND NOT (
                       (COALESCE(c.projeto, ch.projeto, '') LIKE '%3229%' OR COALESCE(c.projeto, ch.projeto, '') LIKE '%3665%')
                       AND (
@@ -823,6 +840,14 @@ class CalculoPontuacaoService:
                           OR (COALESCE(p.subgrupo, '') IN ('Tela / LCD', 'LCD') AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%')
                           OR (COALESCE(p.cod_aplic_desc, '') ILIKE 'LCD %' AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%')
                           OR (COALESCE(p.cod_aplic_desc, '') ILIKE 'DISPLAY %' AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
+                      )
+                  )
+                  AND NOT (
+                      COALESCE(c.projeto, ch.projeto, '') ~ '3413'
+                      AND (
+                          p.grupo_mercadoria_desc = 'SSD'
+                          OR UPPER(COALESCE(p.subgrupo, '')) = 'SSD'
+                          OR (UPPER(COALESCE(p.cod_aplic_desc, '')) ~ '^SSD ' AND UPPER(COALESCE(p.cod_aplic_desc, '')) !~ '^SUPORTE')
                       )
                   )
                   AND (

@@ -197,15 +197,11 @@ export function useDashboardCardsData({
       const perdasPromise = api.get(`/dashboard/tecnico/${tecId}/perdas-semanais`, { params: perdasParams }).catch(() => null);
 
       // 3. Reincidências Semanais
-      let reincEndpoint = `/dashboard/tecnico/${tecId}/reincidentes-semanais`;
       const reincParams = { ...params };
-      if (reincidenciaMode === 'equipe') {
-        reincEndpoint = '/dashboard/tecnico/0/reincidentes-semanais';
-        if (userLocalEquipe) {
-          reincParams.equipe = userLocalEquipe;
-        }
+      if (reincidenciaMode) {
+        reincParams.mode = reincidenciaMode;
       }
-      const reincPromise = api.get(reincEndpoint, { params: reincParams }).catch(() => null);
+      const reincPromise = api.get(`/dashboard/tecnico/${tecId}/reincidentes-semanais`, { params: reincParams }).catch(() => null);
 
       // 4. Peças Distribuição
       const pecasPromise = api.get(`/dashboard/tecnico/${tecId}/pecas-distribuicao`, { params }).catch(() => null);

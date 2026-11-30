@@ -58,6 +58,7 @@ export default function AdminDashboardScreen() {
   
   // Filtros principais
   const [selectedSegmento, setSelectedSegmento] = useState<SegmentoType>('Total');
+  const [adminReincidenciaMode, setAdminReincidenciaMode] = useState<'individual' | 'equipe'>('equipe');
   const [selectedSupervisor, setSelectedSupervisor] = useState<string>('all');
   const [selectedEquipe, setSelectedEquipe] = useState<string>('all');
   const [selectedTecnicoIdentifier, setSelectedTecnicoIdentifier] = useState<string>('all');
@@ -798,6 +799,8 @@ export default function AdminDashboardScreen() {
             setSelectedMonth={setSelectedMonth}
             selectedSegmento={selectedSegmento}
             setSelectedSegmento={setSelectedSegmento}
+            reincidenciaMode={adminReincidenciaMode}
+            onToggleReincidenciaMode={setAdminReincidenciaMode}
             onOpenDetailsModal={() => setIsDetailsModalOpen(true)}
             onOpenSlaExplicacaoModal={() => setIsSlaExplicacaoModalOpen(true)}
             onOpenSlaModal={() => setIsSlaModalOpen(true)}
@@ -961,9 +964,23 @@ export default function AdminDashboardScreen() {
         tecnicoId={selectedTecnicoIdentifier !== 'all' ? Number(selectedTecnicoIdentifier) : 0}
         tecnicoNome={selectedTecnicoIdentifier !== 'all' ? (selectedTecnicoObj?.nomeCompleto || 'Técnico') : escopoNomeOperacao}
         selectedMonth={selectedMonth}
-        percentualReincidencia={selectedTecnicoIdentifier !== 'all' ? (displayMetricas?.percentualReincidencia || 0) : (teamSummary?.reincidenciaMedia || 0)}
+        percentualReincidencia={
+          selectedTecnicoIdentifier !== 'all'
+            ? (displayMetricas?.percentualReincidencia || 0)
+            : (adminReincidenciaMode === 'equipe'
+              ? (teamSummary?.reincidenciaEquipeMedia ?? teamSummary?.reincidenciaMedia ?? 0)
+              : (teamSummary?.reincidenciaMedia || 0))
+        }
+        pontosReincidencia={
+          selectedTecnicoIdentifier !== 'all'
+            ? (displayMetricas?.pontosReincidencia || 0)
+            : (adminReincidenciaMode === 'equipe'
+              ? (operationalMetricas?.pontosReincidenciaEquipe ?? 0)
+              : (operationalMetricas?.pontosReincidencia ?? 0))
+        }
         equipe={selectedEquipe !== 'all' ? selectedEquipe : undefined}
         idSupervisor={supervisorEfetivoId !== 'all' ? Number(supervisorEfetivoId) : undefined}
+        mode={selectedTecnicoIdentifier !== 'all' ? 'individual' : adminReincidenciaMode}
       />
 
       <ModalChamadosPecas
