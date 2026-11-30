@@ -148,10 +148,22 @@ def test_export_ranking_xlsx():
     assert "spreadsheetml.sheet" in resp.headers["content-type"]
     assert "Resultado_Campanha_BrilhaMais" in resp.headers["content-disposition"]
 
-    # Valida estrutura da planilha Excel
-    wb = openpyxl.load_workbook(io.BytesIO(resp.content))
+    # Valida estrutura da planilha Excel padrão oficial (Resumo + Consolidados + Coordenadores)
+    wb = openpyxl.load_workbook(io.BytesIO(resp.content), data_only=False)
+    assert wb.sheetnames[0] == "Resumo"
+    assert wb.active.title == "Resumo"
     assert "Elegíveis & Premiação" in wb.sheetnames
     assert "Ranking Completo" in wb.sheetnames
+    coord_sheets = [s for s in wb.sheetnames if s not in ("Resumo", "Elegíveis & Premiação", "Ranking Completo")]
+    assert len(coord_sheets) >= 1, "Deve gerar ao menos uma aba individual por coordenador"
+
+    ws_resumo = wb["Resumo"]
+    assert ws_resumo["B6"].value == "QUANTIDADE DE GANHADORES"
+    assert ws_resumo["D6"].value == "VALOR TOTAL A SER PAGO"
+    assert str(ws_resumo["B7"].value).startswith("=E")
+    assert str(ws_resumo["D7"].value).startswith("=J")
+    assert ws_resumo["B12"].hyperlink is not None
+
     ws_elegiveis = wb["Elegíveis & Premiação"]
     assert ws_elegiveis.max_row >= 7  # Cabeçalho + pelo menos 1 técnico elegível
 
@@ -159,3 +171,6 @@ def test_export_ranking_xlsx():
     resp_sul = client.get("/api/v1/dashboard/export/ranking/xlsx?mesAno=2026-10-01&regiao=SUL")
     assert resp_sul.status_code == 200
     assert "Regiao_SUL" in resp_sul.headers["content-disposition"]
+    wb_sul = openpyxl.load_workbook(io.BytesIO(resp_sul.content), data_only=False)
+    assert wb_sul.sheetnames[0] == "Resumo"
+    assert len(wb_sul.sheetnames) >= 4

@@ -253,7 +253,13 @@ export default function ModalExportacaoRanking({
         ]);
 
         if (Array.isArray(resSup.data)) {
-          setSupervisoresList(resSup.data);
+          setSupervisoresList(
+            resSup.data.filter((s: any) => {
+              const matUp = String(s?.matricula || '').trim().toUpperCase();
+              const nomeUp = String(s?.nomeCompleto || '').toUpperCase();
+              return !['72916-SUP', '72916', '72916-TEC', 'ADMIN'].includes(matUp) && !nomeUp.includes('(SUPERVISOR)') && !nomeUp.includes('TESTE');
+            })
+          );
         }
         if (Array.isArray(resBases.data)) {
           setBasesList(resBases.data);

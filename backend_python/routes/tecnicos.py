@@ -235,7 +235,7 @@ def list_tecnicos(
                     AND UPPER(t.cargo) NOT LIKE '%%GERENTE%%' 
                     AND UPPER(t.cargo) NOT LIKE '%%LIDER%%'
                 ))
-                AND UPPER(t.matricula) NOT IN ('ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP')
+                AND UPPER(t.matricula) NOT IN ('ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP', '72916', '72916-SUP', '72916-TEC')
             )""")
         
         if conditions:
@@ -857,6 +857,9 @@ def list_supervisores(current_user: Dict[str, Any] = Depends(get_current_user)):
             FROM tb_supervisor s
             WHERE s.ativo = true
               AND UPPER(COALESCE(s.role, '')) = 'ADMINISTRADOR'
+              AND UPPER(TRIM(COALESCE(s.matricula, ''))) NOT IN ('72916-SUP', '72916', '72916-TEC', 'ADMIN')
+              AND UPPER(COALESCE(s.nome_completo, '')) NOT LIKE '%%(SUPERVISOR)%%'
+              AND UPPER(COALESCE(s.nome_completo, '')) NOT LIKE '%%TESTE%%'
               AND NOT EXISTS (
                   SELECT 1 FROM tb_colaborador c
                   WHERE UPPER(TRIM(c.matricula)) = UPPER(TRIM(s.matricula))

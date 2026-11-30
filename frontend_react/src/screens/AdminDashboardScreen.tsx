@@ -287,7 +287,7 @@ export default function AdminDashboardScreen() {
 
       // 4. Excluir contas de sistema/admin
       const mat = String(t.matricula || '').toUpperCase();
-      if (['ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP'].includes(mat)) return false;
+      if (['ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP', '72916', '72916-SUP', '72916-TEC'].includes(mat)) return false;
 
       return true;
     });
@@ -605,7 +605,15 @@ export default function AdminDashboardScreen() {
                 >
                   <option value="all">Todos os Supervisores</option>
                   {listaSupervisores
-                    .filter(s => (s.role || '').toUpperCase() !== 'MODERADOR')
+                    .filter(s => {
+                      const roleUp = (s.role || '').toUpperCase();
+                      const matUp = String(s.matricula || '').trim().toUpperCase();
+                      const nomeUp = String(s.nomeCompleto || '').toUpperCase();
+                      if (roleUp === 'MODERADOR') return false;
+                      if (['72916-SUP', '72916', '72916-TEC', 'ADMIN'].includes(matUp)) return false;
+                      if (nomeUp.includes('(SUPERVISOR)') || nomeUp.includes('TESTE')) return false;
+                      return true;
+                    })
                     .map(s => (
                       <option key={s.idSupervisor} value={s.matricula || s.idSupervisor?.toString()}>
                         {toTitleCase(s.nomeCompleto)}

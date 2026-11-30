@@ -16,6 +16,7 @@ try:
         agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
         sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413
     )
+    from routes.export_ranking_helper import gerar_workbook_ranking_xlsx
 except ImportError:
     try:
         from backend_python.core.database import get_db_cursor
@@ -28,6 +29,7 @@ except ImportError:
             agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
             sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413
         )
+        from backend_python.routes.export_ranking_helper import gerar_workbook_ranking_xlsx
     except ImportError:
         from api.core.database import get_db_cursor
         from api.core.security import decode_access_token
@@ -39,6 +41,7 @@ except ImportError:
             agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
             sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413
         )
+        from api.routes.export_ranking_helper import gerar_workbook_ranking_xlsx
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Dashboard & KPIs"])
@@ -154,7 +157,7 @@ def get_ranking(
                      AND UPPER(c.cargo) NOT LIKE '%%GERENTE%%' 
                      AND UPPER(c.cargo) NOT LIKE '%%LIDER%%'
                  ))
-                 AND UPPER(c.matricula) NOT IN ('ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP')
+                 AND UPPER(c.matricula) NOT IN ('ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP', '72916', '72916-SUP', '72916-TEC')
             LEFT JOIN tb_colaborador g ON g.id_colaborador = c.id_gestor
             LEFT JOIN tb_colaborador ge ON ge.id_colaborador = c.id_gestor_emprestimo
             LEFT JOIN tb_supervisor s_dir ON UPPER(TRIM(s_dir.matricula)) = UPPER(TRIM(g.matricula))
@@ -351,9 +354,11 @@ def export_ranking_xlsx(
     Exportação oficial parametrizada dos resultados da campanha em formato Excel (.xlsx).
     Suporta filtros dinâmicos de Gestão (Supervisor), Região, Base ATP e Elegibilidade.
     Se nenhum filtro estiver selecionado (ou valor neutro 'TODOS'/'TODAS'), extrai a base completa de 100% dos técnicos.
-    Gera duas abas:
-      1. 'Elegíveis & Premiação': Apenas os técnicos elegíveis com suas respectivas pontuações e premiações projetadas.
-      2. 'Ranking Completo': Todos os técnicos do recorte com status e motivo de inelegibilidade.
+    Gera pasta de trabalho padrão oficial:
+      1. 'Resumo': Capa executiva (aba ativa inicial) com ganhadores, valor total a pagar e consolidado por coordenador/faixa.
+      2. 'Elegíveis & Premiação': Apenas os técnicos elegíveis com suas respectivas pontuações e premiações projetadas.
+      3. 'Ranking Completo': Todos os técnicos do recorte com status e motivo de inelegibilidade.
+      4..N. Uma aba individual para cada Coordenador/Supervisor presente no recorte.
     """
     # Normalização de tipos para compatibilidade com chamadas diretas e FastAPI
     campanha_id = campanhaId if isinstance(campanhaId, int) else None
@@ -426,7 +431,7 @@ def export_ranking_xlsx(
                      AND UPPER(c.cargo) NOT LIKE '%%GERENTE%%' 
                      AND UPPER(c.cargo) NOT LIKE '%%LIDER%%'
                  ))
-                 AND UPPER(c.matricula) NOT IN ('ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP')
+                 AND UPPER(c.matricula) NOT IN ('ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP', '72916', '72916-SUP', '72916-TEC')
             LEFT JOIN tb_colaborador g ON g.id_colaborador = c.id_gestor
             LEFT JOIN tb_colaborador ge ON ge.id_colaborador = c.id_gestor_emprestimo
             LEFT JOIN tb_supervisor s_dir ON UPPER(TRIM(s_dir.matricula)) = UPPER(TRIM(g.matricula))
@@ -558,247 +563,29 @@ def export_ranking_xlsx(
             recorte = [t for t in recorte if not t["elegivel"]]
             label_elegibilidade = "Apenas Técnicos Inelegíveis"
 
-        # Lista de elegíveis do recorte para a Aba 1
+        # Lista de elegíveis do recorte para a Aba 'Elegíveis & Premiação'
         elegiveis_recorte = [t for t in recorte if t["elegivel"]]
-
-        # Estatísticas do recorte
-        total_recorte = len(recorte)
-        total_elegiveis = len(elegiveis_recorte)
-        pct_elegiveis = (total_elegiveis / total_recorte * 100.0) if total_recorte > 0 else 0.0
-        total_premio = sum(t["premio"] for t in elegiveis_recorte)
-        media_pontos_elegiveis = (sum(t["pontosTotal"] for t in elegiveis_recorte) / total_elegiveis) if total_elegiveis > 0 else 0.0
 
         periodo_label = formatar_label_mes(data_ref)
         data_emissao_str = datetime.now().strftime("%d/%m/%Y às %H:%M")
 
-        # 5. Construção da Planilha Excel com openpyxl (importação isolada/resiliente)
+        # 5. Construção da Planilha Excel com capa 'Resumo' e abas individuais por coordenador
         try:
-            import openpyxl
-            from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-            from openpyxl.utils import get_column_letter
+            stream = gerar_workbook_ranking_xlsx(
+                recorte=recorte,
+                elegiveis_recorte=elegiveis_recorte,
+                periodo_label=periodo_label,
+                data_emissao_str=data_emissao_str,
+                label_gestao=label_gestao,
+                label_regiao=label_regiao,
+                label_base=label_base,
+                label_elegibilidade=label_elegibilidade,
+            )
         except ImportError:
             raise HTTPException(
                 status_code=500,
                 detail="A biblioteca openpyxl não está instalada no servidor para gerar planilhas Excel."
             )
-
-        wb = openpyxl.Workbook()
-
-        # Cores Oficiais Positivo & Brilha+
-        NAVY_HEADER = "0B192C"
-        NAVY_SUBHEADER = "1E3E62"
-        CYAN_ACCENT = "00E5FF"
-        ZEBRA_ROW = "F8FAFC"
-        WHITE = "FFFFFF"
-        BORDER_GRAY = "CBD5E1"
-        GREEN_TEXT = "065F46"
-        GREEN_BG = "D1FAE5"
-        ROSE_TEXT = "991B1B"
-        ROSE_BG = "FEE2E2"
-
-        thin_border = Border(
-            left=Side(style='thin', color=BORDER_GRAY),
-            right=Side(style='thin', color=BORDER_GRAY),
-            top=Side(style='thin', color=BORDER_GRAY),
-            bottom=Side(style='thin', color=BORDER_GRAY)
-        )
-
-        header_font = Font(name='Calibri', size=10, bold=True, color=WHITE)
-        header_fill = PatternFill(start_color=NAVY_HEADER, end_color=NAVY_HEADER, fill_type='solid')
-        header_align = Alignment(horizontal='center', vertical='center', wrap_text=True)
-
-        def preencher_aba(ws, dados_aba, is_aba_elegiveis: bool):
-            ws.views.sheetView[0].showGridLines = True
-            ws.freeze_panes = 'C7'
-
-            last_col_letter = 'T' if is_aba_elegiveis else 'U'
-            last_col_idx = 20 if is_aba_elegiveis else 21
-
-            # Linha 1: Título Principal
-            ws.merge_cells(f'A1:{last_col_letter}1')
-            ws['A1'] = "PROGRAMA BRILHA+ • RELATÓRIO OFICIAL DE RESULTADOS DA CAMPANHA"
-            ws['A1'].font = Font(name='Calibri', size=14, bold=True, color=WHITE)
-            ws['A1'].fill = PatternFill(start_color=NAVY_HEADER, end_color=NAVY_HEADER, fill_type='solid')
-            ws['A1'].alignment = Alignment(horizontal='center', vertical='center')
-            ws.row_dimensions[1].height = 34
-
-            # Linha 2: Período e Data de Emissão
-            ws.merge_cells(f'A2:{last_col_letter}2')
-            ws['A2'] = f"Período de Apuração: {periodo_label}    |    Data de Emissão: {data_emissao_str}    |    Ambiente: Auditoria Oficial Digital Twin"
-            ws['A2'].font = Font(name='Calibri', size=10, bold=True, color="E0F2FE")
-            ws['A2'].fill = PatternFill(start_color=NAVY_SUBHEADER, end_color=NAVY_SUBHEADER, fill_type='solid')
-            ws['A2'].alignment = Alignment(horizontal='center', vertical='center')
-            ws.row_dimensions[2].height = 22
-
-            # Linha 3: Filtros Aplicados
-            ws.merge_cells(f'A3:{last_col_letter}3')
-            filtro_str = f"Filtros de Extração:   Gestão: {label_gestao}   •   Região: {label_regiao}   •   Base ATP: {label_base}   •   Elegibilidade: {label_elegibilidade}"
-            ws['A3'] = filtro_str
-            ws['A3'].font = Font(name='Calibri', size=9.5, bold=True, color="0F172A")
-            ws['A3'].fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type='solid')
-            ws['A3'].alignment = Alignment(horizontal='center', vertical='center')
-            ws.row_dimensions[3].height = 20
-
-            # Linha 4: Totais e Premiação
-            ws.merge_cells(f'A4:{last_col_letter}4')
-            if is_aba_elegiveis:
-                totais_str = f"Técnicos Elegíveis neste Recorte: {total_elegiveis} ({pct_elegiveis:.1f}%)    |    Premiação Estimada Total: R$ {total_premio:,.2f}    |    Média dos Elegíveis: {media_pontos_elegiveis:.1f} pts"
-            else:
-                totais_str = f"Total Avaliados no Recorte: {total_recorte} técnicos    |    Elegíveis: {total_elegiveis} ({pct_elegiveis:.1f}%)    |    Premiação Estimada Total: R$ {total_premio:,.2f}"
-            ws['A4'] = totais_str
-            ws['A4'].font = Font(name='Calibri', size=10, bold=True, color="047857" if total_elegiveis > 0 else "0F172A")
-            ws['A4'].fill = PatternFill(start_color="ECFDF5" if total_elegiveis > 0 else "F8FAFC", end_color="ECFDF5" if total_elegiveis > 0 else "F8FAFC", fill_type='solid')
-            ws['A4'].alignment = Alignment(horizontal='center', vertical='center')
-            ws.row_dimensions[4].height = 22
-
-            # Linha 5: Espaçador
-            ws.row_dimensions[5].height = 10
-
-            # Linha 6: Cabeçalhos da Tabela
-            if is_aba_elegiveis:
-                colunas = [
-                    "Posição", "Matrícula", "Nome do Técnico", "Região", "Base ATP", "Supervisor",
-                    "SLA Eq (%)", "Pts SLA (35.0)", "Reinc Eq (%)", "Pts Reinc Eq (15.0)",
-                    "Reinc Ind (%)", "Pts Reinc Ind (15.0)", "Perdas (%)", "Pts Perdas (20.0)",
-                    "Peças (%)", "Pts Peças (15.0)", "Chamados", "Pontuação Total", "Premiação Estimada", "Faixa de Premiação"
-                ]
-            else:
-                colunas = [
-                    "Posição", "Matrícula", "Nome do Técnico", "Região", "Base ATP", "Supervisor",
-                    "SLA Eq (%)", "Pts SLA (35.0)", "Reinc Eq (%)", "Pts Reinc Eq (15.0)",
-                    "Reinc Ind (%)", "Pts Reinc Ind (15.0)", "Perdas (%)", "Pts Perdas (20.0)",
-                    "Peças (%)", "Pts Peças (15.0)", "Chamados", "Pontuação Total", "Status", "Premiação Estimada", "Motivo de Inelegibilidade"
-                ]
-
-            ws.row_dimensions[6].height = 28
-            for col_idx, col_name in enumerate(colunas, start=1):
-                cell = ws.cell(row=6, column=col_idx, value=col_name)
-                cell.font = header_font
-                cell.fill = header_fill
-                cell.alignment = header_align
-                cell.border = thin_border
-
-            # Linhas de Dados (a partir da linha 7)
-            row_idx = 7
-            for item in dados_aba:
-                ws.row_dimensions[row_idx].height = 20
-                is_zebra = (row_idx % 2 == 0)
-                row_fill = PatternFill(start_color=ZEBRA_ROW, end_color=ZEBRA_ROW, fill_type='solid') if is_zebra else PatternFill(start_color=WHITE, end_color=WHITE, fill_type='solid')
-
-                ws.cell(row=row_idx, column=1, value=item["posicao"]).alignment = Alignment(horizontal='center', vertical='center')
-                ws.cell(row=row_idx, column=2, value=item["matricula"]).alignment = Alignment(horizontal='center', vertical='center')
-                ws.cell(row=row_idx, column=3, value=item["tecnico"]).alignment = Alignment(horizontal='left', vertical='center')
-                ws.cell(row=row_idx, column=4, value=item["regiao"]).alignment = Alignment(horizontal='center', vertical='center')
-                ws.cell(row=row_idx, column=5, value=item["base"]).alignment = Alignment(horizontal='left', vertical='center')
-                ws.cell(row=row_idx, column=6, value=item["supervisor"]).alignment = Alignment(horizontal='left', vertical='center')
-
-                # KPIs numéricos
-                c_sla_pct = ws.cell(row=row_idx, column=7, value=item["slaPct"] / 100.0)
-                c_sla_pct.number_format = '0.0%'
-                c_sla_pct.alignment = Alignment(horizontal='right', vertical='center')
-
-                c_sla_pts = ws.cell(row=row_idx, column=8, value=item["slaPts"])
-                c_sla_pts.number_format = '0.0'
-                c_sla_pts.alignment = Alignment(horizontal='right', vertical='center')
-
-                c_req_pct = ws.cell(row=row_idx, column=9, value=item["reincEqPct"] / 100.0)
-                c_req_pct.number_format = '0.0%'
-                c_req_pct.alignment = Alignment(horizontal='right', vertical='center')
-
-                c_req_pts = ws.cell(row=row_idx, column=10, value=item["reincEqPts"])
-                c_req_pts.number_format = '0.0'
-                c_req_pts.alignment = Alignment(horizontal='right', vertical='center')
-
-                c_rind_pct = ws.cell(row=row_idx, column=11, value=item["reincIndPct"] / 100.0)
-                c_rind_pct.number_format = '0.0%'
-                c_rind_pct.alignment = Alignment(horizontal='right', vertical='center')
-
-                c_rind_pts = ws.cell(row=row_idx, column=12, value=item["reincIndPts"])
-                c_rind_pts.number_format = '0.0'
-                c_rind_pts.alignment = Alignment(horizontal='right', vertical='center')
-
-                c_perd_pct = ws.cell(row=row_idx, column=13, value=item["perdasPct"] / 100.0)
-                c_perd_pct.number_format = '0.0%'
-                c_perd_pct.alignment = Alignment(horizontal='right', vertical='center')
-
-                c_perd_pts = ws.cell(row=row_idx, column=14, value=item["perdasPts"])
-                c_perd_pts.number_format = '0.0'
-                c_perd_pts.alignment = Alignment(horizontal='right', vertical='center')
-
-                c_pec_pct = ws.cell(row=row_idx, column=15, value=item["pecasPct"] / 100.0)
-                c_pec_pct.number_format = '0.0%'
-                c_pec_pct.alignment = Alignment(horizontal='right', vertical='center')
-
-                c_pec_pts = ws.cell(row=row_idx, column=16, value=item["pecasPts"])
-                c_pec_pts.number_format = '0.0'
-                c_pec_pts.alignment = Alignment(horizontal='right', vertical='center')
-
-                c_vol = ws.cell(row=row_idx, column=17, value=item["chamados"])
-                c_vol.number_format = '#,##0'
-                c_vol.alignment = Alignment(horizontal='right', vertical='center')
-
-                c_total = ws.cell(row=row_idx, column=18, value=item["pontosTotal"])
-                c_total.number_format = '0.0'
-                c_total.font = Font(name='Calibri', size=10, bold=True)
-                c_total.alignment = Alignment(horizontal='right', vertical='center')
-
-                if is_aba_elegiveis:
-                    c_premio = ws.cell(row=row_idx, column=19, value=item["premio"])
-                    c_premio.number_format = '[$R$-pt-BR] #,##0.00'
-                    c_premio.font = Font(name='Calibri', size=10, bold=True, color="047857")
-                    c_premio.alignment = Alignment(horizontal='right', vertical='center')
-
-                    c_faixa = ws.cell(row=row_idx, column=20, value=item["faixaPremio"])
-                    c_faixa.font = Font(name='Calibri', size=9.5, bold=True)
-                    c_faixa.alignment = Alignment(horizontal='center', vertical='center')
-                else:
-                    c_status = ws.cell(row=row_idx, column=19, value=item["status"])
-                    c_status.font = Font(name='Calibri', size=9.5, bold=True, color=GREEN_TEXT if item["elegivel"] else ROSE_TEXT)
-                    c_status.fill = PatternFill(start_color=GREEN_BG if item["elegivel"] else ROSE_BG, end_color=GREEN_BG if item["elegivel"] else ROSE_BG, fill_type='solid')
-                    c_status.alignment = Alignment(horizontal='center', vertical='center')
-
-                    c_premio = ws.cell(row=row_idx, column=20, value=item["premio"])
-                    c_premio.number_format = '[$R$-pt-BR] #,##0.00'
-                    c_premio.font = Font(name='Calibri', size=10, bold=True if item["premio"] > 0 else False, color="047857" if item["premio"] > 0 else "64748B")
-                    c_premio.alignment = Alignment(horizontal='right', vertical='center')
-
-                    c_motivo = ws.cell(row=row_idx, column=21, value=item["motivo"])
-                    c_motivo.alignment = Alignment(horizontal='left', vertical='center')
-
-                # Aplica bordas e preenchimento zebra nas células da linha
-                for c_idx in range(1, last_col_idx + 1):
-                    cell = ws.cell(row=row_idx, column=c_idx)
-                    cell.border = thin_border
-                    if not (not is_aba_elegiveis and c_idx == 19):  # Preserva preenchimento de status
-                        cell.fill = row_fill
-
-                row_idx += 1
-
-            # Ajuste dinâmico de largura de coluna
-            for col in ws.columns:
-                max_len = 0
-                col_letter = get_column_letter(col[0].column)
-                for cell in col:
-                    if cell.row in (1, 2, 3, 4, 5):
-                        continue
-                    val_str = str(cell.value or '')
-                    if len(val_str) > max_len:
-                        max_len = len(val_str)
-                ws.column_dimensions[col_letter].width = max(max_len + 4, 11)
-
-        # Aba 1: Elegíveis & Premiação
-        ws1 = wb.active
-        ws1.title = "Elegíveis & Premiação"
-        preencher_aba(ws1, elegiveis_recorte, is_aba_elegiveis=True)
-
-        # Aba 2: Ranking Completo
-        ws2 = wb.create_sheet(title="Ranking Completo")
-        preencher_aba(ws2, recorte, is_aba_elegiveis=False)
-
-        # 6. Gravação no buffer em memória e streaming de resposta
-        stream = io.BytesIO()
-        wb.save(stream)
-        stream.seek(0)
 
         # Formata nome do arquivo amigável
         slug_recorte = "Geral"
