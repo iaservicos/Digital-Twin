@@ -11,6 +11,7 @@ import { ModalNovoAlerta } from '../alerts/ModalNovoAlerta';
 import { UnreadAlertModal } from '../alerts/UnreadAlertModal';
 import { HelpCenterModal } from '../help/HelpCenterModal';
 import { GuidedTour } from '../tour/GuidedTour';
+import { BaseAtpSelectorPopover } from './BaseAtpSelectorPopover';
 
 export default function MainLayout() {
   const { fetchAlertas } = useAlertStore();
@@ -54,6 +55,7 @@ export default function MainLayout() {
       <UnreadAlertModal />
       <HelpCenterModal />
       <GuidedTour />
+      <BaseAtpSelectorPopover />
     </div>
   );
 }

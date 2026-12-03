@@ -34,6 +34,7 @@ interface AdminRankingTableProps {
   selectedEquipe: string;
   onSelectEquipe: (equipe: string) => void;
   onSelectTecnico: (tecnico: any) => void;
+  hideBaseFilter?: boolean;
 }
 
 export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
@@ -46,7 +47,8 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
   onSelectSupervisor,
   selectedEquipe,
   onSelectEquipe,
-  onSelectTecnico
+  onSelectTecnico,
+  hideBaseFilter = false
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [kpiSort, setKpiSort] = useState<'PONTOS' | 'SLA' | 'PECAS' | 'REINCIDENCIA' | 'PERDAS' | 'PROD'>('PONTOS');
@@ -201,24 +203,26 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
           </span>
 
           {/* Filtro de Base ATP */}
-          <div className="relative max-w-full">
-            <select
-              value={selectedEquipe}
-              onChange={(e) => {
-                onSelectEquipe(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="max-w-full appearance-none bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border text-light-text-main dark:text-text-main text-xs font-semibold rounded-xl py-1.5 pl-3 pr-8 focus:border-primary outline-none transition-all cursor-pointer"
-            >
-              <option value="all">Todas as Bases ({basesDisponiveis.length})</option>
-              {basesDisponiveis.map(b => (
-                <option key={b.ctCodigo} value={b.ctCodigo}>
-                  {b.ctCodigo} {b.nomeAtp ? `- ${toTitleCase(b.nomeAtp)}` : ''}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-light-text-muted dark:text-text-muted pointer-events-none" />
-          </div>
+          {!hideBaseFilter && (
+            <div className="relative max-w-full">
+              <select
+                value={selectedEquipe}
+                onChange={(e) => {
+                  onSelectEquipe(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="max-w-full appearance-none bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border text-light-text-main dark:text-text-main text-xs font-semibold rounded-xl py-1.5 pl-3 pr-8 focus:border-primary outline-none transition-all cursor-pointer"
+              >
+                <option value="all">Todas as Bases ({basesDisponiveis.length})</option>
+                {basesDisponiveis.map(b => (
+                  <option key={b.ctCodigo} value={b.ctCodigo}>
+                    {b.ctCodigo} {b.nomeAtp ? `- ${toTitleCase(b.nomeAtp)}` : ''}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-light-text-muted dark:text-text-muted pointer-events-none" />
+            </div>
+          )}
 
           {/* Filtro / Ordenação por KPI */}
           <div className="relative max-w-full">

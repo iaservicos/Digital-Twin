@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuthStore } from '../store/authStore';
+import { useAuthStore, isSupervisorAdminUser } from '../store/authStore';
+import { useSupervisorScopeStore } from '../store/supervisorScopeStore';
 import { api } from '../services/api';
 import { jwtDecode } from 'jwt-decode';
 import { User, Lock, Eye, EyeOff } from 'lucide-react';
@@ -16,6 +17,10 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
 
   const redirecionarPorPerfil = (role?: string, cargo?: string) => {
+    if (isSupervisorAdminUser({ matricula: '', role, cargo })) {
+      navigate('/dashboard', { replace: true });
+      return;
+    }
     if (role === 'MODERADOR' || role === 'ADMINISTRADOR' || role === 'SUPERVISOR' || cargo === 'Administrador' || cargo === 'Super Administrador' || cargo === 'Supervisor de Campo') {
       navigate('/supervisao', { replace: true });
     } else {
@@ -49,9 +54,11 @@ export default function LoginScreen() {
         senha: passwordInput
       });
 
-      const { accessToken, nome, cargo, localEquipe, role, primeiroAcesso, idSessao } = response.data;
+      const { accessToken, nome, cargo, localEquipe, role, primeiroAcesso, idSessao, idSupervisor } = response.data;
       const decoded: any = jwtDecode(accessToken);
       const nomeFinal = nome || decoded.nome || decoded.sub || userIdInput;
+
+      useSupervisorScopeStore.getState().resetScope();
 
       // Autentica o usuário na store com idSessao para controle de acesso
       await setAuth(accessToken, {
@@ -60,7 +67,8 @@ export default function LoginScreen() {
         nomeCompleto: nomeFinal,
         cargo: cargo,
         localEquipe: localEquipe,
-        role: role
+        role: role,
+        idSupervisor: idSupervisor ?? decoded.idSupervisor ?? undefined
       }, idSessao);
 
       setLoading(false);

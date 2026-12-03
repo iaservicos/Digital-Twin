@@ -10,8 +10,9 @@ import RankingScreen from '../screens/RankingScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import AdminDashboardScreen from '../screens/AdminDashboardScreen';
+import SupervisorDashboardScreen from '../screens/SupervisorDashboardScreen';
 import OnboardingScreen from '../screens/OnboardingScreen';
-import { useAuthStore } from '../store/authStore';
+import { useAuthStore, isSupervisorAdminUser } from '../store/authStore';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -41,6 +42,9 @@ const ProtectedRoute = ({ children, allowedRoles, allowFirstAccess = false }: Pr
 
   // Se o usuário já concluiu o primeiro acesso e tenta acessar o onboarding diretamente, redireciona ao painel
   if (!user?.primeiroAcesso && allowFirstAccess) {
+    if (isSupervisorAdminUser(user)) {
+      return <Navigate to="/dashboard" replace />;
+    }
     const isElevated = user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.role === 'SUPERVISOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador' || user?.cargo === 'Supervisor de Campo';
     return <Navigate to={isElevated ? "/supervisao" : "/dashboard"} replace />;
   }
@@ -67,11 +71,31 @@ const ProtectedRoute = ({ children, allowedRoles, allowFirstAccess = false }: Pr
   return <>{children}</>;
 };
 
+const DashboardEntry = () => {
+  const { user } = useAuthStore();
+  if (isSupervisorAdminUser(user)) {
+    return <SupervisorDashboardScreen />;
+  }
+  return <DashboardScreen />;
+};
+
+const SupervisaoEntry = () => {
+  const { user } = useAuthStore();
+  if (isSupervisorAdminUser(user)) {
+    return <Navigate to="/dashboard" replace />;
+  }
+  return <AdminDashboardScreen />;
+};
+
 const RootRedirect = () => {
   const { user } = useAuthStore();
 
   if (user?.primeiroAcesso) {
     return <Navigate to="/onboarding" replace />;
+  }
+
+  if (isSupervisorAdminUser(user)) {
+    return <Navigate to="/dashboard" replace />;
   }
 
   const isElevated = user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.role === 'SUPERVISOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador' || user?.cargo === 'Supervisor de Campo';
@@ -93,14 +117,14 @@ export default function AppRoutes() {
 
       {/* Rotas Privadas (Com o MainLayout) */}
       <Route element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
-        <Route path="/dashboard" element={<DashboardScreen />} />
+        <Route path="/dashboard" element={<DashboardEntry />} />
         {/* Ranking blindado: somente moderadores, administradores e supervisores */}
         <Route path="/ranking" element={<ProtectedRoute allowedRoles={['MODERADOR', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN']}><RankingScreen /></ProtectedRoute>} />
         <Route path="/profile" element={<ProfileScreen />} />
         <Route path="/configuracoes" element={<ProtectedRoute allowedRoles={['MODERADOR', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN']}><SettingsScreen /></ProtectedRoute>} />
         <Route path="/settings" element={<Navigate to="/configuracoes" replace />} />
-        {/* JSDoc: Administradores, Moderadores e Supervisores têm acesso à Supervisão */}
-        <Route path="/supervisao" element={<ProtectedRoute allowedRoles={['MODERADOR', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN']}><AdminDashboardScreen /></ProtectedRoute>} />
+        {/* Supervisão: preservada para Moderadores e Coordenadores; Supervisores ADMINISTRADOR redirecionados para /dashboard */}
+        <Route path="/supervisao" element={<ProtectedRoute allowedRoles={['MODERADOR', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN']}><SupervisaoEntry /></ProtectedRoute>} />
       </Route>
 
       {/* Redirecionamento padrão para rotas não encontradas */}

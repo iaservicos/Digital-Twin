@@ -89,8 +89,14 @@ export default function OnboardingScreen() {
       console.error('Erro ao atualizar primeiro acesso:', err);
     }
 
+    const isSupervisorAdmin = (
+      ['ADMINISTRADOR', 'ROLE_ADMIN', 'SUPERVISOR', 'ROLE_SUPERVISOR'].includes((user?.role || '').toUpperCase()) &&
+      !(user?.cargo || '').toUpperCase().includes('COORDENADOR')
+    );
     const isElevated = user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.role === 'SUPERVISOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador' || user?.cargo === 'Supervisor de Campo';
-    if (isElevated) {
+    if (isSupervisorAdmin) {
+      navigate('/dashboard', { replace: true });
+    } else if (isElevated) {
       navigate('/supervisao', { replace: true });
     } else {
       navigate('/dashboard', { replace: true });

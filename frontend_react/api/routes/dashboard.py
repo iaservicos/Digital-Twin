@@ -3,43 +3,49 @@ import re
 import io
 from typing import Optional, List, Dict, Any, Tuple
 from datetime import date, datetime, timedelta
-from fastapi import APIRouter, Query, HTTPException, Request
+from fastapi import APIRouter, Query, HTTPException, Request, Depends
 from fastapi.responses import StreamingResponse
 try:
     from core.database import get_db_cursor
-    from core.security import decode_access_token
+    from core.security import decode_access_token, get_current_user
     from routes.dashboard_helpers import (
         MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
         carregar_lookup_bases, resolver_intervalo_datas, safe_int,
         resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
         resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
         agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
-        sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia
+        sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia,
+        obter_contexto_supervisor_detalhado, construir_filtro_escopo_supervisor_chamado,
+        sql_norm_expr, sql_expr_localidade_bi, gerar_dados_sandbox_teste, montar_serie_acumulada_mes
     )
     from routes.export_ranking_helper import gerar_workbook_ranking_xlsx
 except ImportError:
     try:
         from backend_python.core.database import get_db_cursor
-        from backend_python.core.security import decode_access_token
+        from backend_python.core.security import decode_access_token, get_current_user
         from backend_python.routes.dashboard_helpers import (
             MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
             carregar_lookup_bases, resolver_intervalo_datas, safe_int,
             resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
             resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
             agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
-            sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia
+            sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia,
+            obter_contexto_supervisor_detalhado, construir_filtro_escopo_supervisor_chamado,
+            sql_norm_expr, sql_expr_localidade_bi, gerar_dados_sandbox_teste, montar_serie_acumulada_mes
         )
         from backend_python.routes.export_ranking_helper import gerar_workbook_ranking_xlsx
     except ImportError:
         from api.core.database import get_db_cursor
-        from api.core.security import decode_access_token
+        from api.core.security import decode_access_token, get_current_user
         from api.routes.dashboard_helpers import (
             MESES_NOMES, formatar_label_mes, val_to_pct, val_to_double,
             carregar_lookup_bases, resolver_intervalo_datas, safe_int,
             resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
             resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
             agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
-            sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia
+            sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia,
+            obter_contexto_supervisor_detalhado, construir_filtro_escopo_supervisor_chamado,
+            sql_norm_expr, sql_expr_localidade_bi, gerar_dados_sandbox_teste, montar_serie_acumulada_mes
         )
         from api.routes.export_ranking_helper import gerar_workbook_ranking_xlsx
 
@@ -85,11 +91,382 @@ def get_version():
         "timestamp": datetime.now().isoformat()
     }
 
+@router.get("/dashboard/supervisao/contexto")
+def get_supervisao_contexto(current_user: Dict[str, Any] = Depends(get_current_user)):
+    """Retorna o contexto de Bases ATP / Torres vinculadas ao supervisor logado."""
+    with get_db_cursor() as cur:
+        ctx = obter_contexto_supervisor_detalhado(cur, current_user)
+        return {
+            "isSupervisor": bool(ctx.get("isSupervisor")),
+            "isModerador": bool(ctx.get("isModerador")),
+            "isCoordenador": bool(ctx.get("isCoordenador")),
+            "idSupervisor": ctx.get("idSupervisor"),
+            "isTeste": bool(ctx.get("isTeste")),
+            "bases": ctx.get("bases") or [],
+        }
+
+
+@router.get("/dashboard/supervisao/operacao")
+def get_supervisao_operacao(
+    mesAno: Optional[str] = Query(None, description="Data YYYY-MM-DD ou label de campanha"),
+    campanhaId: Optional[int] = Query(None, description="ID da Campanha"),
+    segmento: Optional[str] = Query("Total", description="Total, Gov ou Corp"),
+    equipe: Optional[str] = Query(None, description="CT Código da Base ATP selecionada"),
+    cidade: Optional[str] = Query(None, description="Cidade do detentor do chamado"),
+    idSupervisor: Optional[int] = Query(None, description="Supervisor opcional (uso exclusivo Moderador/Coord)"),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    """Visão operacional estilo BI (Matriz SLA, Acumulado Diário e Perdas por Localidade) para Supervisores."""
+    with get_db_cursor() as cur:
+        ctx = obter_contexto_supervisor_detalhado(cur, current_user)
+        if not ctx.get("isSupervisor") and not ctx.get("isModerador") and not ctx.get("isCoordenador"):
+            raise HTTPException(status_code=403, detail="Acesso restrito a perfis de supervisão ou gestão.")
+
+        if ctx.get("isTeste"):
+            return gerar_dados_sandbox_teste(ct_codigo=equipe or "TESTE-SUP17", segmento=segmento, cidade=cidade, mes_ano=mesAno)
+
+        is_sup = bool(ctx.get("isSupervisor"))
+        target_sup_id = ctx.get("idSupervisor") if is_sup else idSupervisor
+        restricted = is_sup or bool(target_sup_id)
+        bases_auth = ctx.get("ctCodigos") if is_sup else None
+
+        where_sup, params_sup = construir_filtro_escopo_supervisor_chamado(
+            cur,
+            sup_id=target_sup_id,
+            ct_filtro=equipe,
+            alias_c="c",
+            alias_ch="c",
+            is_supervisor_restricted=restricted,
+            bases_autorizadas=bases_auth,
+        )
+
+        d_ini, d_fim = resolver_intervalo_datas(cur, mesAno, campanhaId)
+        conds: List[str] = [
+            "c.sla_status IS NOT NULL",
+            "TRIM(c.sla_status) <> ''",
+            "NOT COALESCE(c.is_urna, FALSE)",
+            "(ch.gp_segmento IS NULL OR ch.gp_segmento <> 'VAR')",
+            "(ch.tipo IS NULL OR ch.tipo NOT IN ('VISTORIA', 'VENDA DE SERVIÇOS', 'SOLICITAÇÃO DE ORÇAMENTO', 'ACOMPANHAMENTO GOV/CORP/TE'))",
+            "(c.texto_encerrado IS NULL OR c.texto_encerrado NOT ILIKE '%%CANCELAD%%')",
+        ]
+        params: List[Any] = []
+
+        if d_ini and d_fim:
+            conds.append("c.ft >= %s AND c.ft <= %s")
+            params.extend([d_ini, d_fim])
+
+        seg_up = (segmento or "Total").strip().lower()
+        is_gov_sql = "(c.projeto LIKE 'H3-%%' OR UPPER(COALESCE(c.projeto, '')) LIKE '%%GOV%%' OR ch.gp_segmento = 'GOV')"
+        if seg_up == "gov":
+            conds.append(is_gov_sql)
+        elif seg_up == "corp":
+            conds.append(f"NOT {is_gov_sql}")
+
+        conds.append(where_sup)
+        params.extend(params_sup)
+
+        base_where_no_city = " AND ".join(conds)
+
+        cur.execute(
+            f"""
+            SELECT DISTINCT UPPER(TRIM(c.detentor_cidade)) AS cidade_nome
+            FROM public.tb_chamado c
+            LEFT JOIN public.chamados ch ON ch.chamado = c.chamado::text
+            WHERE {base_where_no_city}
+              AND NULLIF(TRIM(c.detentor_cidade), '') IS NOT NULL
+            ORDER BY 1 ASC
+            LIMIT 300;
+            """,
+            tuple(params),
+        )
+        cidades_disponiveis = [r["cidade_nome"] for r in cur.fetchall() if r.get("cidade_nome")]
+
+        conds_final = list(conds)
+        params_final = list(params)
+        if cidade and cidade.strip():
+            conds_final.append(f"{sql_norm_expr('c.detentor_cidade')} = {sql_norm_expr('%s')}")
+            params_final.append(cidade.strip())
+
+        where_final = " AND ".join(conds_final)
+        ct_clean = (equipe or "").strip() or None
+
+        base_meta: Dict[str, Dict[str, Any]] = {}
+        for b in (ctx.get("bases") or []):
+            base_meta[b["ctCodigo"]] = b
+
+        group_by_city = bool(ct_clean)
+        if group_by_city:
+            cur.execute(
+                f"""
+                SELECT
+                    c.assistencia_centro_trabalho AS ct_codigo,
+                    MAX(COALESCE(ba.nome_atp, NULLIF(TRIM(c.assistencia_nome), ''), c.assistencia_centro_trabalho)) AS nome_base,
+                    COALESCE(NULLIF(UPPER(TRIM(c.detentor_cidade)), ''), 'NÃO INFORMADA') AS cidade_destaque,
+                    COUNT(*) FILTER (WHERE UPPER(TRIM(c.sla_status)) IN ('DENTRO', 'NO PRAZO')) AS dentro,
+                    COUNT(*) FILTER (WHERE UPPER(TRIM(c.sla_status)) NOT IN ('DENTRO', 'NO PRAZO')) AS fora,
+                    COUNT(*) AS total,
+                    COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) LIKE 'PEDIDO DE PE%%') AS qtde_pp,
+                    COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) = 'PERFORMANCE FALHA GESTAO') AS qtde_perf,
+                    COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) = 'TRANSFERENCIA ENTRE BASES') AS qtde_transf,
+                    COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) = 'PP PAGO COM BACKUP') AS qtde_bkp
+                FROM public.tb_chamado c
+                LEFT JOIN public.chamados ch ON ch.chamado = c.chamado::text
+                LEFT JOIN public.tb_base_atp ba ON ba.ct_codigo = c.assistencia_centro_trabalho
+                WHERE {where_final}
+                GROUP BY c.assistencia_centro_trabalho, COALESCE(NULLIF(UPPER(TRIM(c.detentor_cidade)), ''), 'NÃO INFORMADA')
+                ORDER BY total DESC, cidade_destaque ASC;
+                """,
+                tuple(params_final),
+            )
+        else:
+            cur.execute(
+                f"""
+                SELECT
+                    c.assistencia_centro_trabalho AS ct_codigo,
+                    MAX(COALESCE(ba.nome_atp, NULLIF(TRIM(c.assistencia_nome), ''), c.assistencia_centro_trabalho)) AS nome_base,
+                    NULL::text AS cidade_destaque,
+                    COUNT(*) FILTER (WHERE UPPER(TRIM(c.sla_status)) IN ('DENTRO', 'NO PRAZO')) AS dentro,
+                    COUNT(*) FILTER (WHERE UPPER(TRIM(c.sla_status)) NOT IN ('DENTRO', 'NO PRAZO')) AS fora,
+                    COUNT(*) AS total,
+                    COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) LIKE 'PEDIDO DE PE%%') AS qtde_pp,
+                    COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) = 'PERFORMANCE FALHA GESTAO') AS qtde_perf,
+                    COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) = 'TRANSFERENCIA ENTRE BASES') AS qtde_transf,
+                    COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) = 'PP PAGO COM BACKUP') AS qtde_bkp
+                FROM public.tb_chamado c
+                LEFT JOIN public.chamados ch ON ch.chamado = c.chamado::text
+                LEFT JOIN public.tb_base_atp ba ON ba.ct_codigo = c.assistencia_centro_trabalho
+                WHERE {where_final}
+                GROUP BY c.assistencia_centro_trabalho
+                ORDER BY total DESC, ct_codigo ASC;
+                """,
+                tuple(params_final),
+            )
+        matrix_rows_raw = cur.fetchall()
+
+        def _pct(num: int, den: int) -> float:
+            return round((num / den) * 100.0, 2) if den > 0 else 0.0
+
+        tabela = []
+        tot_dentro = tot_fora = tot_total = tot_pp = tot_perf = tot_transf = tot_bkp = 0
+        for r in matrix_rows_raw:
+            ct = str(r.get("ct_codigo") or "").strip()
+            meta = base_meta.get(ct) or {}
+            dentro = int(r.get("dentro") or 0)
+            fora = int(r.get("fora") or 0)
+            total = int(r.get("total") or 0)
+            q_pp = int(r.get("qtde_pp") or 0)
+            q_perf = int(r.get("qtde_perf") or 0)
+            q_transf = int(r.get("qtde_transf") or 0)
+            q_bkp = int(r.get("qtde_bkp") or 0)
+
+            tot_dentro += dentro
+            tot_fora += fora
+            tot_total += total
+            tot_pp += q_pp
+            tot_perf += q_perf
+            tot_transf += q_transf
+            tot_bkp += q_bkp
+
+            tabela.append({
+                "ctCodigo": ct,
+                "nomeBase": meta.get("nomeBase") or r.get("nome_base") or ct,
+                "torreLabel": meta.get("torreLabel"),
+                "cidadeDestaque": r.get("cidade_destaque"),
+                "dentro": dentro,
+                "fora": fora,
+                "total": total,
+                "slaPct": _pct(dentro, total),
+                "qtdePp": q_pp,
+                "pctPp": _pct(q_pp, total),
+                "qtdePerformance": q_perf,
+                "pctPerformance": _pct(q_perf, total),
+                "qtdeTransferencia": q_transf,
+                "pctTransferencia": _pct(q_transf, total),
+                "qtdePpPagoBackup": q_bkp,
+                "pctPpPagoBackup": _pct(q_bkp, total),
+            })
+
+        tabela.sort(key=lambda x: (x["slaPct"], x["total"]), reverse=True)
+
+        # Série Acumulada Diária
+        cur.execute(
+            f"""
+            SELECT
+                c.ft,
+                COUNT(*) FILTER (WHERE UPPER(TRIM(c.sla_status)) IN ('DENTRO', 'NO PRAZO')) AS dentro_dia,
+                COUNT(*) AS total_dia
+            FROM public.tb_chamado c
+            LEFT JOIN public.chamados ch ON ch.chamado = c.chamado::text
+            WHERE {where_final} AND c.ft IS NOT NULL
+            GROUP BY c.ft
+            ORDER BY c.ft ASC;
+            """,
+            tuple(params_final),
+        )
+        serie_acum = montar_serie_acumulada_mes(cur.fetchall(), ref_date=d_fim or d_ini)
+
+        # Quebra por Localidade (Capital / Região Metropolitana / Interior) para Perdas PP e Performance
+        loc_sql = sql_expr_localidade_bi("c")
+        cur.execute(
+            f"""
+            SELECT
+                {loc_sql} AS localidade,
+                COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) LIKE 'PEDIDO DE PE%%') AS qtde_pp,
+                COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) = 'PERFORMANCE FALHA GESTAO') AS qtde_perf
+            FROM public.tb_chamado c
+            LEFT JOIN public.chamados ch ON ch.chamado = c.chamado::text
+            WHERE {where_final}
+              AND UPPER(TRIM(COALESCE(c.classifica_chamado, ''))) IN ('PEDIDO DE PEÇA', 'PEDIDO DE PECA', 'PERFORMANCE FALHA GESTAO')
+            GROUP BY 1;
+            """,
+            tuple(params_final),
+        )
+        pp_itens = []
+        perf_itens = []
+        pp_sum = 0
+        perf_sum = 0
+        loc_rows = cur.fetchall()
+        for r in loc_rows:
+            pp_sum += int(r.get("qtde_pp") or 0)
+            perf_sum += int(r.get("qtde_perf") or 0)
+        for r in loc_rows:
+            loc_name = r.get("localidade") or "Interior"
+            q_pp = int(r.get("qtde_pp") or 0)
+            q_perf = int(r.get("qtde_perf") or 0)
+            if q_pp > 0:
+                pp_itens.append({"localidade": loc_name, "qtde": q_pp, "pct": _pct(q_pp, pp_sum)})
+            if q_perf > 0:
+                perf_itens.append({"localidade": loc_name, "qtde": q_perf, "pct": _pct(q_perf, perf_sum)})
+        pp_itens.sort(key=lambda x: x["qtde"], reverse=True)
+        perf_itens.sort(key=lambda x: x["qtde"], reverse=True)
+
+        return {
+            "isTeste": False,
+            "ctFiltro": ct_clean,
+            "segmento": segmento or "Total",
+            "tabela": tabela,
+            "total": {
+                "dentro": tot_dentro,
+                "fora": tot_fora,
+                "total": tot_total,
+                "slaPct": _pct(tot_dentro, tot_total),
+                "qtdePp": tot_pp,
+                "pctPp": _pct(tot_pp, tot_total),
+                "qtdePerformance": tot_perf,
+                "pctPerformance": _pct(tot_perf, tot_total),
+                "qtdeTransferencia": tot_transf,
+                "pctTransferencia": _pct(tot_transf, tot_total),
+                "qtdePpPagoBackup": tot_bkp,
+                "pctPpPagoBackup": _pct(tot_bkp, tot_total),
+            },
+            "serieAcumuladaDiaria": serie_acum,
+            "perdasPorPp": {"total": pp_sum, "itens": pp_itens},
+            "perdasPorPerformance": {"total": perf_sum, "itens": perf_itens},
+            "cidadesDisponiveis": cidades_disponiveis,
+        }
+
+
+def _gerar_ranking_sandbox_teste(equipe: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Ranking sintético determinístico para o usuário de homologação 72916-SUP (TESTE-SUP17)."""
+    if equipe and equipe.strip() != "TESTE-SUP17":
+        return []
+    return [
+        {
+            "posicaoRanking": 1,
+            "idTecnico": -101,
+            "tecnico": "TÉCNICO HOMOLOGAÇÃO ALPHA",
+            "matricula": "TEST-101",
+            "base": "Curitiba - PR",
+            "localEquipe": "Curitiba - PR",
+            "ctCodigoBase": "TESTE-SUP17",
+            "ctBases": ["TESTE-SUP17"],
+            "fotoPerfil": None,
+            "statusColaborador": "Ativo",
+            "idGestor": 17,
+            "idSupervisor": 17,
+            "nomeGestor": "MARCIO (SUPERVISOR)",
+            "supervisor": "MARCIO (SUPERVISOR)",
+            "regiao": "SUL",
+            "baseAtp": "Base Fictícia Homologação (Testes)",
+            "baseCidade": "CURITIBA",
+            "baseUf": "PR",
+            "chamados": 38,
+            "reincEqPct": 1.2,
+            "reincEqPts": 18.0,
+            "reincIndPct": 0.0,
+            "reincIndPts": 20.0,
+            "pontosTotal": 94.5,
+            "percentualPerdidos": 0.0,
+            "pontosPerdidos": 20.0,
+            "percentualSla": 94.74,
+            "pontosSla": 24.5,
+            "percentualReincidencia": 0.0,
+            "pontosReincidencia": 20.0,
+            "percentualReincidenciaEquipe": 1.2,
+            "pontosReincidenciaEquipe": 18.0,
+            "quantidadeProdutividade": 38,
+            "pontosProdutividade": 12.0,
+            "percentualEficienciaPecas": 96.0,
+            "pontosPecas": 12.0,
+            "elegivel": True,
+            "motivoInelegibilidade": None,
+            "mesReferencia": None,
+            "historico": [],
+        },
+        {
+            "posicaoRanking": 2,
+            "idTecnico": -102,
+            "tecnico": "TÉCNICO HOMOLOGAÇÃO BETA",
+            "matricula": "TEST-102",
+            "base": "Ponta Grossa - PR",
+            "localEquipe": "Ponta Grossa - PR",
+            "ctCodigoBase": "TESTE-SUP17",
+            "ctBases": ["TESTE-SUP17"],
+            "fotoPerfil": None,
+            "statusColaborador": "Ativo",
+            "idGestor": 17,
+            "idSupervisor": 17,
+            "nomeGestor": "MARCIO (SUPERVISOR)",
+            "supervisor": "MARCIO (SUPERVISOR)",
+            "regiao": "SUL",
+            "baseAtp": "Base Fictícia Homologação (Testes)",
+            "baseCidade": "PONTA GROSSA",
+            "baseUf": "PR",
+            "chamados": 26,
+            "reincEqPct": 2.5,
+            "reincEqPts": 15.0,
+            "reincIndPct": 3.85,
+            "reincIndPts": 16.0,
+            "pontosTotal": 86.2,
+            "percentualPerdidos": 3.85,
+            "pontosPerdidos": 16.0,
+            "percentualSla": 92.31,
+            "pontosSla": 22.0,
+            "percentualReincidencia": 3.85,
+            "pontosReincidencia": 16.0,
+            "percentualReincidenciaEquipe": 2.5,
+            "pontosReincidenciaEquipe": 15.0,
+            "quantidadeProdutividade": 26,
+            "pontosProdutividade": 17.2,
+            "percentualEficienciaPecas": 91.5,
+            "pontosPecas": 17.2,
+            "elegivel": True,
+            "motivoInelegibilidade": None,
+            "mesReferencia": None,
+            "historico": [],
+        },
+    ]
+
+
 @router.get("/dashboard/ranking")
 def get_ranking(
     mesAno: Optional[str] = Query(None, description="Data YYYY-MM-DD"),
     campanhaId: Optional[int] = Query(None, description="ID da Campanha"),
     segmento: Optional[str] = Query(None, description="Total, Gov ou Corp"),
+    equipe: Optional[str] = Query(None, description="Filtro opcional por Base ATP (ct_codigo)"),
+    cidade: Optional[str] = Query(None, description="Filtro opcional por cidade"),
+    idSupervisor: Optional[int] = Query(None, description="Filtro opcional por supervisor"),
+    escopoSupervisor: bool = Query(False, description="Restringe ao escopo operacional do supervisor logado"),
     request: Request = None
 ):
     with get_db_cursor() as cur:
@@ -169,6 +546,23 @@ def get_ranking(
         apuracoes = cur.fetchall()
 
         if not apuracoes:
+            if escopoSupervisor and request:
+                auth_header = request.headers.get("Authorization") or request.headers.get("authorization")
+                if auth_header and auth_header.startswith("Bearer "):
+                    try:
+                        user_payload = decode_access_token(auth_header.split(" ", 1)[1].strip())
+                        token_user = {
+                            "id": user_payload.get("id"),
+                            "role": user_payload.get("role"),
+                            "cargo": user_payload.get("cargo"),
+                            "idSupervisor": user_payload.get("idSupervisor") or user_payload.get("id_supervisor"),
+                            "matricula": user_payload.get("sub"),
+                            "nome": user_payload.get("nome"),
+                        }
+                        if obter_contexto_supervisor_detalhado(cur, token_user).get("isTeste"):
+                            return _gerar_ranking_sandbox_teste(equipe=equipe)
+                    except Exception:
+                        pass
             return []
 
         # 3. Busca histórico de todos os técnicos
@@ -317,8 +711,62 @@ def get_ranking(
                             if (matricula_tec and str(r.get("matricula") or "").strip().upper() == matricula_tec)
                             or (nome_tec and str(r.get("tecnico") or "").strip().upper() == nome_tec)
                         ]
+
+                    if escopoSupervisor:
+                        token_user = {
+                            "id": user_payload.get("id"),
+                            "role": user_payload.get("role"),
+                            "cargo": user_payload.get("cargo"),
+                            "idSupervisor": user_payload.get("idSupervisor") or user_payload.get("id_supervisor"),
+                            "matricula": user_payload.get("sub"),
+                            "nome": user_payload.get("nome"),
+                        }
+                        ctx_sup = obter_contexto_supervisor_detalhado(cur, token_user)
+                        if ctx_sup.get("isTeste"):
+                            return _gerar_ranking_sandbox_teste(equipe=equipe)
+
+                        if ctx_sup.get("isSupervisor"):
+                            sup_id = ctx_sup.get("idSupervisor")
+                            bases_auth = set(ctx_sup.get("ctCodigos") or [])
+                            bases_auth.discard("TESTE-SUP17")
+                            if not sup_id or not bases_auth:
+                                return []
+
+                            def _tecnico_no_escopo(item: Dict[str, Any]) -> bool:
+                                item_sup = item.get("idSupervisor")
+                                ct_main = str(item.get("ctCodigoBase") or "").strip()
+                                cts_all = {str(x).strip() for x in (item.get("ctBases") or []) if x}
+                                if ct_main:
+                                    cts_all.add(ct_main)
+                                if equipe and equipe.strip():
+                                    eq = equipe.strip()
+                                    if eq not in bases_auth or eq not in cts_all:
+                                        return False
+                                    if eq == "2791040":
+                                        return item_sup == sup_id
+                                    return item_sup == sup_id or eq in cts_all
+                                return (item_sup == sup_id) or bool((cts_all - {"2791040"}) & bases_auth)
+
+                            ranking_list = [r for r in ranking_list if _tecnico_no_escopo(r)]
                 except Exception:
                     pass
+
+        if equipe and equipe.strip() and not escopoSupervisor:
+            eq = equipe.strip()
+            ranking_list = [
+                r for r in ranking_list
+                if r.get("ctCodigoBase") == eq or eq in (r.get("ctBases") or [])
+            ]
+
+        if idSupervisor is not None and not escopoSupervisor:
+            ranking_list = [r for r in ranking_list if r.get("idSupervisor") == idSupervisor]
+
+        if cidade and cidade.strip():
+            cid_target = re.sub(r"\s+", " ", cidade.strip().upper())
+            ranking_list = [
+                r for r in ranking_list
+                if cid_target in str(r.get("baseCidade") or r.get("base") or "").strip().upper()
+            ]
 
         return ranking_list
 

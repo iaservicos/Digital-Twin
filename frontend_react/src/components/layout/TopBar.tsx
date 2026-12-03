@@ -1,4 +1,4 @@
-import { useAuthStore } from '../../store/authStore';
+import { useAuthStore, isSupervisorAdminUser } from '../../store/authStore';
 import { useThemeStore } from '../../store/themeStore';
 import { useAlertStore } from '../../store/alertStore';
 import { 
@@ -69,6 +69,7 @@ export default function TopBar() {
   const isAdmin = user?.cargo === 'Administrador' || user?.cargo === 'Admin' || user?.cargo === 'Super Administrador';
   const isModerador = user?.role === 'MODERADOR';
   const isSupervisor = user?.role === 'ADMINISTRADOR' || user?.role === 'SUPERVISOR';
+  const isSupervisorAdmin = isSupervisorAdminUser(user);
 
   // Identificação das Views Contextuais
   const isViewModerador = location.pathname.startsWith('/configuracoes');
@@ -89,7 +90,7 @@ export default function TopBar() {
       {/* Meio: Logo Brilha+ Centralizado */}
       <div 
         className="absolute left-1/2 -translate-x-1/2 flex items-baseline cursor-pointer hover:opacity-100 transition-all duration-300 select-none z-10 group"
-        onClick={() => navigate(isAdmin || isModerador || isSupervisor ? '/supervisao' : '/dashboard')}
+        onClick={() => navigate(isSupervisorAdmin ? '/dashboard' : (isAdmin || isModerador || isSupervisor ? '/supervisao' : '/dashboard'))}
         style={{ fontFamily: "'Montserrat', 'Montserrat Black', sans-serif", fontWeight: 900, letterSpacing: "-0.05em" }}
         title="Voltar para o Início"
       >

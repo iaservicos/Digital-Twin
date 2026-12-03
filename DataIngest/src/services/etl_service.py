@@ -159,22 +159,38 @@ class ETLService:
         return f"CASE {branches} ELSE {col_nome_orig} END"
 
     def _garantir_coluna_classifica_chamado(self) -> None:
-        """Garante a existência da coluna classifica_chamado sem adquirir lock DDL quando já existe."""
+        """Garante a existência das colunas classifica_chamado e detentor_* sem adquirir lock DDL quando já existem."""
         with self.postgres._get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute("""
-                    SELECT 1
+                    SELECT COUNT(*)
                     FROM information_schema.columns
                     WHERE table_schema = 'public'
-                      AND table_name = 'chamados'
-                      AND column_name = 'classifica_chamado'
-                    LIMIT 1;
+                      AND (
+                          (table_name = 'chamados' AND column_name IN ('classifica_chamado', 'detentor_cidade', 'detentor_uf', 'detentor_bairro'))
+                          OR (table_name = 'tb_chamado' AND column_name IN ('detentor_cidade', 'detentor_uf', 'detentor_bairro'))
+                      );
                 """)
-                if cur.fetchone():
+                row = cur.fetchone()
+                if row and int(row[0] or 0) >= 7:
                     conn.rollback()
                     return
-                cur.execute("ALTER TABLE public.chamados ADD COLUMN IF NOT EXISTS classifica_chamado TEXT;")
+                cur.execute("""
+                    ALTER TABLE public.chamados
+                        ADD COLUMN IF NOT EXISTS classifica_chamado TEXT,
+                        ADD COLUMN IF NOT EXISTS detentor_cidade TEXT,
+                        ADD COLUMN IF NOT EXISTS detentor_uf TEXT,
+                        ADD COLUMN IF NOT EXISTS detentor_bairro TEXT;
+                    ALTER TABLE public.tb_chamado
+                        ADD COLUMN IF NOT EXISTS detentor_cidade VARCHAR(255),
+                        ADD COLUMN IF NOT EXISTS detentor_uf VARCHAR(20),
+                        ADD COLUMN IF NOT EXISTS detentor_bairro VARCHAR(255);
+                """)
             conn.commit()
+
+    def _validar_databricks_antes_delete(self) -> None:
+        """Valida autenticação e conectividade no Databricks antes de executar DELETE no PostgreSQL."""
+        list(self.databricks.fetch_arrow_batches("SELECT 1 AS ok", batch_size=1))
 
     def normalizar_cts_reincidentes(self) -> int:
         """Aplica a separação Próprio vs Terceiro (DF/GO) em reincidentes a partir de Nov/2026."""
@@ -235,7 +251,10 @@ class ETLService:
                 assistencia_nome,
                 tecnico_nome,
                 is_urna,
-                classifica_chamado
+                classifica_chamado,
+                detentor_cidade,
+                detentor_uf,
+                detentor_bairro
             )
             SELECT DISTINCT ON (c.chamado::bigint)
                 c.chamado::bigint,
@@ -261,7 +280,10 @@ class ETLService:
                     WHEN UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%SERVIDOR%' AND UPPER(COALESCE(c.sla_status, '')) = 'FORA' THEN 'FORA DO SLA (SERVIDOR)'
                     WHEN UPPER(COALESCE(c.sla_status, '')) = 'FORA' THEN 'PERFORMANCE FALHA GESTAO'
                     ELSE 'DENTRO DO SLA'
-                END AS classifica_chamado
+                END AS classifica_chamado,
+                NULLIF(TRIM(c.detentor_cidade), ''),
+                LEFT(NULLIF(TRIM(c.detentor_uf), ''), 20),
+                LEFT(NULLIF(TRIM(c.detentor_bairro), ''), 255)
             FROM chamados c
             LEFT JOIN tb_tecnico t ON UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(t.nome_completo))
             LEFT JOIN pecas_solic ps ON c.chamado::text = ps.ch
@@ -287,7 +309,10 @@ class ETLService:
                 assistencia_nome = EXCLUDED.assistencia_nome,
                 tecnico_nome = EXCLUDED.tecnico_nome,
                 is_urna = EXCLUDED.is_urna,
-                classifica_chamado = EXCLUDED.classifica_chamado;
+                classifica_chamado = EXCLUDED.classifica_chamado,
+                detentor_cidade = EXCLUDED.detentor_cidade,
+                detentor_uf = EXCLUDED.detentor_uf,
+                detentor_bairro = EXCLUDED.detentor_bairro;
         """
         logger.info("Executando sincronização de chamados para tb_chamado (expurgando improdutivos, orçamentos e nomes fictícios)...")
         with self.postgres._get_connection() as conn:
@@ -534,6 +559,7 @@ class ETLService:
         sync_status_tracker["periodo"] = {"data_inicio": data_inicio, "data_fim": data_fim}
 
         self._garantir_coluna_classifica_chamado()
+        self._validar_databricks_antes_delete()
         self.update_progress(15, "Extraindo e gravando Chamados (1/4)...", "Chamados")
         del_chamados_sql = " ".join(["DELETE FROM public.chamados WHERE 1=1", date_clause_chamados, ";"])
         self.postgres.execute_query(del_chamados_sql)
@@ -542,7 +568,8 @@ class ETLService:
             chamado, assistencia_centro_trabalho, assistencia_razao_social, tecnico_nome,
             ft, tipo_equipamento, projeto, sla_status, descricao_material, texto_encerrado,
             gp_desc, gp_segmento, ocorrencia_chamado, tipo,
-            encerramento, encdesc, serie, material, classifica_chamado
+            encerramento, encdesc, serie, material, classifica_chamado,
+            detentor_cidade, detentor_uf, detentor_bairro
         """
         q_chamados = " ".join([
             "SELECT", cols_chamados.strip(),
@@ -575,6 +602,7 @@ class ETLService:
         sync_status_tracker["tables"]["reincidentes"]["status"] = "processing"
         sync_status_tracker["periodo"] = {"data_inicio": data_inicio, "data_fim": data_fim}
 
+        self._validar_databricks_antes_delete()
         self.update_progress(45, "Extraindo e gravando Reincidências (2/4)...", "Reincidências")
         del_rrc_sql = " ".join(["DELETE FROM public.reincidentes WHERE 1=1", date_clause_rrc_pg, ";"])
         self.postgres.execute_query(del_rrc_sql)
@@ -663,6 +691,7 @@ class ETLService:
         sync_status_tracker["tables"]["pecas"]["status"] = "processing"
         sync_status_tracker["periodo"] = {"data_inicio": data_inicio, "data_fim": data_fim}
 
+        self._validar_databricks_antes_delete()
         self.update_progress(75, "Extraindo e gravando Peças (3/4)...", "Peças")
 
         # 1. DELETE indexado por ft
@@ -775,18 +804,20 @@ class ETLService:
             # Etapa 1: Sync chamados (SLA & Atendimentos)
             # -----------------------------------------------------------------
             self.update_progress(15, "Extraindo e gravando Chamados (1/3)...", "Chamados")
+            self._garantir_coluna_classifica_chamado()
+            self._validar_databricks_antes_delete()
 
             if data_inicio and data_fim:
                 logger.info(f"Removendo dados antigos de chamados do período {clean_inicio} a {clean_fim}...")
                 del_ch_all = " ".join(["DELETE FROM public.chamados WHERE 1=1", date_clause_chamados, ";"])
                 self.postgres.execute_query(del_ch_all)
 
-            self._garantir_coluna_classifica_chamado()
             cols_chamados = """
                 chamado, assistencia_centro_trabalho, assistencia_razao_social, tecnico_nome,
                 ft, tipo_equipamento, projeto, sla_status, descricao_material, texto_encerrado,
                 gp_desc, gp_segmento, ocorrencia_chamado, tipo,
-                encerramento, encdesc, serie, material, classifica_chamado
+                encerramento, encdesc, serie, material, classifica_chamado,
+                detentor_cidade, detentor_uf, detentor_bairro
             """
             q_chamados = " ".join([
                 "SELECT", cols_chamados.strip(),

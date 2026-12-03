@@ -23,6 +23,7 @@ class AuthResponse(BaseModel):
     localEquipe: Optional[str] = None
     role: Optional[str] = "PADRAO"
     idSessao: Optional[str] = None
+    idSupervisor: Optional[int] = None
 
 class SessionPingRequest(BaseModel):
     idSessao: str
@@ -153,6 +154,12 @@ def login(request: AuthRequest, request_http: Request):
                 local_equipe = resolver_cidade_regiao(ct_bases)
                 user_cargo = tecnico.get("cargo") or "Técnico de Campo"
                 user_role = tecnico.get("role") or "PADRAO"
+                sup_id_login = None
+                if (user_role or "").upper() in ("ADMINISTRADOR", "ADMIN", "SUPERVISOR", "ROLE_ADMIN", "ROLE_SUPERVISOR") and "COORDENADOR" not in user_cargo.upper():
+                    cur.execute("SELECT id_supervisor FROM tb_supervisor WHERE UPPER(TRIM(matricula)) = %s AND ativo = true LIMIT 1;", (tecnico["matricula"].strip().upper(),))
+                    sup_row = cur.fetchone()
+                    if sup_row:
+                        sup_id_login = sup_row["id_supervisor"]
 
                 claims = {
                     "sub": tecnico["matricula"],
@@ -160,7 +167,8 @@ def login(request: AuthRequest, request_http: Request):
                     "nome": tecnico["nome_completo"],
                     "cargo": user_cargo,
                     "role": user_role,
-                    "localEquipe": local_equipe
+                    "localEquipe": local_equipe,
+                    "idSupervisor": sup_id_login
                 }
 
                 token = create_access_token(claims)
@@ -174,7 +182,8 @@ def login(request: AuthRequest, request_http: Request):
                     cargo=user_cargo,
                     localEquipe=local_equipe,
                     role=user_role,
-                    idSessao=id_sessao
+                    idSessao=id_sessao,
+                    idSupervisor=sup_id_login
                 )
 
         # 2. Busca por Supervisor
@@ -203,7 +212,8 @@ def login(request: AuthRequest, request_http: Request):
                 "nome": supervisor["nome_completo"],
                 "cargo": user_cargo,
                 "role": user_role,
-                "localEquipe": "Base Central"
+                "localEquipe": "Base Central",
+                "idSupervisor": supervisor["id_supervisor"]
             }
 
             token = create_access_token(claims)
@@ -217,7 +227,8 @@ def login(request: AuthRequest, request_http: Request):
                 cargo=user_cargo,
                 localEquipe="Base Central",
                 role=user_role,
-                idSessao=id_sessao
+                idSessao=id_sessao,
+                idSupervisor=supervisor["id_supervisor"]
             )
 
         # 3. Busca por Usuário do Sistema (tb_usuario) - Administradores e Moderadores

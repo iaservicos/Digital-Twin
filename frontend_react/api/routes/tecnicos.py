@@ -8,16 +8,16 @@ from pydantic import BaseModel
 try:
     from core.database import get_db_cursor
     from core.security import hash_password, get_current_user, validate_password_complexity, SENHA_PADRAO_SISTEMA
-    from routes.dashboard_helpers import agora_brasilia
+    from routes.dashboard_helpers import agora_brasilia, obter_contexto_supervisor_detalhado
 except ImportError:
     try:
         from api.core.database import get_db_cursor
         from api.core.security import hash_password, get_current_user, validate_password_complexity, SENHA_PADRAO_SISTEMA
-        from api.routes.dashboard_helpers import agora_brasilia
+        from api.routes.dashboard_helpers import agora_brasilia, obter_contexto_supervisor_detalhado
     except ImportError:
         from backend_python.core.database import get_db_cursor
         from backend_python.core.security import hash_password, get_current_user, validate_password_complexity, SENHA_PADRAO_SISTEMA
-        from backend_python.routes.dashboard_helpers import agora_brasilia
+        from backend_python.routes.dashboard_helpers import agora_brasilia, obter_contexto_supervisor_detalhado
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Técnicos & Equipes"])
@@ -92,14 +92,34 @@ def obter_contexto_supervisor(cur, current_user: Dict[str, Any]) -> Tuple[bool, 
         sup = cur.fetchone()
 
     sup_id = sup["id_supervisor"] if sup else None
-    
-    bases_set = set()
+
+    # Garante bloqueio de restrição para Coordenador (cargo no JWT ou tb_colaborador)
+    if "COORDENADOR" in (current_user.get("cargo") or "").upper():
+        return False, None, []
+    if mat:
+        cur.execute(
+            "SELECT cargo FROM tb_colaborador WHERE UPPER(TRIM(COALESCE(matricula, ''))) = %s AND COALESCE(ativo, true) = true LIMIT 1;",
+            (mat.upper(),),
+        )
+        col_row = cur.fetchone()
+        if col_row and "COORDENADOR" in (col_row.get("cargo") or "").upper():
+            return False, None, []
+
+    ctx_det = obter_contexto_supervisor_detalhado(cur, current_user)
+    if not ctx_det.get("isSupervisor"):
+        return False, None, []
+    if not sup_id and ctx_det.get("idSupervisor"):
+        sup_id = ctx_det["idSupervisor"]
+
+    is_teste = bool(ctx_det.get("isTeste")) or (sup_id == 17)
+    bases_set = set(ctx_det.get("ctCodigos") or [])
     if sup_id:
         # Bases explicitamente atribuídas em tb_base_atp
         cur.execute("SELECT ct_codigo FROM tb_base_atp WHERE id_supervisor = %s AND COALESCE(ativa, true) = true AND ct_codigo IS NOT NULL;", (sup_id,))
         for r in cur.fetchall():
-            if r.get("ct_codigo"):
-                bases_set.add(r["ct_codigo"])
+            ct_val = (r.get("ct_codigo") or "").strip()
+            if ct_val and (is_teste or ct_val != "TESTE-SUP17"):
+                bases_set.add(ct_val)
 
         # Bases dos técnicos ativos sob sua supervisão (titular ou empréstimo)
         cur.execute("""
@@ -120,15 +140,21 @@ def obter_contexto_supervisor(cur, current_user: Dict[str, Any]) -> Tuple[bool, 
             ) sub;
         """, (sup_id, sup_id))
         for r in cur.fetchall():
-            if r.get("ct_codigo"):
-                bases_set.add(r["ct_codigo"])
+            ct_val = (r.get("ct_codigo") or "").strip()
+            if ct_val and (is_teste or ct_val != "TESTE-SUP17"):
+                bases_set.add(ct_val)
 
     # Base própria do técnico/líder logado (se for supervisor)
     if sup_id and mat:
         cur.execute("SELECT codigo_base_atp FROM tb_tecnico WHERE UPPER(matricula) = %s AND codigo_base_atp IS NOT NULL;", (mat,))
         row_t = cur.fetchone()
         if row_t and row_t.get("codigo_base_atp"):
-            bases_set.add(row_t["codigo_base_atp"])
+            ct_val = row_t["codigo_base_atp"].strip()
+            if ct_val and (is_teste or ct_val != "TESTE-SUP17"):
+                bases_set.add(ct_val)
+
+    if not is_teste:
+        bases_set.discard("TESTE-SUP17")
 
     return True, sup_id, sorted(list(bases_set))
 
@@ -902,23 +928,91 @@ def list_supervisores(current_user: Dict[str, Any] = Depends(get_current_user)):
 @router.get("/bases")
 def list_bases(idSupervisor: Optional[int] = Query(None), current_user: Dict[str, Any] = Depends(get_current_user)):
     with get_db_cursor() as cur:
-        is_sup, sup_id, sup_bases = obter_contexto_supervisor(cur, current_user)
+        ctx = obter_contexto_supervisor_detalhado(cur, current_user)
+        is_sup = bool(ctx.get("isSupervisor"))
+        sup_id = ctx.get("idSupervisor")
+
+        if is_sup:
+            if ctx.get("isTeste") and ctx.get("bases"):
+                return [
+                    {
+                        "idBase": -1 - idx,
+                        "ctCodigo": b["ctCodigo"],
+                        "nomeAtp": b["nomeBase"],
+                        "cidade": "CURITIBA",
+                        "uf": "PR",
+                        "idSupervisor": sup_id,
+                        "atpResumidas": b.get("torreLabel") or b["nomeBase"],
+                        "torreLabel": b.get("torreLabel"),
+                        "isTeste": bool(b.get("isTeste")),
+                    }
+                    for idx, b in enumerate(ctx["bases"])
+                ]
+
+            if sup_id:
+                cur.execute(
+                    """
+                    SELECT
+                        COALESCE(b.id_base, -sb.id_supervisor_base) AS id_base,
+                        sb.ct_codigo,
+                        COALESCE(NULLIF(TRIM(sb.nome_exibicao), ''), b.nome_atp, sb.ct_codigo) AS nome_atp,
+                        b.cidade,
+                        b.uf,
+                        sb.id_supervisor,
+                        COALESCE(b.atp_resumidas, sb.torre_label) AS atp_resumidas,
+                        sb.torre_label,
+                        COALESCE(sb.is_teste, false) AS is_teste
+                    FROM tb_supervisor_base sb
+                    LEFT JOIN tb_base_atp b ON b.ct_codigo = sb.ct_codigo
+                    WHERE sb.id_supervisor = %s
+                      AND COALESCE(sb.ativo, true) = true
+                      AND COALESCE(sb.is_teste, false) = false
+                      AND sb.ct_codigo <> 'TESTE-SUP17'
+                    ORDER BY b.cidade ASC NULLS LAST, sb.ct_codigo ASC, sb.torre_label ASC NULLS LAST;
+                    """,
+                    (sup_id,),
+                )
+                sb_rows = cur.fetchall()
+                if sb_rows:
+                    return [
+                        {
+                            "idBase": r["id_base"],
+                            "ctCodigo": r["ct_codigo"],
+                            "nomeAtp": r["nome_atp"],
+                            "cidade": r.get("cidade"),
+                            "uf": r.get("uf"),
+                            "idSupervisor": r.get("id_supervisor"),
+                            "atpResumidas": r.get("atp_resumidas"),
+                            "torreLabel": r.get("torre_label"),
+                            "isTeste": bool(r.get("is_teste", False)),
+                        }
+                        for r in sb_rows
+                    ]
+
+        is_sup_legacy, sup_id_legacy, sup_bases = obter_contexto_supervisor(cur, current_user)
         sql = """
             SELECT b.id_base, b.ct_codigo, b.nome_atp, b.cidade, b.uf, b.id_supervisor, b.atp_resumidas
             FROM tb_base_atp b
             WHERE COALESCE(b.ativa, true) = true
+              AND COALESCE(b.ct_codigo, '') <> 'TESTE-SUP17'
         """
         params = []
-        if is_sup:
-            if sup_id or sup_bases:
+        if is_sup_legacy:
+            if sup_id_legacy or sup_bases:
                 sql += " AND (b.id_supervisor = %s OR b.ct_codigo = ANY(%s))"
-                params.extend([sup_id, sup_bases])
+                params.extend([sup_id_legacy, sup_bases])
             else:
                 sql += " AND 1=0"
         elif idSupervisor:
             sql += """
-                AND (b.id_supervisor = %s 
+                AND (b.id_supervisor = %s
                    OR b.ct_codigo IN (
+                       SELECT sb.ct_codigo
+                       FROM tb_supervisor_base sb
+                       WHERE sb.id_supervisor = %s
+                         AND COALESCE(sb.ativo, true) = true
+                         AND COALESCE(sb.is_teste, false) = false
+                       UNION
                        SELECT codigo_base_atp
                        FROM tb_tecnico
                        WHERE id_supervisor = %s
@@ -934,7 +1028,7 @@ def list_bases(idSupervisor: Optional[int] = Query(None), current_user: Dict[str
                          AND codigo_base_atp_emprestimo IS NOT NULL
                    ))
             """
-            params.extend([idSupervisor, idSupervisor, idSupervisor])
+            params.extend([idSupervisor, idSupervisor, idSupervisor, idSupervisor])
         sql += " ORDER BY b.cidade ASC, b.nome_atp ASC;"
         cur.execute(sql, tuple(params))
         rows = cur.fetchall()
@@ -946,7 +1040,9 @@ def list_bases(idSupervisor: Optional[int] = Query(None), current_user: Dict[str
                 "cidade": r.get("cidade"),
                 "uf": r.get("uf"),
                 "idSupervisor": r.get("id_supervisor"),
-                "atpResumidas": r.get("atp_resumidas")
+                "atpResumidas": r.get("atp_resumidas"),
+                "torreLabel": None,
+                "isTeste": False,
             }
             for r in rows
         ]

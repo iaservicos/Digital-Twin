@@ -732,4 +732,529 @@ def sql_exclusao_ssd_pep_3413(proj_expr: str, col_aplic: str) -> str:
     )
 
 
+# ---------------------------------------------------------------------------
+# SUP-01: Helpers de Escopo por Supervisor, Torres SP e Localidades BI
+# ---------------------------------------------------------------------------
+
+SQL_TRANSLATE_SRC = "'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑÝ'"
+SQL_TRANSLATE_DST = "'AAAAAEEEEIIIIOOOOOUUUUCNY'"
+
+
+def sql_norm_expr(col_expr: str) -> str:
+    """Normaliza string SQL para UPPER(TRIM(...)) sem acentos."""
+    return f"TRANSLATE(UPPER(TRIM(COALESCE({col_expr}, ''))), {SQL_TRANSLATE_SRC}, {SQL_TRANSLATE_DST})"
+
+
+def sql_expr_localidade_bi(alias_ch: str = "ch") -> str:
+    """Classifica detentor_cidade em Capital, Região Metropolitana ou Interior conforme aba Cidades do Rone."""
+    cid_norm = sql_norm_expr(f"{alias_ch}.detentor_cidade")
+    ref_norm = sql_norm_expr("cc.cidade_norm")
+    return (
+        f"COALESCE("
+        f"(SELECT cc.classificacao FROM public.tb_cidade_classificacao cc "
+        f"WHERE {ref_norm} = {cid_norm} LIMIT 1), "
+        f"'Interior')"
+    )
+
+
+def _construir_predicado_sp_torre(sup_id: int, alias_c: str = "c", alias_ch: str = "ch") -> Tuple[str, List[Any]]:
+    """Regra empírica da aba Base DL / Bairros SP / tb_base_atp_municipios para CT 2791040 (FILIAL SP)."""
+    cid_norm = sql_norm_expr(f"{alias_ch}.detentor_cidade")
+    bai_norm = sql_norm_expr(f"{alias_ch}.detentor_bairro")
+    bsp_norm = sql_norm_expr("bsp.bairro_norm")
+    bsp2_norm = sql_norm_expr("bsp2.bairro_norm")
+    mun_norm = sql_norm_expr("m.cidade")
+
+    cond = (
+        f"({alias_c}.assistencia_centro_trabalho = '2791040' AND ("
+        f"({cid_norm} = 'SAO PAULO' AND ("
+        f"EXISTS (SELECT 1 FROM public.tb_bairros_sp bsp WHERE bsp.id_supervisor = %s AND {bai_norm} = {bsp_norm}) "
+        f"OR (%s = 3 AND NOT EXISTS (SELECT 1 FROM public.tb_bairros_sp bsp2 WHERE {bai_norm} = {bsp2_norm} AND bsp2.id_supervisor <> 3))"
+        f")) "
+        f"OR ({cid_norm} <> 'SAO PAULO' AND EXISTS ("
+        f"SELECT 1 FROM public.tb_base_atp_municipios m "
+        f"WHERE m.ct_codigo = '2791040' AND m.id_supervisor = %s AND {cid_norm} = {mun_norm}"
+        f"))"
+        f"))"
+    )
+    return cond, [sup_id, sup_id, sup_id]
+
+
+def obter_contexto_supervisor_detalhado(cur, current_user: Dict[str, Any]) -> Dict[str, Any]:
+    """Resolve o contexto completo do supervisor autenticado via JWT + tb_supervisor_base."""
+    role = (current_user.get("role") or "").upper()
+    if role in ("MODERADOR", "ROLE_MODERADOR", "SUPER_ADMIN"):
+        return {
+            "isSupervisor": False,
+            "isModerador": True,
+            "isCoordenador": False,
+            "idSupervisor": None,
+            "isTeste": False,
+            "bases": [],
+            "ctCodigos": [],
+        }
+
+    if role in ("PADRAO", "ROLE_PADRAO"):
+        return {
+            "isSupervisor": False,
+            "isModerador": False,
+            "isCoordenador": False,
+            "idSupervisor": None,
+            "isTeste": False,
+            "bases": [],
+            "ctCodigos": [],
+        }
+
+    cargo_jwt = (current_user.get("cargo") or "").upper()
+    if "COORDENADOR" in cargo_jwt:
+        return {
+            "isSupervisor": False,
+            "isModerador": False,
+            "isCoordenador": True,
+            "idSupervisor": None,
+            "isTeste": False,
+            "bases": [],
+            "ctCodigos": [],
+        }
+
+    user_id = current_user.get("id")
+    matricula = (current_user.get("matricula") or "").strip()
+    nome_usuario = (current_user.get("nome") or current_user.get("nomeCompleto") or "").strip()
+
+    if user_id or matricula:
+        cur.execute(
+            """
+            SELECT cargo FROM public.tb_colaborador
+            WHERE UPPER(TRIM(COALESCE(matricula, ''))) = UPPER(TRIM(%s))
+            LIMIT 1;
+            """,
+            (matricula,),
+        )
+        row_col = cur.fetchone()
+        if row_col and "COORDENADOR" in (row_col.get("cargo") or "").upper():
+            return {
+                "isSupervisor": False,
+                "isModerador": False,
+                "isCoordenador": True,
+                "idSupervisor": None,
+                "isTeste": False,
+                "bases": [],
+                "ctCodigos": [],
+            }
+        if user_id:
+            cur.execute("SELECT cargo FROM public.tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (user_id,))
+            row_tec = cur.fetchone()
+            if row_tec and "COORDENADOR" in (row_tec.get("cargo") or "").upper():
+                return {
+                    "isSupervisor": False,
+                    "isModerador": False,
+                    "isCoordenador": True,
+                    "idSupervisor": None,
+                    "isTeste": False,
+                    "bases": [],
+                    "ctCodigos": [],
+                }
+
+    sup_id = current_user.get("idSupervisor") or current_user.get("id_supervisor")
+    if not sup_id:
+        cur.execute(
+            """
+            SELECT id_supervisor
+            FROM public.tb_supervisor
+            WHERE (id_usuario IS NOT NULL AND id_usuario = %s)
+               OR (NULLIF(%s, '') IS NOT NULL AND UPPER(TRIM(matricula)) = UPPER(TRIM(%s)))
+               OR (NULLIF(%s, '') IS NOT NULL AND UPPER(TRIM(nome_completo)) = UPPER(TRIM(%s)))
+            LIMIT 1;
+            """,
+            (user_id, matricula, matricula, nome_usuario, nome_usuario),
+        )
+        sup_row = cur.fetchone()
+        sup_id = sup_row["id_supervisor"] if sup_row else None
+
+    if not sup_id:
+        return {
+            "isSupervisor": True,
+            "isModerador": False,
+            "isCoordenador": False,
+            "idSupervisor": None,
+            "isTeste": False,
+            "bases": [],
+            "ctCodigos": [],
+        }
+
+    cur.execute(
+        """
+        SELECT
+            sb.ct_codigo,
+            COALESCE(NULLIF(TRIM(sb.nome_exibicao), ''), ba.nome_atp, sb.ct_codigo) AS nome_base,
+            sb.torre_label,
+            COALESCE(NULLIF(TRIM(sb.tipo_atp), ''), ba.tipo_atp, 'COMPLETA') AS tipo_atp,
+            COALESCE(sb.is_teste, FALSE) AS is_teste,
+            ba.cidade AS base_cidade,
+            ba.uf AS base_uf
+        FROM public.tb_supervisor_base sb
+        LEFT JOIN public.tb_base_atp ba ON ba.ct_codigo = sb.ct_codigo
+        WHERE sb.id_supervisor = %s AND COALESCE(sb.ativo, TRUE) = TRUE
+        ORDER BY COALESCE(sb.is_teste, FALSE) ASC, sb.ct_codigo ASC, sb.torre_label ASC NULLS LAST;
+        """,
+        (sup_id,),
+    )
+    rows = cur.fetchall()
+
+    if not rows:
+        cur.execute(
+            """
+            SELECT ct_codigo, nome_atp AS nome_base, NULL::varchar AS torre_label,
+                   COALESCE(tipo_atp, 'COMPLETA') AS tipo_atp, FALSE AS is_teste,
+                   cidade AS base_cidade, uf AS base_uf
+            FROM public.tb_base_atp
+            WHERE id_supervisor = %s AND COALESCE(ativa, TRUE) = TRUE AND ct_codigo IS NOT NULL
+            ORDER BY ct_codigo ASC;
+            """,
+            (sup_id,),
+        )
+        rows = cur.fetchall()
+
+    is_teste = (int(sup_id) == 17) or any(bool(r.get("is_teste")) for r in rows)
+    bases: List[Dict[str, Any]] = []
+    seen_keys = set()
+    for r in rows:
+        ct = str(r.get("ct_codigo") or "").strip()
+        if not ct:
+            continue
+        if not is_teste and (bool(r.get("is_teste")) or ct == "TESTE-SUP17"):
+            continue
+        torre = (r.get("torre_label") or "").strip() or None
+        key = (ct, torre)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        nome_base = (r.get("nome_base") or ct).strip()
+        base_cidade = (r.get("base_cidade") or "").strip().upper() or ("CURITIBA" if is_teste else None)
+        base_uf = (r.get("base_uf") or "").strip().upper() or ("PR" if is_teste else None)
+        label = f"{ct} — {nome_base}" + (f" • {torre}" if torre else "")
+        bases.append(
+            {
+                "ctCodigo": ct,
+                "nomeBase": nome_base,
+                "torreLabel": torre,
+                "tipoAtp": r.get("tipo_atp") or "COMPLETA",
+                "isTeste": bool(r.get("is_teste")),
+                "cidade": base_cidade,
+                "uf": base_uf,
+                "cidades": ["CURITIBA", "PONTA GROSSA"] if is_teste else ([base_cidade] if base_cidade else []),
+                "label": label,
+            }
+        )
+
+    # Enriquecer cada Base ATP real com as cidades efetivamente atendidas (últimos 60 dias na base de chamados)
+    ct_codigos = [b["ctCodigo"] for b in bases]
+    if not is_teste and sup_id and ct_codigos:
+        try:
+            where_sup, params_sup = construir_filtro_escopo_supervisor_chamado(
+                cur,
+                sup_id=int(sup_id),
+                ct_filtro=None,
+                alias_c="tc",
+                alias_ch="tc",
+                is_supervisor_restricted=True,
+                bases_autorizadas=ct_codigos,
+            )
+            norm_cid = sql_norm_expr("tc.detentor_cidade")
+            cur.execute(
+                f"""
+                SELECT
+                    tc.assistencia_centro_trabalho AS ct_codigo,
+                    MAX(UPPER(TRIM(tc.detentor_cidade))) AS cidade_display,
+                    {norm_cid} AS cidade_norm,
+                    COUNT(*) AS qtd
+                FROM public.tb_chamado tc
+                WHERE tc.ft >= (SELECT COALESCE(MAX(ft), CURRENT_DATE) - INTERVAL '60 days' FROM public.tb_chamado)
+                  AND NULLIF(TRIM(tc.detentor_cidade), '') IS NOT NULL
+                  AND {where_sup}
+                GROUP BY tc.assistencia_centro_trabalho, {norm_cid}
+                ORDER BY tc.assistencia_centro_trabalho ASC, qtd DESC;
+                """,
+                tuple(params_sup),
+            )
+            cidades_por_ct: Dict[str, List[str]] = {}
+            for rc in cur.fetchall():
+                ct_c = str(rc.get("ct_codigo") or "").strip()
+                cid_disp = (rc.get("cidade_display") or "").strip()
+                if not ct_c or not cid_disp:
+                    continue
+                lista_c = cidades_por_ct.setdefault(ct_c, [])
+                if cid_disp not in lista_c and len(lista_c) < 40:
+                    lista_c.append(cid_disp)
+
+            for b in bases:
+                din = cidades_por_ct.get(b["ctCodigo"]) or []
+                if din:
+                    b["cidades"] = din
+                elif b.get("cidade"):
+                    b["cidades"] = [b["cidade"]]
+        except Exception:
+            pass
+
+    return {
+        "isSupervisor": True,
+        "isModerador": False,
+        "isCoordenador": False,
+        "idSupervisor": int(sup_id),
+        "isTeste": is_teste,
+        "bases": bases,
+        "ctCodigos": ct_codigos,
+    }
+
+
+def construir_filtro_escopo_supervisor_chamado(
+    cur,
+    sup_id: Optional[int],
+    ct_filtro: Optional[str] = None,
+    alias_c: str = "c",
+    alias_ch: str = "ch",
+    is_supervisor_restricted: bool = True,
+    bases_autorizadas: Optional[List[str]] = None,
+) -> Tuple[str, List[Any]]:
+    """Monta predicado SQL para chamados (c / ch) respeitando Bases ATP e Torres SP."""
+    ct_clean = (ct_filtro or "").strip() or None
+
+    if not is_supervisor_restricted or not sup_id:
+        if ct_clean:
+            return f"{alias_c}.assistencia_centro_trabalho = %s", [ct_clean]
+        return f"COALESCE({alias_c}.assistencia_centro_trabalho, '') <> 'TESTE-SUP17'", []
+
+    if bases_autorizadas is None:
+        cur.execute(
+            """
+            SELECT ct_codigo FROM public.tb_supervisor_base
+            WHERE id_supervisor = %s AND COALESCE(ativo, TRUE) = TRUE
+              AND COALESCE(is_teste, FALSE) = FALSE AND ct_codigo <> 'TESTE-SUP17'
+            """,
+            (sup_id,),
+        )
+        bases_autorizadas = [str(r["ct_codigo"]).strip() for r in cur.fetchall() if r.get("ct_codigo")]
+
+    bases_set = {str(b).strip() for b in bases_autorizadas if b and str(b).strip() != "TESTE-SUP17"}
+    if not bases_set:
+        return "1 = 0", []
+
+    if ct_clean:
+        if ct_clean not in bases_set:
+            return "1 = 0", []
+        if ct_clean == "2791040":
+            return _construir_predicado_sp_torre(int(sup_id), alias_c=alias_c, alias_ch=alias_ch)
+        return f"{alias_c}.assistencia_centro_trabalho = %s", [ct_clean]
+
+    other_cts = sorted(ct for ct in bases_set if ct != "2791040")
+    clauses: List[str] = []
+    params: List[Any] = []
+
+    if other_cts:
+        clauses.append(f"{alias_c}.assistencia_centro_trabalho = ANY(%s)")
+        params.append(other_cts)
+
+    if "2791040" in bases_set:
+        sp_sql, sp_params = _construir_predicado_sp_torre(int(sup_id), alias_c=alias_c, alias_ch=alias_ch)
+        clauses.append(sp_sql)
+        params.extend(sp_params)
+
+    if not clauses:
+        return "1 = 0", []
+    return "(" + " OR ".join(clauses) + ")", params
+
+
+def montar_serie_acumulada_mes(
+    daily_rows: List[Dict[str, Any]],
+    ref_date: Optional[date] = None,
+) -> List[Dict[str, Any]]:
+    """Monta série acumulada diária preenchendo todos os dias (1..N) do mês de referência."""
+    def _pct(num: int, den: int) -> float:
+        return round((num / den) * 100.0, 2) if den > 0 else 0.0
+
+    # Descobre ano/mês alvo pela data de referência ou pela última data observada
+    if isinstance(ref_date, datetime):
+        alvo_date = ref_date.date()
+    elif isinstance(ref_date, date):
+        alvo_date = ref_date
+    else:
+        alvo_date = None
+
+    valid_rows = [r for r in daily_rows if r.get("ft") is not None]
+    if alvo_date is None and valid_rows:
+        last_ft = valid_rows[-1]["ft"]
+        alvo_date = last_ft.date() if isinstance(last_ft, datetime) else last_ft
+    if alvo_date is None:
+        alvo_date = agora_brasilia().date()
+
+    ano_ref, mes_ref = alvo_date.year, alvo_date.month
+    _, last_day = calendar.monthrange(ano_ref, mes_ref)
+
+    by_day: Dict[int, Tuple[int, int]] = {}
+    for r in valid_rows:
+        ft_val = r["ft"]
+        ft_d = ft_val.date() if isinstance(ft_val, datetime) else ft_val
+        if ft_d.year == ano_ref and ft_d.month == mes_ref:
+            d_dia = int(r.get("dentro_dia") or 0)
+            t_dia = int(r.get("total_dia") or 0)
+            prev_d, prev_t = by_day.get(ft_d.day, (0, 0))
+            by_day[ft_d.day] = (prev_d + d_dia, prev_t + t_dia)
+
+    max_data_day = max(by_day.keys(), default=0)
+    serie: List[Dict[str, Any]] = []
+    acum_dentro = 0
+    acum_total = 0
+
+    for day in range(1, last_day + 1):
+        dt_iso = date(ano_ref, mes_ref, day).isoformat()
+        if day in by_day:
+            d_dia, t_dia = by_day[day]
+            acum_dentro += d_dia
+            acum_total += t_dia
+            serie.append({
+                "dia": day,
+                "data": dt_iso,
+                "dentroDia": d_dia,
+                "totalDia": t_dia,
+                "dentroAcum": acum_dentro,
+                "totalAcum": acum_total,
+                "slaAcumulado": _pct(acum_dentro, acum_total) if acum_total > 0 else None,
+            })
+        elif max_data_day > 0 and day < max_data_day and acum_total > 0:
+            serie.append({
+                "dia": day,
+                "data": dt_iso,
+                "dentroDia": 0,
+                "totalDia": 0,
+                "dentroAcum": acum_dentro,
+                "totalAcum": acum_total,
+                "slaAcumulado": _pct(acum_dentro, acum_total),
+            })
+        else:
+            serie.append({
+                "dia": day,
+                "data": dt_iso,
+                "dentroDia": 0,
+                "totalDia": 0,
+                "dentroAcum": None,
+                "totalAcum": None,
+                "slaAcumulado": None,
+            })
+
+    return serie
+
+
+def gerar_dados_sandbox_teste(
+    ct_codigo: Optional[str] = "TESTE-SUP17",
+    segmento: Optional[str] = "Total",
+    cidade: Optional[str] = None,
+    mes_ano: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Retorna massa determinística isolada para homologação do usuário 72916-SUP (TESTE-SUP17)."""
+    rows = [
+        {
+            "ctCodigo": "TESTE-SUP17",
+            "nomeBase": "Base Fictícia Homologação (Testes)",
+            "torreLabel": "Ambiente Sandbox",
+            "cidadeDestaque": "CURITIBA",
+            "dentro": 42,
+            "fora": 3,
+            "total": 45,
+            "slaPct": 93.33,
+            "qtdePp": 1,
+            "pctPp": 2.22,
+            "qtdePerformance": 1,
+            "pctPerformance": 2.22,
+            "qtdeTransferencia": 1,
+            "pctTransferencia": 2.22,
+            "qtdePpPagoBackup": 0,
+            "pctPpPagoBackup": 0.0,
+        },
+        {
+            "ctCodigo": "TESTE-SUP17",
+            "nomeBase": "Base Fictícia Homologação (Testes)",
+            "torreLabel": "Ambiente Sandbox",
+            "cidadeDestaque": "PONTA GROSSA",
+            "dentro": 18,
+            "fora": 1,
+            "total": 19,
+            "slaPct": 94.74,
+            "qtdePp": 1,
+            "pctPp": 5.26,
+            "qtdePerformance": 0,
+            "pctPerformance": 0.0,
+            "qtdeTransferencia": 0,
+            "pctTransferencia": 0.0,
+            "qtdePpPagoBackup": 0,
+            "pctPpPagoBackup": 0.0,
+        },
+    ]
+    if cidade:
+        cid_up = cidade.strip().upper()
+        rows = [r for r in rows if r["cidadeDestaque"].upper() == cid_up]
+
+    dentro = sum(r["dentro"] for r in rows)
+    fora = sum(r["fora"] for r in rows)
+    total = dentro + fora
+    qtde_pp = sum(r["qtdePp"] for r in rows)
+    qtde_perf = sum(r["qtdePerformance"] for r in rows)
+    qtde_transf = sum(r["qtdeTransferencia"] for r in rows)
+    qtde_bkp = sum(r["qtdePpPagoBackup"] for r in rows)
+
+    def _pct(v: int, tot: int) -> float:
+        return round((v / tot) * 100, 2) if tot > 0 else 0.0
+
+    ref_sandbox = agora_brasilia().date()
+    if mes_ano and len(str(mes_ano).strip()) >= 10:
+        try:
+            ref_sandbox = date.fromisoformat(str(mes_ano).strip()[:10])
+        except Exception:
+            pass
+
+    sandbox_rows = [
+        {"ft": date(ref_sandbox.year, ref_sandbox.month, 1), "dentro_dia": 12, "total_dia": 13},
+        {"ft": date(ref_sandbox.year, ref_sandbox.month, 2), "dentro_dia": 18, "total_dia": 19},
+        {"ft": date(ref_sandbox.year, ref_sandbox.month, 3), "dentro_dia": 15, "total_dia": 16},
+        {"ft": date(ref_sandbox.year, ref_sandbox.month, 4), "dentro_dia": 15, "total_dia": 16},
+    ]
+    serie = montar_serie_acumulada_mes(sandbox_rows, ref_date=ref_sandbox)
+
+    return {
+        "isTeste": True,
+        "ctFiltro": ct_codigo or "TESTE-SUP17",
+        "segmento": segmento or "Total",
+        "tabela": rows,
+        "total": {
+            "dentro": dentro,
+            "fora": fora,
+            "total": total,
+            "slaPct": _pct(dentro, total),
+            "qtdePp": qtde_pp,
+            "pctPp": _pct(qtde_pp, total),
+            "qtdePerformance": qtde_perf,
+            "pctPerformance": _pct(qtde_perf, total),
+            "qtdeTransferencia": qtde_transf,
+            "pctTransferencia": _pct(qtde_transf, total),
+            "qtdePpPagoBackup": qtde_bkp,
+            "pctPpPagoBackup": _pct(qtde_bkp, total),
+        },
+        "serieAcumuladaDiaria": serie,
+        "perdasPorPp": {
+            "total": qtde_pp,
+            "itens": [
+                {"localidade": "Capital", "qtde": min(1, qtde_pp), "pct": 50.0 if qtde_pp > 1 else (100.0 if qtde_pp == 1 else 0.0)},
+                {"localidade": "Interior", "qtde": max(0, qtde_pp - 1), "pct": 50.0 if qtde_pp > 1 else 0.0},
+            ],
+        },
+        "perdasPorPerformance": {
+            "total": qtde_perf,
+            "itens": [
+                {"localidade": "Capital", "qtde": qtde_perf, "pct": 100.0 if qtde_perf > 0 else 0.0},
+            ],
+        },
+        "cidadesDisponiveis": ["CURITIBA", "PONTA GROSSA"],
+    }
+
+
+
 

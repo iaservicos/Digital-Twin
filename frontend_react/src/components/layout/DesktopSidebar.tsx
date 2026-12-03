@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -10,11 +10,16 @@ import {
   Moon,
   LogOut,
   Bell,
-  HelpCircle
+  HelpCircle,
+  ChevronRight
 } from 'lucide-react';
-import { useAuthStore } from '../../store/authStore';
+import { useAuthStore, isSupervisorAdminUser } from '../../store/authStore';
 import { useThemeStore } from '../../store/themeStore';
 import { useAlertStore } from '../../store/alertStore';
+import {
+  useSupervisorScopeStore,
+  buildSupervisorCityOptions,
+} from '../../store/supervisorScopeStore';
 import { toTitleCase } from '../../utils/stringFormatters';
 import { getBrilhaLogoFallbackSrc, getBrilhaLogoSrc, isChristmasSeason } from '../../utils/brandLogo';
 
@@ -25,13 +30,38 @@ export const DesktopSidebar: React.FC = () => {
   const { user, logout } = useAuthStore();
   const { theme, setTheme } = useThemeStore();
   const { openDrawer, openHelpCenter, totalNaoLidos } = useAlertStore();
+  const {
+    selectedBase,
+    selectedCidade,
+    contexto,
+    loadingContexto,
+    isSidebarExpanded,
+    fetchContexto,
+    setSelectedBase,
+    setSidebarExpanded,
+    toggleSidebarExpanded,
+    resetScope,
+  } = useSupervisorScopeStore();
 
   const isAdmin = user?.cargo === 'Administrador' || user?.cargo === 'Admin' || user?.cargo === 'Super Administrador' || ['ADMINISTRADOR', 'ADMIN'].includes((user?.role || '').toUpperCase());
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
   const isSupervisor = ['SUPERVISOR', 'ROLE_SUPERVISOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Supervisor' || user?.cargo === 'Supervisor de Campo';
+  const isSupervisorAdmin = isSupervisorAdminUser(user);
   const isGestor = isAdmin || isModerador || isSupervisor;
 
+  useEffect(() => {
+    if (isSupervisorAdmin) {
+      fetchContexto();
+    }
+  }, [isSupervisorAdmin, fetchContexto]);
+
+  const cityOptions = useMemo(
+    () => buildSupervisorCityOptions(contexto?.bases || []),
+    [contexto?.bases]
+  );
+
   const handleLogout = async () => {
+    resetScope();
     await logout();
     navigate('/login');
   };
@@ -89,21 +119,119 @@ export const DesktopSidebar: React.FC = () => {
         {/* 3. Menu de Navegação Vertical */}
         <nav className="space-y-1 2xl:space-y-1.5">
           {/* Dashboard */}
-          <button
-            onClick={() => navigate('/dashboard')}
-            className={`w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/dashboard' || location.pathname === '/'
-              ? 'bg-primary/15 text-primary border border-primary/30 shadow-sm shadow-primary/10'
-              : 'text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover'
-              }`}
-          >
-            <LayoutDashboard
-              size={18}
-              className={
-                location.pathname === '/dashboard' ||
-                  location.pathname === '/' ? 'text-primary' : 'text-light-text-muted dark:text-text-muted'}
-            />
-            <span>Dashboard</span>
-          </button>
+          <div>
+            <button
+              onClick={() => {
+                if (isSupervisorAdmin) {
+                  if (location.pathname !== '/dashboard') {
+                    setSidebarExpanded(true);
+                    navigate('/dashboard');
+                  } else {
+                    toggleSidebarExpanded();
+                  }
+                } else {
+                  navigate('/dashboard');
+                }
+              }}
+              className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/dashboard' || location.pathname === '/'
+                ? 'bg-primary/15 text-primary border border-primary/30 shadow-sm shadow-primary/10'
+                : 'text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover'
+                }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <LayoutDashboard
+                  size={18}
+                  className={
+                    location.pathname === '/dashboard' ||
+                      location.pathname === '/' ? 'text-primary shrink-0' : 'text-light-text-muted dark:text-text-muted shrink-0'}
+                />
+                <span>Dashboard</span>
+              </div>
+              {isSupervisorAdmin && (
+                <ChevronRight
+                  size={14}
+                  className={`shrink-0 transition-transform duration-150 ${isSidebarExpanded ? 'rotate-90 text-primary' : 'opacity-65'}`}
+                />
+              )}
+            </button>
+
+            {/* Submenu inline simplificado exclusivo para Supervisor (ADMINISTRADOR) */}
+            {isSupervisorAdmin && isSidebarExpanded && (
+              <div className="mt-1 ml-4 pl-2.5 border-l border-light-borderStrong/70 dark:border-border/70 space-y-0.5">
+                {/* Item Visão geral com tooltip ao passar o mouse */}
+                <div className="relative group/visao">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedBase(null, null);
+                      if (location.pathname !== '/dashboard') {
+                        navigate('/dashboard');
+                      }
+                    }}
+                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-all cursor-pointer text-left ${
+                      selectedBase === null && !selectedCidade
+                        ? 'bg-primary/15 text-primary font-bold'
+                        : 'text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover font-medium'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        selectedBase === null && !selectedCidade ? 'bg-primary' : 'bg-current opacity-45'
+                      }`}
+                    />
+                    <span className="truncate">Visão geral</span>
+                  </button>
+                  <div
+                    role="tooltip"
+                    className="pointer-events-none opacity-0 group-hover/visao:opacity-100 transition-opacity duration-150 absolute left-2 top-full mt-1 z-50 px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-slate-800 text-white text-[10px] font-medium whitespace-nowrap shadow-lg border border-white/10"
+                  >
+                    Consolidação de todas as bases
+                  </div>
+                </div>
+
+                {/* Lista vertical limpa de Cidades */}
+                <div className="max-h-52 overflow-y-auto scrollbar-subtle space-y-0.5 pr-0.5">
+                  {loadingContexto && cityOptions.length === 0 ? (
+                    <div className="px-2.5 py-1.5 text-[11px] text-light-text-muted dark:text-text-muted">
+                      Carregando...
+                    </div>
+                  ) : (
+                    cityOptions.map((item) => {
+                      const isItemActive =
+                        selectedBase === item.ctCodigo &&
+                        ((!item.cidade && !selectedCidade) ||
+                          (Boolean(item.cidade) &&
+                            selectedCidade?.toUpperCase() === item.cidade?.toUpperCase()));
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => {
+                            setSelectedBase(item.ctCodigo, item.cidade);
+                            if (location.pathname !== '/dashboard') {
+                              navigate('/dashboard');
+                            }
+                          }}
+                          className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-all cursor-pointer text-left ${
+                            isItemActive
+                              ? 'bg-primary/15 text-primary font-bold'
+                              : 'text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover font-medium'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              isItemActive ? 'bg-primary' : 'bg-current opacity-35'
+                            }`}
+                          />
+                          <span className="truncate">{item.displayLabel}</span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Ranking (Somente Supervisores, Moderadores e Administradores) */}
           {isGestor && (
@@ -119,8 +247,8 @@ export const DesktopSidebar: React.FC = () => {
             </button>
           )}
 
-          {/* Supervisão (se Moderador ou Supervisor) */}
-          {(isAdmin || isModerador || isSupervisor) && (
+          {/* Supervisão (Preservada integralmente para Moderadores e Coordenadores; unificada no Dashboard para Supervisor ADMINISTRADOR) */}
+          {(isAdmin || isModerador || isSupervisor) && !isSupervisorAdmin && (
             <button
               onClick={() => navigate('/supervisao')}
               className={`w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/supervisao'

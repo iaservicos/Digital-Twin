@@ -13,6 +13,21 @@ export interface UserProfile {
   localEquipe?: string;
   role?: string;
   fotoPerfil?: string;
+  idSupervisor?: number;
+}
+
+export function isSupervisorAdminUser(user?: UserProfile | null): boolean {
+  if (!user) return false;
+  const roleUpper = (user.role || '').toUpperCase();
+  const cargoUpper = (user.cargo || '').toUpperCase();
+  if (cargoUpper.includes('COORDENADOR')) return false;
+  if (
+    ['MODERADOR', 'ROLE_MODERADOR', 'SUPER_ADMIN'].includes(roleUpper) ||
+    cargoUpper === 'MODERADOR'
+  ) {
+    return false;
+  }
+  return ['ADMINISTRADOR', 'ROLE_ADMIN', 'SUPERVISOR', 'ROLE_SUPERVISOR'].includes(roleUpper);
 }
 
 interface AuthState {
