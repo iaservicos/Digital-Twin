@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { api } from '../../services/api';
 import { format, parseISO } from 'date-fns';
 import { useDashboardCardsData } from '../../hooks/useDashboardCardsData';
-import { useCampanhaStore } from '../../store/campanhaStore';
+import { resolveEffectiveCampanhaMeta, useCampanhaStore } from '../../store/campanhaStore';
 import { SegmentoType } from '../common/SegmentoFilterPill';
 import {
   SlaTotalCard,
@@ -112,23 +112,30 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
     };
   }, []);
 
+  const selectedCampanha = useCampanhaStore((state) => state.selectedCampanha);
+
+  const {
+    campanhaId,
+    dataInicioCampanha,
+    dataFimCampanha,
+    campanhaInfoEfetiva,
+  } = useMemo(
+    () => resolveEffectiveCampanhaMeta(selectedCampanha, campanhaInfo),
+    [selectedCampanha, campanhaInfo]
+  );
+
   const campanhaPeriodoFormatado = useMemo(() => {
-    if (campanhaInfo?.dataInicio && campanhaInfo?.dataFim) {
+    if (dataInicioCampanha && dataFimCampanha) {
       try {
-        const ini = format(parseISO(campanhaInfo.dataInicio), 'dd/MM');
-        const fim = format(parseISO(campanhaInfo.dataFim), 'dd/MM');
+        const ini = format(parseISO(dataInicioCampanha), 'dd/MM');
+        const fim = format(parseISO(dataFimCampanha), 'dd/MM');
         return `${ini} a ${fim}`;
       } catch {
         return '';
       }
     }
     return '';
-  }, [campanhaInfo]);
-
-  const selectedCampanha = useCampanhaStore((state) => state.selectedCampanha);
-  const dataInicioCampanha = campanhaInfo?.dataInicio || selectedCampanha?.dataInicio;
-  const dataFimCampanha = campanhaInfo?.dataFim || selectedCampanha?.dataFim;
-  const campanhaId = (campanhaInfo as any)?.idCampanha || selectedCampanha?.idCampanha;
+  }, [dataInicioCampanha, dataFimCampanha]);
 
   // Hook unificado para os dados dos cards da Supervisão
   const {
@@ -169,8 +176,8 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
   useEffect(() => {
     const hoje = new Date();
     const hojeStr = format(hoje, 'yyyy-MM-dd');
-    const iniCamp = campanhaInfo?.dataInicio || selectedCampanha?.dataInicio;
-    const fimCamp = campanhaInfo?.dataFim || selectedCampanha?.dataFim;
+    const iniCamp = dataInicioCampanha;
+    const fimCamp = dataFimCampanha;
 
     // Se o usuário interagiu manualmente escolhendo uma data:
     if (userSelectedDateRef.current) {
@@ -252,7 +259,7 @@ export const AdminDashboardBento: React.FC<AdminDashboardBentoProps> = ({
         {/* LINHA 1 - COL-SPAN-3: Card Hero Campanha Ativa */}
         <CampanhaAtivaCard
           className="md:col-span-2 xl:col-span-3"
-          campanhaInfo={campanhaInfo}
+          campanhaInfo={campanhaInfoEfetiva}
           campanhaPeriodoFormatado={campanhaPeriodoFormatado}
           selectedMonth={selectedMonth}
           onSelectMonth={setSelectedMonth}

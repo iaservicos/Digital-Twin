@@ -5,8 +5,10 @@ import { api } from '../services/api';
 import { jwtDecode } from 'jwt-decode';
 import { User, Lock, Eye, EyeOff } from 'lucide-react';
 import MatrixBackground from '../components/common/MatrixBackground';
+import { getBrilhaLogoFallbackSrc, getBrilhaLogoSrc, isChristmasSeason } from '../utils/brandLogo';
 
 export default function LoginScreen() {
+  const natalAtivo = isChristmasSeason();
   const navigate = useNavigate();
   const { token, user, setAuth } = useAuthStore();
   const [loading, setLoading] = useState(false);
@@ -93,21 +95,22 @@ export default function LoginScreen() {
 
   return (
     <>
-      {/* Plano de Fundo Matrix Cyber Ciano Procedural */}
-      <MatrixBackground opacity={0.2} fontSize={10} />
+      {/* Plano de Fundo Procedural (Chuva Natalina em dezembro; Matrix Cyber nos demais meses) */}
+      <MatrixBackground opacity={natalAtivo ? 0.45 : 0.2} fontSize={natalAtivo ? 14 : 10} />
 
       <div className="relative z-10 min-h-screen w-full flex flex-col md:flex-row items-center justify-center gap-8 md:gap-12 lg:gap-20 py-12 px-4 sm:px-6 lg:px-8">
 
         {/* Coluna Esquerda: Marca & Logo Brilha+ */}
         <div className="flex flex-col items-center">
           <div className="animate-float flex items-center justify-center relative pt-2 pb-2">
-            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 rounded-full bg-primary/20 blur-2xl z-0 pointer-events-none" />
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[85%] h-24 rounded-full bg-primary/[0.05] blur-3xl z-0 pointer-events-none" />
             <img
-              src="/Logo/brilha-mais-logo-V3.svg"
+              src={getBrilhaLogoSrc('dark')}
               alt="Brilha+ Logo"
               className="w-[220px] sm:w-[280px] md:w-[300px] lg:w-[400px] 2xl:w-[440px] h-auto object-contain relative z-10 drop-shadow-glow-primary select-none pointer-events-none"
               onError={(e) => {
-                (e.target as HTMLImageElement).src = '/Logo/brilha-mais-logo-V3-trimmed.png';
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = getBrilhaLogoFallbackSrc('dark', true);
               }}
             />
           </div>

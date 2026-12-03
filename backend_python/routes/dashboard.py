@@ -14,7 +14,7 @@ try:
         resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
         resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
         agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
-        sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413
+        sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia
     )
     from routes.export_ranking_helper import gerar_workbook_ranking_xlsx
 except ImportError:
@@ -27,7 +27,7 @@ except ImportError:
             resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
             resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
             agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
-            sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413
+            sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia
         )
         from backend_python.routes.export_ranking_helper import gerar_workbook_ranking_xlsx
     except ImportError:
@@ -39,7 +39,7 @@ except ImportError:
             resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
             resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
             agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
-            sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413
+            sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia
         )
         from api.routes.export_ranking_helper import gerar_workbook_ranking_xlsx
 
@@ -567,7 +567,7 @@ def export_ranking_xlsx(
         elegiveis_recorte = [t for t in recorte if t["elegivel"]]
 
         periodo_label = formatar_label_mes(data_ref)
-        data_emissao_str = datetime.now().strftime("%d/%m/%Y às %H:%M")
+        data_emissao_str = agora_brasilia().strftime("%d/%m/%Y às %H:%M")
 
         # 5. Construção da Planilha Excel com capa 'Resumo' e abas individuais por coordenador
         try:
@@ -1296,7 +1296,7 @@ def get_tecnico_sla_segmentos(
             cur.execute("""
                 SELECT DISTINCT ct_codigo 
                 FROM tb_base_atp 
-                WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP')
+                WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP', 'POSITIVO')
                   AND COALESCE(ativa, true) = true
                   AND ct_codigo IS NOT NULL;
             """)
@@ -1503,6 +1503,13 @@ def get_tecnico_sla_segmentos(
 
         pts_equipe = _calc_pts(res_equipe["total"]["sla"])
         pts_indiv = _calc_pts(res_indiv["total"]["sla"])
+
+        if id_tecnico > 0 and res_indiv["total"]["totalChamados"] > 0 and res_equipe["total"]["totalChamados"] == 0:
+            logger.warning(
+                "Inconsistência SLA Equipe DF/Nacional: técnico %s (%s) com %s atendimentos individuais, "
+                "mas 0 chamados encontrados para ct_list=%s no período (%s a %s).",
+                id_tecnico, nome_tec, res_indiv["total"]["totalChamados"], ct_list, d_ini, d_fim
+            )
 
         # Bloco raiz retornado: por padrão exibe equipe (ou individual se mode == 'individual')
         bloco_raiz = res_indiv if mode_str == 'individual' else res_equipe
@@ -1816,8 +1823,8 @@ def get_tecnico_pecas_distribuicao(
                 ch_conds.append("1=0")
                 pecas_conds.append("1=0")
         else:
-            ch_conds.append("c.assistencia_centro_trabalho IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP') AND COALESCE(ativa, true) = true)")
-            pecas_conds.append("COALESCE(p.ct, ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho) IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP') AND COALESCE(ativa, true) = true)")
+            ch_conds.append("c.assistencia_centro_trabalho IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP', 'POSITIVO') AND COALESCE(ativa, true) = true)")
+            pecas_conds.append("COALESCE(p.ct, ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho) IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP', 'POSITIVO') AND COALESCE(ativa, true) = true)")
 
         # Total de chamados atendidos na Base DL (tb_chamado) e chamados computacionais (sem Urnas e sem Prodesp)
         cur.execute(f"""
@@ -1929,7 +1936,7 @@ def get_tecnico_pecas_distribuicao(
             else:
                 pecas_real_conds.append("""COALESCE(ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho) IN (
                     SELECT ct_codigo FROM tb_base_atp 
-                    WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP')
+                    WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP', 'POSITIVO')
                       AND COALESCE(ativa, true) = true
                 )""")
 

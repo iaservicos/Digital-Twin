@@ -289,7 +289,7 @@ export default function SettingsScreen() {
   } = useSyncStore();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const isModerador = user?.role === 'MODERADOR' || user?.cargo === 'Moderador';
+  const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
 
   // Estados de Navegação (Databricks é sempre o canal principal de ingestão)
   const defaultTab: TabType = isModerador ? 'UPLOADS' : 'TECNICOS';
@@ -582,48 +582,50 @@ export default function SettingsScreen() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16 animate-in fade-in duration-300">
 
-      {/* Header Enxuto do Painel do Moderador / Supervisor */}
+      {/* Header Contextual do Painel */}
       <BentoCard className="p-6 sm:p-8 shadow-xl space-y-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent-teal/10 border border-accent-teal/30 text-accent-teal text-xs font-semibold">
-              <ShieldCheck size={14} />
-              {isModerador ? 'Painel do Moderador' : 'Painel de Gestão'}
+              {activeTab === 'TECNICOS' ? <Users size={14} /> : <ShieldCheck size={14} />}
+              {activeTab === 'TECNICOS'
+                ? 'Gestão de Equipe'
+                : isModerador
+                  ? 'Painel do Moderador'
+                  : 'Painel de Gestão'}
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-light-text-main dark:text-text-main tracking-tight">
-              {isModerador ? 'Gestão Operacional & Ingestão' : 'Gestão de Colaboradores'}
+              {activeTab === 'TECNICOS'
+                ? 'Gestão de Usuários'
+                : activeTab === 'CAMPANHA'
+                  ? 'Gestão de Campanha'
+                  : activeTab === 'ACESSO'
+                    ? 'Controle de Acessos'
+                    : 'Gestão Operacional & Ingestão'}
             </h1>
-            <p className="text-light-text-muted dark:text-text-muted text-xs sm:text-sm max-w-2xl">
-              {isModerador
-                ? 'Sincronize os dados da campanha Brilha+ diretamente pelo Databricks (canal principal) e gerencie usuários, ciclos e acessos.'
-                : 'Consulte, crie e administre os acessos e bases dos colaboradores da sua equipe.'}
-            </p>
+            {activeTab !== 'TECNICOS' && activeTab !== 'ACESSO' && (
+              <p className="text-light-text-muted dark:text-text-muted text-xs sm:text-sm max-w-2xl">
+                {activeTab === 'CAMPANHA'
+                  ? 'Configure ciclos vigentes, metas e regras de elegibilidade da campanha Brilha+.'
+                  : 'Sincronize os dados da campanha Brilha+ diretamente pelo Databricks (canal principal) e gerencie atualizações do painel.'}
+              </p>
+            )}
           </div>
-
-          {/* Botão Auxiliar de Recálculo Rápido (Apenas Moderador) */}
-          {isModerador && (
-            <div className="flex items-center shrink-0">
-              <Button
-                variant="neon"
-                size="sm"
-                onClick={handleRecalcularCampanha}
-                disabled={recalculating}
-                icon={<BarChart3 size={15} className={`text-accent-teal ${recalculating ? 'animate-pulse' : ''}`} />}
-                className="text-xs"
-                title="Executa o motor analítico e atualiza a campanha."
-              >
-                {recalculating ? 'Atualizando Campanha...' : 'Atualizar Campanha'}
-              </Button>
-            </div>
-          )}
         </div>
 
-        {/* Abas Principais Roláveis Suavemente no Mobile */}
-        <div className="flex items-center gap-2 p-1.5 glass-bento border rounded-2xl w-full sm:w-fit overflow-x-auto scrollbar-subtle flex-nowrap max-w-full">
-          {isModerador && (
+        {/* Abas Principais (exibidas apenas quando há múltiplas abas para o perfil) */}
+        {isModerador && (
+          <div
+            role="tablist"
+            aria-label="Seções de configuração"
+            className="flex items-center gap-2 p-1.5 glass-bento border rounded-2xl w-full sm:w-fit overflow-x-auto scrollbar-subtle flex-nowrap max-w-full"
+          >
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'UPLOADS'}
               onClick={() => handleTabChange('UPLOADS')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs sm:text-sm border transition-all cursor-pointer shrink-0 whitespace-nowrap ${activeTab === 'UPLOADS'
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs sm:text-sm border transition-all cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${activeTab === 'UPLOADS'
                 ? 'bg-primary text-slate-950 border-primary shadow-md shadow-primary/20'
                 : 'border-transparent text-light-text-muted dark:text-text-muted hover:border-light-borderHover dark:hover:border-borderHover hover:bg-light-buttonBgHover dark:hover:bg-buttonBgHover hover:text-light-textHover dark:hover:text-textHover'
                 }`}
@@ -631,21 +633,25 @@ export default function SettingsScreen() {
               <DatabaseZap size={16} />
               Ingestão de Dados
             </button>
-          )}
-          <button
-            onClick={() => handleTabChange('TECNICOS')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs sm:text-sm border transition-all cursor-pointer shrink-0 whitespace-nowrap ${activeTab === 'TECNICOS'
-              ? 'bg-primary text-slate-950 border-primary shadow-md shadow-primary/20'
-              : 'border-transparent text-light-text-muted dark:text-text-muted hover:border-light-borderHover dark:hover:border-borderHover hover:bg-light-buttonBgHover dark:hover:bg-buttonBgHover hover:text-light-textHover dark:hover:text-textHover'
-              }`}
-          >
-            <Users size={16} />
-            Gestão de Usuários
-          </button>
-          {isModerador && (
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'TECNICOS'}
+              onClick={() => handleTabChange('TECNICOS')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs sm:text-sm border transition-all cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${activeTab === 'TECNICOS'
+                ? 'bg-primary text-slate-950 border-primary shadow-md shadow-primary/20'
+                : 'border-transparent text-light-text-muted dark:text-text-muted hover:border-light-borderHover dark:hover:border-borderHover hover:bg-light-buttonBgHover dark:hover:bg-buttonBgHover hover:text-light-textHover dark:hover:text-textHover'
+                }`}
+            >
+              <Users size={16} />
+              Gestão de Usuários
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'CAMPANHA'}
               onClick={() => handleTabChange('CAMPANHA')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs sm:text-sm border transition-all cursor-pointer shrink-0 whitespace-nowrap ${activeTab === 'CAMPANHA'
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs sm:text-sm border transition-all cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${activeTab === 'CAMPANHA'
                 ? 'bg-primary text-slate-950 border-primary shadow-md shadow-primary/20'
                 : 'border-transparent text-light-text-muted dark:text-text-muted hover:border-light-borderHover dark:hover:border-borderHover hover:bg-light-buttonBgHover dark:hover:bg-buttonBgHover hover:text-light-textHover dark:hover:text-textHover'
                 }`}
@@ -653,11 +659,12 @@ export default function SettingsScreen() {
               <ShieldCheck size={16} />
               Gestão de Campanha
             </button>
-          )}
-          {isModerador && (
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'ACESSO'}
               onClick={() => handleTabChange('ACESSO')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs sm:text-sm border transition-all cursor-pointer shrink-0 whitespace-nowrap ${activeTab === 'ACESSO'
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs sm:text-sm border transition-all cursor-pointer shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${activeTab === 'ACESSO'
                 ? 'bg-primary text-slate-950 border-primary shadow-md shadow-primary/20'
                 : 'border-transparent text-light-text-muted dark:text-text-muted hover:border-light-borderHover dark:hover:border-borderHover hover:bg-light-buttonBgHover dark:hover:bg-buttonBgHover hover:text-light-textHover dark:hover:text-textHover'
                 }`}
@@ -665,8 +672,8 @@ export default function SettingsScreen() {
               <Activity size={16} />
               Controle de Acessos
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </BentoCard>
 
       {/* Conteúdo das Abas */}
@@ -917,6 +924,19 @@ export default function SettingsScreen() {
                       title="Rotina Semanal: Reingesta a campanha inteira no Postgres e recalcula todas as pontuações"
                     >
                       {tracker.status === 'processing' ? 'Sincronizando...' : 'Sincronizar'}
+                    </Button>
+
+                    {/* Botão 3: Recálculo rápido de KPIs (exclusivo da área de ingestão/cálculo) */}
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      onClick={handleRecalcularCampanha}
+                      disabled={recalculating || tracker.status === 'processing'}
+                      icon={<BarChart3 size={16} className={`text-accent-teal ${recalculating ? 'animate-pulse' : ''}`} />}
+                      className="text-xs sm:text-sm px-4 py-2.5 border border-light-border dark:border-white/10"
+                      title="Executa apenas o recálculo analítico de KPIs da campanha ativa"
+                    >
+                      {recalculating ? 'Recalculando...' : 'Recalcular KPIs'}
                     </Button>
                   </div>
                 </div>

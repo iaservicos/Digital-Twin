@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '../store/authStore';
 
-// Tempo de inatividade limite: 3 minutos (180.000 ms)
-const INACTIVITY_TIMEOUT_MS = 3 * 60 * 1000;
+// Tempo de inatividade limite: 15 minutos (900.000 ms)
+const INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;
 // Intervalo de verificação periódica do temporizador: 5 segundos
 const CHECK_INTERVAL_MS = 5000;
 // Throttle de atualização de eventos para poupar CPU: 1 segundo
@@ -11,7 +11,7 @@ const THROTTLE_MS = 1000;
 
 /**
  * Hook global para monitoramento de inatividade do usuário.
- * Após 3 minutos sem interação (mouse, teclado, touch, scroll),
+ * Após 15 minutos sem interação (mouse, teclado, touch, scroll),
  * desloga automaticamente o usuário, notifica via toast e redireciona ao login.
  */
 export function useInactivityTimeout() {
@@ -66,7 +66,7 @@ export function useInactivityTimeout() {
         
         // Exibe aviso claro para o usuário
         toast.error(
-          'Sua sessão expirou após 3 minutos de inatividade por motivos de segurança. Faça login novamente.',
+          'Sua sessão expirou após 15 minutos de inatividade por motivos de segurança. Faça login novamente.',
           {
             id: 'inactivity-timeout-toast',
             duration: 8000

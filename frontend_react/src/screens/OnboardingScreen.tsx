@@ -1,7 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
+import { useThemeStore } from '../store/themeStore';
 import { api } from '../services/api';
+import { getBrilhaLogoFallbackSrc, getBrilhaLogoSrc, isChristmasSeason } from '../utils/brandLogo';
 import { 
   Target, 
   Trophy, 
@@ -25,6 +27,8 @@ import MatrixBackground from '../components/common/MatrixBackground';
 export default function OnboardingScreen() {
   const navigate = useNavigate();
   const { user, updateUser, logout } = useAuthStore();
+  const { theme } = useThemeStore();
+  const natalAtivo = isChristmasSeason();
   const [step, setStep] = useState(0);
 
   // States para redefinição de senha
@@ -102,8 +106,8 @@ export default function OnboardingScreen() {
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-light-background dark:bg-background text-light-text-main dark:text-text-main p-4 sm:p-6 overflow-x-hidden relative font-sans">
-      {/* Fundo Matrix Cibernético sutil */}
-      <MatrixBackground opacity={0.15} fontSize={11} />
+      {/* Fundo Procedural (Chuva Natalina em dezembro; Matrix Cyber nos demais meses) */}
+      <MatrixBackground opacity={natalAtivo ? 0.12 : 0.15} fontSize={natalAtivo ? 13 : 11} />
 
       {/* Glows de ambientação nas extremidades */}
       <div className="absolute top-[-10%] left-[-10%] w-96 h-96 bg-primary/20 rounded-full blur-[120px] pointer-events-none" />
@@ -148,11 +152,12 @@ export default function OnboardingScreen() {
 
             <div className="flex justify-center mb-4">
               <img
-                src="/Logo/brilha-mais-logo-V3.svg"
+                src={getBrilhaLogoSrc(theme)}
                 alt="Brilha+ Logo"
                 className="w-48 sm:w-64 h-auto object-contain drop-shadow-glow-primary"
                 onError={(e) => {
-                  (e.target as HTMLImageElement).src = '/Logo/brilha-mais-logo-V3-trimmed.png';
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = getBrilhaLogoFallbackSrc(theme, true);
                 }}
               />
             </div>

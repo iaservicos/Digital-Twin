@@ -1,6 +1,9 @@
+from datetime import datetime, timedelta, timezone
+import functools
 import io
 import re
-from typing import Any, Dict, List, Set, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 
 NAVY_HEADER = "0B192C"
@@ -19,6 +22,140 @@ BLUE_ACCENT = "1D4ED8"
 LIGHT_TEXT = "E0F2FE"
 MUTED_TEXT = "475569"
 DARK_TEXT = "0F172A"
+HEADER_LOGO_ROW_HEIGHT_PT = 44.0
+
+
+def _is_dezembro_brasilia(agora: Optional[datetime] = None) -> bool:
+    """Retorna True exclusivamente em dezembro (fuso de Brasília) para tema natalino automático."""
+    if agora is None:
+        try:
+            from zoneinfo import ZoneInfo
+
+            tz = ZoneInfo("America/Sao_Paulo")
+        except Exception:
+            tz = timezone(timedelta(hours=-3))
+        agora = datetime.now(tz)
+    return agora.month == 12
+
+
+def _localizar_logo_cabecalho(natal: Optional[bool] = None) -> Optional[Path]:
+    """Localiza o PNG oficial da marca Brilha+ (ou edição natalina em dezembro) no bundle da API ou frontend."""
+    if natal is None:
+        natal = _is_dezembro_brasilia()
+    base_dir = Path(__file__).resolve().parent
+    diretorios = (
+        base_dir.parent / "assets",
+        base_dir.parents[1] / "frontend_react" / "public" / "Logo",
+        base_dir.parents[2] / "frontend_react" / "public" / "Logo",
+    )
+    nomes = (
+        ("brilha-mais-logo-V3-natal.png", "brilha-mais-logo-V3-trimmed.png")
+        if natal
+        else ("brilha-mais-logo-V3-trimmed.png",)
+    )
+    for nome_arquivo in nomes:
+        for pasta in diretorios:
+            caminho = pasta / nome_arquivo
+            if caminho.is_file():
+                return caminho
+    return None
+
+
+@functools.lru_cache(maxsize=2)
+def _carregar_logo_cabecalho_por_modo(natal: bool) -> Optional[Tuple[bytes, int, int]]:
+    """Carrega e redimensiona em alta resolução o PNG do logo para o cabeçalho Excel."""
+    logo_path = _localizar_logo_cabecalho(natal=natal)
+    if not logo_path:
+        return None
+    try:
+        from PIL import Image as PILImage
+
+        with PILImage.open(logo_path) as im:
+            im_rgba = im.convert("RGBA")
+            w_orig, h_orig = im_rgba.size
+            if w_orig <= 0 or h_orig <= 0:
+                return None
+            aspect = w_orig / float(h_orig)
+            is_natal_asset = "natal" in logo_path.name
+            disp_h = 46 if is_natal_asset else 36
+            disp_w = max(1, round(disp_h * aspect))
+            raster_h = 115 if is_natal_asset else 90
+            raster_w = max(1, round(raster_h * aspect))
+            resample = PILImage.Resampling.LANCZOS if hasattr(PILImage, "Resampling") else PILImage.LANCZOS
+            resized = im_rgba.resize((raster_w, raster_h), resample)
+            buf = io.BytesIO()
+            resized.save(buf, format="PNG")
+            return buf.getvalue(), disp_w, disp_h
+    except Exception:
+        return None
+
+
+def _carregar_logo_cabecalho() -> Optional[Tuple[bytes, int, int]]:
+    """Seleciona dinamicamente o logo oficial (ou natalino apenas em dezembro)."""
+    return _carregar_logo_cabecalho_por_modo(_is_dezembro_brasilia())
+
+
+def _inserir_logo_cabecalho(
+    ws,
+    col_ini_idx: int,
+    col_fim_idx: int,
+    row_idx: int,
+    fallback_cell: str,
+    row_height_pt: float = HEADER_LOGO_ROW_HEIGHT_PT,
+) -> bool:
+    """Centraliza a imagem do logo oficial no banner escuro; aplica texto simples apenas em fallback."""
+    logo_info = _carregar_logo_cabecalho()
+    if not logo_info:
+        ws[fallback_cell] = "PROGRAMA BRILHA+"
+        return False
+
+    from openpyxl.drawing.image import Image as XLImage
+    from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
+    from openpyxl.drawing.xdr import XDRPositiveSize2D
+    from openpyxl.utils import get_column_letter
+    from openpyxl.utils.units import pixels_to_EMU
+
+    logo_bytes, disp_w, disp_h = logo_info
+
+    col_widths_px: List[Tuple[int, float]] = []
+    for c_idx in range(col_ini_idx, col_fim_idx + 1):
+        w_chars = float(ws.column_dimensions[get_column_letter(c_idx)].width or 11.0)
+        col_widths_px.append((c_idx, max(12.0, w_chars * 7.0 + 5.0)))
+
+    total_band_px = sum(w for _, w in col_widths_px)
+    target_left_px = max(0.0, (total_band_px - disp_w) / 2.0)
+
+    acum = 0.0
+    anchor_col_1idx = col_ini_idx
+    col_off_px = 0
+    for c_idx, c_px in col_widths_px:
+        if acum + c_px > target_left_px:
+            anchor_col_1idx = c_idx
+            col_off_px = int(round(max(0.0, target_left_px - acum)))
+            break
+        acum += c_px
+
+    row_px = row_height_pt * (96.0 / 72.0)
+    row_off_px = int(round(max(0.0, (row_px - disp_h) / 2.0)))
+
+    img = XLImage(io.BytesIO(logo_bytes))
+    img.width = disp_w
+    img.height = disp_h
+    img.anchor = OneCellAnchor(
+        _from=AnchorMarker(
+            col=anchor_col_1idx - 1,
+            colOff=pixels_to_EMU(col_off_px),
+            row=row_idx - 1,
+            rowOff=pixels_to_EMU(row_off_px),
+        ),
+        ext=XDRPositiveSize2D(
+            cx=pixels_to_EMU(disp_w),
+            cy=pixels_to_EMU(disp_h),
+        ),
+    )
+    ws.add_image(img)
+    ws[fallback_cell] = None
+    return True
 
 
 def sanitizar_nome_aba_coordenador(supervisor_nome: str, nomes_usados_lower: Set[str]) -> str:
@@ -95,13 +232,13 @@ def _preencher_aba_dados(
     total_premio = sum(float(t.get("premio") or 0.0) for t in eleg_list)
     media_pts = (sum(float(t.get("pontosTotal") or 0.0) for t in eleg_list) / total_eleg) if total_eleg > 0 else 0.0
 
-    # Linha 1: Título Principal
+    # Linha 1: Banner exclusivo com Logo Oficial Programa Brilha+
     ws.merge_cells(f'A1:{last_col_letter}1')
-    ws['A1'] = "PROGRAMA BRILHA+ • RELATÓRIO OFICIAL DE RESULTADOS DA CAMPANHA"
+    ws['A1'] = None
     ws['A1'].font = Font(name='Calibri', size=14, bold=True, color=WHITE)
     ws['A1'].fill = PatternFill(start_color=NAVY_HEADER, end_color=NAVY_HEADER, fill_type='solid')
     ws['A1'].alignment = Alignment(horizontal='center', vertical='center')
-    ws.row_dimensions[1].height = 34
+    ws.row_dimensions[1].height = HEADER_LOGO_ROW_HEIGHT_PT
 
     # Linha 2: Período e Data de Emissão
     ws.merge_cells(f'A2:{last_col_letter}2')
@@ -252,6 +389,8 @@ def _preencher_aba_dados(
                 max_len = len(val_str)
         ws.column_dimensions[col_letter].width = max(max_len + 4, min_widths.get(col_idx, 11))
 
+    _inserir_logo_cabecalho(ws, 1, last_col_idx, 1, "A1", HEADER_LOGO_ROW_HEIGHT_PT)
+
     return last_data_row
 
 
@@ -291,16 +430,17 @@ def _construir_aba_resumo(
         ws.column_dimensions[col].width = w
 
     ws.row_dimensions[1].height = 12
-    ws.row_dimensions[2].height = 34
+    ws.row_dimensions[2].height = HEADER_LOGO_ROW_HEIGHT_PT
     ws.row_dimensions[3].height = 22
     ws.row_dimensions[4].height = 20
     ws.row_dimensions[5].height = 12
 
     ws.merge_cells("B2:J2")
-    ws["B2"] = f"PROGRAMA BRILHA+  •  CAPA EXECUTIVA — RESULTADO {periodo_label.upper()}"
+    ws["B2"] = None
     ws["B2"].font = Font(name="Calibri", size=15, bold=True, color=WHITE)
     ws["B2"].fill = PatternFill("solid", fgColor=NAVY_HEADER)
-    ws["B2"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws["B2"].alignment = Alignment(horizontal="center", vertical="center")
+    _inserir_logo_cabecalho(ws, 2, 10, 2, "B2", HEADER_LOGO_ROW_HEIGHT_PT)
 
     ws.merge_cells("B3:J3")
     ws["B3"] = f"Período de Apuração: {periodo_label}   |   Data de Emissão: {data_emissao_str}   |   Ambiente: Auditoria Oficial Digital Twin"

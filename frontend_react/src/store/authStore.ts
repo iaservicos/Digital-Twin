@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { jwtDecode } from 'jwt-decode';
 import * as SecureStore from '../utils/secureStore';
 import { getBaseURL } from '../services/api';
+import { useCampanhaStore } from './campanhaStore';
+import { useAlertStore } from './alertStore';
 
 export interface UserProfile {
   matricula: string;
@@ -38,6 +40,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (idSessao) {
         await SecureStore.setItemAsync('brilhamais_session_id', idSessao);
       }
+      useCampanhaStore.getState().resetCampanhaSelection();
+      useAlertStore.getState().resetAlertSession();
       set({ token, user, idSessao: idSessao || null, isLoading: false });
     } catch (error) {
       console.error('Erro ao salvar no SecureStore:', error);
@@ -84,6 +88,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await SecureStore.deleteItemAsync('brilhamais_token');
       await SecureStore.deleteItemAsync('brilhamais_user');
       await SecureStore.deleteItemAsync('brilhamais_session_id');
+      useCampanhaStore.getState().resetCampanhaSelection();
+      useAlertStore.getState().resetAlertSession();
       set({ token: null, user: null, idSessao: null, isLoading: false });
     } catch (error) {
       console.error('Erro ao deletar do SecureStore:', error);
@@ -95,6 +101,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await SecureStore.deleteItemAsync('brilhamais_token');
       await SecureStore.deleteItemAsync('brilhamais_user');
       await SecureStore.deleteItemAsync('brilhamais_session_id');
+      useCampanhaStore.getState().resetCampanhaSelection();
+      useAlertStore.getState().resetAlertSession();
       set({ token: null, user: null, idSessao: null, isLoading: false });
     } catch (error) {
       console.error('Erro ao verificar/limpar sessão:', error);

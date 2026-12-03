@@ -2,7 +2,12 @@ import logging
 import re
 import calendar
 from typing import Optional, List, Dict, Any, Tuple
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:
+    ZoneInfo = None  # pragma: no cover
 
 try:
     from backend_python.core.database import get_db_cursor
@@ -13,6 +18,19 @@ except ImportError:
         from api.core.database import get_db_cursor
 
 logger = logging.getLogger(__name__)
+
+_BRT_FALLBACK = timezone(timedelta(hours=-3))
+
+
+def agora_brasilia() -> datetime:
+    """Retorna a data e hora atual no fuso horário oficial de Brasília (UTC-3)."""
+    if ZoneInfo is not None:
+        try:
+            return datetime.now(ZoneInfo("America/Sao_Paulo"))
+        except Exception:
+            pass
+    return datetime.now(timezone.utc).astimezone(_BRT_FALLBACK)
+
 
 MESES_NOMES = {
     1: "Janeiro", 2: "Fevereiro", 3: "Março", 4: "Abril",
@@ -377,7 +395,7 @@ def resolver_ct_codigos_perdas(cur, equipe_input: Any = None, id_tecnico: int = 
     cur.execute("""
         SELECT DISTINCT ct_codigo 
         FROM tb_base_atp 
-        WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP')
+        WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP', 'POSITIVO')
           AND COALESCE(ativa, true) = true
           AND ct_codigo IS NOT NULL;
     """)
@@ -685,7 +703,7 @@ def aplicar_escopo_reincidentes(
             else:
                 where_conds.append("1=0")
     else:
-        where_conds.append("r.ct_anterior IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP') AND COALESCE(ativa, true) = true)")
+        where_conds.append("r.ct_anterior IN (SELECT ct_codigo FROM tb_base_atp WHERE tipo_atp IN ('FILIAL SP', 'FILIAL MG', 'PRÓPRIA SEM SP', 'POSITIVO') AND COALESCE(ativa, true) = true)")
 
 
 REGEX_PECAS_ESTRUTURAIS_NAO_ELEGIVEIS = (

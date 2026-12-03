@@ -1,28 +1,29 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
-import { 
-  Users, 
-  Activity, 
-  Clock, 
-  ShieldCheck, 
-  Search, 
-  RefreshCw, 
-  Laptop, 
-  Smartphone, 
-  Tablet, 
-  Globe, 
-  Calendar, 
-  Filter, 
-  ChevronLeft, 
-  ChevronRight, 
-  Loader2, 
+import {
+  Users,
+  Activity,
+  Clock,
+  ShieldCheck,
+  Search,
+  RefreshCw,
+  Laptop,
+  Smartphone,
+  Tablet,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
   AlertTriangle,
   ChevronDown,
-  Check
+  FileText,
+  SlidersHorizontal,
+  RotateCcw,
+  X,
 } from 'lucide-react';
 import { BentoCard } from '../ui/BentoCard';
 import { Button } from '../ui/Button';
+import ModalRelatorioAcessosTecnicos from './ModalRelatorioAcessosTecnicos';
 
 interface SessaoItem {
   idSessao: string;
@@ -48,6 +49,7 @@ interface AuditoriaResponse {
     usuariosUnicos: number;
     tempoMedioSegundos: number;
   };
+  cargosDisponiveis?: string[];
   pagination: {
     page: number;
     pageSize: number;
@@ -57,77 +59,146 @@ interface AuditoriaResponse {
   sessoes: SessaoItem[];
 }
 
+type PeriodoFiltro = 'HOJE' | '7DIAS' | 'MES' | 'TODOS' | 'CUSTOM';
+
+const formatLocalYMD = (d: Date): string => {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+const PERIODO_OPTIONS: { value: PeriodoFiltro; label: string }[] = [
+  { value: 'HOJE', label: 'Hoje' },
+  { value: '7DIAS', label: '7 Dias' },
+  { value: 'MES', label: 'Mês' },
+  { value: 'TODOS', label: 'Todos' },
+  { value: 'CUSTOM', label: 'Personalizado' },
+];
+
+const STATUS_OPTIONS = [
+  { value: 'TODOS', label: 'Todos os Status', dot: 'bg-primary' },
+  { value: 'ONLINE', label: 'Apenas Online', dot: 'bg-emerald-500' },
+  { value: 'ENCERRADA', label: 'Finalizadas', dot: 'bg-slate-400' },
+  { value: 'EXPIRADA', label: 'Expiradas / Inativas', dot: 'bg-amber-500' },
+];
+
+const PERFIL_OPTIONS = [
+  { value: 'TODOS', label: 'Todos os Perfis' },
+  { value: 'PADRAO', label: 'Técnico (PADRAO)' },
+  { value: 'ADMINISTRADOR', label: 'Supervisor / Admin (ADMINISTRADOR)' },
+  { value: 'MODERADOR', label: 'Moderador (MODERADOR)' },
+];
+
 export default function ControleAcessoManager() {
   const { user } = useAuthStore();
-  const isModerador = user?.role === 'MODERADOR' || user?.cargo === 'Moderador';
+  const isModerador =
+    ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) ||
+    user?.cargo === 'Moderador';
 
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<AuditoriaResponse | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFiltro, setStatusFiltro] = useState('TODOS');
-  const [isStatusDropdownOpen, setIsStatusDropdownOpen] = useState(false);
-  const [periodoFiltro, setPeriodoFiltro] = useState<'HOJE' | '7DIAS' | 'MES' | 'TODOS'>('HOJE');
+  const [perfilFiltro, setPerfilFiltro] = useState('TODOS');
+  const [cargoFiltro, setCargoFiltro] = useState('TODOS');
+  const [periodoFiltro, setPeriodoFiltro] = useState<PeriodoFiltro>('HOJE');
+  const [dataInicioCustom, setDataInicioCustom] = useState<string>(() => formatLocalYMD(new Date()));
+  const [dataFimCustom, setDataFimCustom] = useState<string>(() => formatLocalYMD(new Date()));
+
+  const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [isRelatorioAcessosOpen, setIsRelatorioAcessosOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
+
+  const actionsBtnRef = useRef<HTMLButtonElement | null>(null);
+  const lastSearchRef = useRef<string>('');
   const PAGE_SIZE = 15;
 
-  const statusOptions = [
-    { value: 'TODOS', label: 'Todos os Status', dot: 'bg-primary' },
-    { value: 'ONLINE', label: 'Apenas Online', dot: 'bg-emerald-400 animate-pulse' },
-    { value: 'ENCERRADA', label: 'Finalizadas', dot: 'bg-slate-400' },
-    { value: 'EXPIRADA', label: 'Expiradas / Inativas', dot: 'bg-amber-400' },
-  ];
+  useEffect(() => {
+    if (!isActionsMenuOpen && !isFiltersOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsActionsMenuOpen(false);
+        setIsFiltersOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isActionsMenuOpen, isFiltersOpen]);
 
-  // Carrega os dados de auditoria
-  const fetchAuditoria = async () => {
+  const computePeriodRange = useCallback((): { dataInicio?: string; dataFim?: string } => {
+    const hoje = new Date();
+    const hojeYmd = formatLocalYMD(hoje);
+
+    if (periodoFiltro === 'HOJE') {
+      return { dataInicio: hojeYmd, dataFim: hojeYmd };
+    }
+    if (periodoFiltro === '7DIAS') {
+      const d7 = new Date(hoje);
+      d7.setDate(d7.getDate() - 6);
+      return { dataInicio: formatLocalYMD(d7), dataFim: hojeYmd };
+    }
+    if (periodoFiltro === 'MES') {
+      const primeiroDia = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+      return { dataInicio: formatLocalYMD(primeiroDia), dataFim: hojeYmd };
+    }
+    if (periodoFiltro === 'CUSTOM') {
+      return {
+        dataInicio: dataInicioCustom || undefined,
+        dataFim: dataFimCustom || undefined,
+      };
+    }
+    return {};
+  }, [periodoFiltro, dataInicioCustom, dataFimCustom]);
+
+  const fetchAuditoria = useCallback(async () => {
+    if (!isModerador) return;
     try {
       setLoading(true);
-
-      let dataInicio: string | undefined;
-      const hoje = new Date();
-      if (periodoFiltro === 'HOJE') {
-        dataInicio = hoje.toISOString().split('T')[0];
-      } else if (periodoFiltro === '7DIAS') {
-        const d7 = new Date();
-        d7.setDate(d7.getDate() - 7);
-        dataInicio = d7.toISOString().split('T')[0];
-      } else if (periodoFiltro === 'MES') {
-        const primeiroDia = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
-        dataInicio = primeiroDia.toISOString().split('T')[0];
-      }
-
-      const params: any = {
+      const { dataInicio, dataFim } = computePeriodRange();
+      const params: Record<string, any> = {
         page: currentPage,
         pageSize: PAGE_SIZE,
         statusFiltro: statusFiltro !== 'TODOS' ? statusFiltro : undefined,
+        perfilFiltro: perfilFiltro !== 'TODOS' ? perfilFiltro : undefined,
+        cargoFiltro: cargoFiltro !== 'TODOS' ? cargoFiltro : undefined,
         busca: searchTerm.trim() || undefined,
-        dataInicio
+        dataInicio,
+        dataFim,
       };
-
       const response = await api.get('/auditoria/sessoes', { params });
       setData(response.data);
-    } catch (err: any) {
+    } catch (err) {
       console.error('Erro ao buscar auditoria de sessões:', err);
     } finally {
       setLoading(false);
     }
-  };
+  }, [isModerador, currentPage, statusFiltro, perfilFiltro, cargoFiltro, searchTerm, computePeriodRange]);
 
   useEffect(() => {
-    if (isModerador) {
+    if (!isModerador) return;
+    const searchChanged = lastSearchRef.current !== searchTerm;
+    lastSearchRef.current = searchTerm;
+    const delay = searchChanged ? 300 : 0;
+    const timer = setTimeout(() => {
       fetchAuditoria();
-    }
-  }, [currentPage, statusFiltro, periodoFiltro, isModerador]);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [isModerador, fetchAuditoria, searchTerm]);
 
-  // Debounce para a busca
-  useEffect(() => {
-    const handler = setTimeout(() => {
-      setCurrentPage(1);
-      if (isModerador) {
-        fetchAuditoria();
-      }
-    }, 400);
-    return () => clearTimeout(handler);
-  }, [searchTerm]);
+  const handleResetFilters = () => {
+    const today = formatLocalYMD(new Date());
+    setPeriodoFiltro('HOJE');
+    setStatusFiltro('TODOS');
+    setPerfilFiltro('TODOS');
+    setCargoFiltro('TODOS');
+    setDataInicioCustom(today);
+    setDataFimCustom(today);
+    setSearchTerm('');
+    setCurrentPage(1);
+    setIsFiltersOpen(false);
+  };
 
   const formatSeconds = (totalSec: number) => {
     if (!totalSec || totalSec <= 0) return '0s';
@@ -149,7 +220,7 @@ export default function ControleAcessoManager() {
         year: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
-        second: '2-digit'
+        second: '2-digit',
       });
     } catch {
       return isoStr;
@@ -159,7 +230,7 @@ export default function ControleAcessoManager() {
   if (!isModerador) {
     return (
       <BentoCard className="p-8 text-center space-y-4">
-        <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center mx-auto border border-amber-500/20">
+        <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto border border-amber-500/20">
           <AlertTriangle size={24} />
         </div>
         <h3 className="text-base font-bold text-light-text-main dark:text-text-main">Acesso Restrito</h3>
@@ -174,10 +245,28 @@ export default function ControleAcessoManager() {
     usuariosOnlineAgora: 0,
     totalAcessos: 0,
     usuariosUnicos: 0,
-    tempoMedioSegundos: 0
+    tempoMedioSegundos: 0,
   };
 
   const totalPages = data?.pagination?.totalPages || 1;
+  const activeFiltersCount =
+    (periodoFiltro !== 'HOJE' ? 1 : 0) +
+    (statusFiltro !== 'TODOS' ? 1 : 0) +
+    (perfilFiltro !== 'TODOS' ? 1 : 0) +
+    (cargoFiltro !== 'TODOS' ? 1 : 0);
+  const hasCustomFilters = activeFiltersCount > 0 || searchTerm.trim() !== '';
+
+  const periodoChipLabel =
+    PERIODO_OPTIONS.find((p) => p.value === periodoFiltro)?.label || 'Hoje';
+  const statusChipLabel =
+    statusFiltro === 'TODOS'
+      ? null
+      : STATUS_OPTIONS.find((s) => s.value === statusFiltro)?.label || statusFiltro;
+  const perfilChipLabel =
+    perfilFiltro === 'TODOS'
+      ? null
+      : PERFIL_OPTIONS.find((p) => p.value === perfilFiltro)?.label.split(' ')[0] || perfilFiltro;
+  const cargoChipLabel = cargoFiltro === 'TODOS' ? null : cargoFiltro;
 
   return (
     <div className="space-y-6">
@@ -185,7 +274,7 @@ export default function ControleAcessoManager() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Online Agora */}
         <BentoCard className="p-5 flex items-center gap-4 border-emerald-500/20 bg-emerald-500/5">
-          <div className="relative p-3 rounded-2xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 shrink-0">
+          <div className="relative p-3 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
             <span className="absolute -top-1 -right-1 flex h-3 w-3">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
@@ -193,203 +282,418 @@ export default function ControleAcessoManager() {
             <Activity size={22} />
           </div>
           <div>
-            <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Online Agora</span>
+            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
+              Online Agora
+            </span>
             <div className="text-2xl font-black text-light-text-main dark:text-text-main mt-0.5 tracking-tight">
               {kpis.usuariosOnlineAgora}
             </div>
-            <p className="text-[10px] text-light-text-muted dark:text-text-muted">Usuários ativos em tempo real</p>
+            <p className="text-[10px] text-light-text-muted dark:text-text-muted">
+              Usuários ativos em tempo real
+            </p>
           </div>
         </BentoCard>
 
-        {/* Card 2: Total de Acessos */}
+        {/* Card 2: Acessos no Período (dinâmico conforme filtro) */}
         <BentoCard className="p-5 flex items-center gap-4">
           <div className="p-3 rounded-2xl bg-primary/10 text-primary border border-primary/20 shrink-0">
             <Users size={22} />
           </div>
           <div>
-            <span className="text-[11px] font-bold text-light-text-muted dark:text-text-muted uppercase tracking-wider">Acessos no Período</span>
+            <span className="text-[11px] font-bold text-light-text-muted dark:text-text-muted uppercase tracking-wider">
+              Acessos no Período
+            </span>
             <div className="text-2xl font-black text-light-text-main dark:text-text-main mt-0.5 tracking-tight">
               {kpis.totalAcessos}
             </div>
-            <p className="text-[10px] text-light-text-muted dark:text-text-muted">Sessões registradas no histórico</p>
+            <p className="text-[10px] text-light-text-muted dark:text-text-muted">
+              Sessões no recorte ({periodoChipLabel})
+            </p>
           </div>
         </BentoCard>
 
-        {/* Card 3: Tempo Médio de Sessão */}
+        {/* Card 3: Tempo Médio Conectado (dinâmico conforme filtro) */}
         <BentoCard className="p-5 flex items-center gap-4">
-          <div className="p-3 rounded-2xl bg-sky-500/10 text-sky-500 border border-sky-500/20 shrink-0">
+          <div className="p-3 rounded-2xl bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 shrink-0">
             <Clock size={22} />
           </div>
           <div>
-            <span className="text-[11px] font-bold text-sky-600 dark:text-sky-400 uppercase tracking-wider">Tempo Médio Conectado</span>
+            <span className="text-[11px] font-bold text-sky-700 dark:text-sky-400 uppercase tracking-wider">
+              Tempo Médio Conectado
+            </span>
             <div className="text-2xl font-black text-light-text-main dark:text-text-main mt-0.5 tracking-tight">
               {formatSeconds(kpis.tempoMedioSegundos)}
             </div>
-            <p className="text-[10px] text-light-text-muted dark:text-text-muted">Permanência média por sessão</p>
+            <p className="text-[10px] text-light-text-muted dark:text-text-muted">
+              Média no recorte selecionado
+            </p>
           </div>
         </BentoCard>
 
-        {/* Card 4: Usuários Únicos */}
+        {/* Card 4: Colaboradores Distintos (dinâmico conforme filtro, sem roxo) */}
         <BentoCard className="p-5 flex items-center gap-4">
-          <div className="p-3 rounded-2xl bg-purple-500/10 text-purple-500 border border-purple-500/20 shrink-0">
+          <div className="p-3 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 shrink-0">
             <ShieldCheck size={22} />
           </div>
           <div>
-            <span className="text-[11px] font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider">Colaboradores Distintos</span>
+            <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
+              Colaboradores Distintos
+            </span>
             <div className="text-2xl font-black text-light-text-main dark:text-text-main mt-0.5 tracking-tight">
               {kpis.usuariosUnicos}
             </div>
-            <p className="text-[10px] text-light-text-muted dark:text-text-muted">Usuários que acessaram o sistema</p>
+            <p className="text-[10px] text-light-text-muted dark:text-text-muted">
+              Usuários únicos no recorte
+            </p>
           </div>
         </BentoCard>
       </div>
 
       {/* PAINEL PRINCIPAL DE CONTROLE E TABELA */}
-      <BentoCard className="p-6 space-y-6">
-        {/* Cabeçalho com Filtros */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-light-border dark:border-border">
-          <div>
-            <h3 className="text-lg font-bold text-light-text-main dark:text-text-main tracking-tight flex items-center gap-2">
-              <ShieldCheck className="text-primary" size={20} />
-              Controle de Acessos & Sessões
+      <BentoCard className="p-6 space-y-5">
+        {/* Cabeçalho: Apenas título "Controle de acessos" + botão dropdown único "Ações" */}
+        <div className="flex items-center justify-between gap-4 pb-4 border-b border-light-border dark:border-border">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-primary/10 border border-primary/20 rounded-xl text-primary shrink-0">
+              <ShieldCheck size={22} />
+            </div>
+            <h3 className="text-lg font-bold text-light-text-main dark:text-text-main tracking-tight">
+              Controle de acessos
             </h3>
-            <p className="text-xs text-light-text-muted dark:text-text-muted mt-0.5">
-              Auditoria em tempo real de quem acessou o sistema, por quanto tempo e através de qual dispositivo
-            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Seletor de Período */}
-            <div className="flex items-center bg-light-surface/60 dark:bg-surface-elevated/40 p-1 rounded-full border border-light-border dark:border-white/10 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setPeriodoFiltro('HOJE')}
-                className={`px-3 py-1.5 rounded-full transition-all ${
-                  periodoFiltro === 'HOJE'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-light-text-muted dark:text-text-muted hover:text-light-text-main dark:hover:text-text-main'
-                }`}
-              >
-                Hoje
-              </button>
-              <button
-                type="button"
-                onClick={() => setPeriodoFiltro('7DIAS')}
-                className={`px-3 py-1.5 rounded-full transition-all ${
-                  periodoFiltro === '7DIAS'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-light-text-muted dark:text-text-muted hover:text-light-text-main dark:hover:text-text-main'
-                }`}
-              >
-                7 Dias
-              </button>
-              <button
-                type="button"
-                onClick={() => setPeriodoFiltro('MES')}
-                className={`px-3 py-1.5 rounded-full transition-all ${
-                  periodoFiltro === 'MES'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-light-text-muted dark:text-text-muted hover:text-light-text-main dark:hover:text-text-main'
-                }`}
-              >
-                Mês
-              </button>
-              <button
-                type="button"
-                onClick={() => setPeriodoFiltro('TODOS')}
-                className={`px-3 py-1.5 rounded-full transition-all ${
-                  periodoFiltro === 'TODOS'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-light-text-muted dark:text-text-muted hover:text-light-text-main dark:hover:text-text-main'
-                }`}
-              >
-                Todos
-              </button>
-            </div>
-
-            {/* Filtro de Status Customizado Bento */}
-            <div className="relative">
-              {isStatusDropdownOpen && (
-                <div 
-                  className="fixed inset-0 z-40" 
-                  onClick={() => setIsStatusDropdownOpen(false)} 
-                />
-              )}
-
-              <button
-                type="button"
-                onClick={() => setIsStatusDropdownOpen(!isStatusDropdownOpen)}
-                className="flex items-center gap-2.5 bg-light-surface/80 dark:bg-surface-elevated/60 border border-light-border dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full px-4 py-2 hover:border-primary/60 focus:outline-none transition-all cursor-pointer shadow-sm min-w-[165px] justify-between select-none"
-              >
-                <div className="flex items-center gap-2">
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${statusOptions.find(o => o.value === statusFiltro)?.dot || 'bg-primary'}`} />
-                  <span>{statusOptions.find(o => o.value === statusFiltro)?.label || 'Todos os Status'}</span>
-                </div>
-                <ChevronDown 
-                  size={14} 
-                  className={`text-light-text-muted dark:text-text-muted transition-transform duration-200 ${
-                    isStatusDropdownOpen ? 'rotate-180 text-primary' : ''
-                  }`} 
-                />
-              </button>
-
-              {isStatusDropdownOpen && (
-                <div className="absolute left-0 mt-2 z-50 min-w-[205px] bg-light-surface/95 dark:bg-surface/95 border border-light-borderStrong dark:border-white/15 rounded-2xl p-1.5 shadow-2xl backdrop-blur-2xl ring-1 ring-black/5 dark:ring-white/10 animate-in zoom-in-95 slide-in-from-top-2 duration-150 space-y-1">
-                  {statusOptions.map(opt => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => {
-                        setStatusFiltro(opt.value);
-                        setCurrentPage(1);
-                        setIsStatusDropdownOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left text-xs transition-all cursor-pointer ${
-                        statusFiltro === opt.value
-                          ? 'bg-primary/20 text-primary font-bold shadow-xs'
-                          : 'text-light-text-main dark:text-text-main hover:bg-light-surface-elevated dark:hover:bg-white/10 hover:text-primary'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <span className={`w-2 h-2 rounded-full shrink-0 ${opt.dot}`} />
-                        <span>{opt.label}</span>
-                      </div>
-                      {statusFiltro === opt.value && <Check size={14} className="text-primary shrink-0 ml-2" />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Busca textual */}
-            <div className="relative w-full sm:w-56">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-light-text-muted dark:text-text-muted pointer-events-none" size={14} />
-              <input
-                type="text"
-                placeholder="Buscar colaborador..."
-                className="w-full glass-bento border border-light-border/60 dark:border-white/10 text-light-text-main dark:text-text-main text-xs font-semibold rounded-full pl-9 pr-4 py-2 focus:outline-none focus:border-primary/60"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+          <div className="relative shrink-0">
+            {isActionsMenuOpen && (
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setIsActionsMenuOpen(false)}
               />
-            </div>
-
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={fetchAuditoria}
-              disabled={loading}
-              icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />}
-              className="shrink-0"
+            )}
+            <button
+              ref={actionsBtnRef}
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={isActionsMenuOpen}
+              onClick={() => setIsActionsMenuOpen((prev) => !prev)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-primary text-slate-950 hover:brightness-105 transition-all cursor-pointer shadow-md shadow-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
             >
-              Atualizar
-            </Button>
+              <span>Ações</span>
+              <ChevronDown
+                size={15}
+                className={`transition-transform duration-200 ${isActionsMenuOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {isActionsMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Ações de controle de acessos"
+                className="absolute right-0 mt-2 z-50 w-52 bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border rounded-2xl p-1.5 shadow-2xl animate-in zoom-in-95 slide-in-from-top-2 duration-150 space-y-1"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsActionsMenuOpen(false);
+                    setIsRelatorioAcessosOpen(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-left text-xs font-semibold text-light-text-main dark:text-text-main hover:bg-primary/15 hover:text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                >
+                  <FileText size={15} className="text-primary shrink-0" />
+                  <span>Relatório de acessos</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={loading}
+                  onClick={() => {
+                    setIsActionsMenuOpen(false);
+                    fetchAuditoria();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-left text-xs font-semibold text-light-text-main dark:text-text-main hover:bg-primary/15 hover:text-primary transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                >
+                  <RefreshCw size={15} className={`text-primary shrink-0 ${loading ? 'animate-spin' : ''}`} />
+                  <span>Atualizar sessões</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
+        {/* Barra Compacta de Busca + Popover de Filtros */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-light-text-muted dark:text-text-muted pointer-events-none"
+              size={15}
+            />
+            <input
+              type="text"
+              aria-label="Buscar colaborador por nome, matrícula ou cargo"
+              placeholder="Buscar colaborador por nome, matrícula ou cargo..."
+              className="w-full bg-light-surface-elevated dark:bg-surface-elevated border border-light-borderStrong dark:border-border text-light-text-main dark:text-text-main text-xs font-semibold rounded-full pl-10 pr-4 py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 transition-all placeholder:text-light-text-muted dark:placeholder:text-text-muted"
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+            />
+          </div>
+
+          <div className="relative shrink-0">
+            {isFiltersOpen && (
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setIsFiltersOpen(false)}
+              />
+            )}
+            <button
+              type="button"
+              aria-expanded={isFiltersOpen}
+              onClick={() => setIsFiltersOpen((prev) => !prev)}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
+                isFiltersOpen || activeFiltersCount > 0
+                  ? 'border-primary/60 bg-primary/15 text-light-text-main dark:text-text-main'
+                  : 'border-light-borderStrong dark:border-border bg-light-surface-elevated dark:bg-surface-elevated text-light-text-main dark:text-text-main hover:border-primary/50'
+              }`}
+            >
+              <SlidersHorizontal size={14} className="text-primary shrink-0" />
+              <span>Filtros</span>
+              {activeFiltersCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-slate-950 text-[10px] font-black">
+                  {activeFiltersCount}
+                </span>
+              )}
+            </button>
+
+            {isFiltersOpen && (
+              <div className="absolute right-0 mt-2 z-50 w-80 sm:w-96 bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border rounded-2xl p-4 shadow-2xl space-y-4 animate-in zoom-in-95 slide-in-from-top-2 duration-150">
+                <div className="flex items-center justify-between border-b border-light-border dark:border-border pb-2">
+                  <span className="text-xs font-bold text-light-text-main dark:text-text-main">
+                    Filtros de controle de acessos
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsFiltersOpen(false)}
+                    aria-label="Fechar filtros"
+                    className="p-1 rounded-lg text-light-text-muted dark:text-text-muted hover:text-light-text-main dark:hover:text-text-main cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+
+                {/* Período */}
+                <div className="space-y-2">
+                  <span className="block text-[11px] font-bold uppercase tracking-wider text-light-text-muted dark:text-text-muted">
+                    Período
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PERIODO_OPTIONS.map((opt) => {
+                      const active = periodoFiltro === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            setPeriodoFiltro(opt.value);
+                            setCurrentPage(1);
+                          }}
+                          className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
+                            active
+                              ? 'bg-primary text-slate-950 border-primary'
+                              : 'bg-light-surface-elevated dark:bg-surface-elevated border-light-borderStrong dark:border-border text-light-text-main dark:text-text-main hover:border-primary/50'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {periodoFiltro === 'CUSTOM' && (
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="acesso-data-inicio"
+                          className="block text-[10px] font-semibold text-light-text-muted dark:text-text-muted"
+                        >
+                          De
+                        </label>
+                        <input
+                          id="acesso-data-inicio"
+                          type="date"
+                          value={dataInicioCustom}
+                          onChange={(e) => {
+                            setDataInicioCustom(e.target.value);
+                            setCurrentPage(1);
+                          }}
+                          className="w-full bg-light-surface-elevated dark:bg-surface-elevated border border-light-borderStrong dark:border-border rounded-xl px-2.5 py-1.5 text-xs font-semibold text-light-text-main dark:text-text-main"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="acesso-data-fim"
+                          className="block text-[10px] font-semibold text-light-text-muted dark:text-text-muted"
+                        >
+                          Até
+                        </label>
+                        <input
+                          id="acesso-data-fim"
+                          type="date"
+                          value={dataFimCustom}
+                          onChange={(e) => {
+                            setDataFimCustom(e.target.value);
+                            setCurrentPage(1);
+                          }}
+                          className="w-full bg-light-surface-elevated dark:bg-surface-elevated border border-light-borderStrong dark:border-border rounded-xl px-2.5 py-1.5 text-xs font-semibold text-light-text-main dark:text-text-main"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Perfil de Acesso */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="acesso-perfil-select"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-light-text-muted dark:text-text-muted"
+                  >
+                    Perfil
+                  </label>
+                  <select
+                    id="acesso-perfil-select"
+                    value={perfilFiltro}
+                    onChange={(e) => {
+                      setPerfilFiltro(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    className="w-full bg-light-surface-elevated dark:bg-surface-elevated border border-light-borderStrong dark:border-border rounded-xl px-3 py-2 text-xs font-semibold text-light-text-main dark:text-text-main cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                  >
+                    {PERFIL_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Cargo */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="acesso-cargo-select"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-light-text-muted dark:text-text-muted"
+                  >
+                    Cargo
+                  </label>
+                  <select
+                    id="acesso-cargo-select"
+                    value={cargoFiltro}
+                    onChange={(e) => {
+                      setCargoFiltro(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    className="w-full bg-light-surface-elevated dark:bg-surface-elevated border border-light-borderStrong dark:border-border rounded-xl px-3 py-2 text-xs font-semibold text-light-text-main dark:text-text-main cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                  >
+                    <option value="TODOS">Todos os Cargos</option>
+                    {(data?.cargosDisponiveis || []).map((cargo) => (
+                      <option key={cargo} value={cargo}>
+                        {cargo}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Status da Sessão */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="acesso-status-select"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-light-text-muted dark:text-text-muted"
+                  >
+                    Status da sessão
+                  </label>
+                  <select
+                    id="acesso-status-select"
+                    value={statusFiltro}
+                    onChange={(e) => {
+                      setStatusFiltro(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    className="w-full bg-light-surface-elevated dark:bg-surface-elevated border border-light-borderStrong dark:border-border rounded-xl px-3 py-2 text-xs font-semibold text-light-text-main dark:text-text-main cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                  >
+                    {STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-light-border dark:border-border">
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-light-text-muted dark:text-text-muted hover:text-primary transition-colors cursor-pointer"
+                  >
+                    <RotateCcw size={13} />
+                    <span>Restaurar padrão</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsFiltersOpen(false)}
+                    className="px-3 py-1.5 rounded-lg bg-primary text-slate-950 text-xs font-bold cursor-pointer hover:brightness-105"
+                  >
+                    Aplicar
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Chip discreto do recorte ativo */}
+          <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[11px] font-semibold bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border text-light-text-muted dark:text-text-muted shrink-0">
+            <span>{periodoChipLabel}</span>
+            {perfilChipLabel && (
+              <>
+                <span>•</span>
+                <span>{perfilChipLabel}</span>
+              </>
+            )}
+            {cargoChipLabel && (
+              <>
+                <span>•</span>
+                <span>{cargoChipLabel}</span>
+              </>
+            )}
+            {statusChipLabel && (
+              <>
+                <span>•</span>
+                <span>{statusChipLabel}</span>
+              </>
+            )}
+            <span>•</span>
+            <strong className="text-light-text-main dark:text-text-main">
+              {data?.pagination?.totalItems ?? 0} sessões
+            </strong>
+          </span>
+
+          {hasCustomFilters && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-semibold border border-light-borderStrong dark:border-border bg-light-surface-elevated dark:bg-surface-elevated text-light-text-muted dark:text-text-muted hover:text-primary hover:border-primary/40 transition-colors cursor-pointer shrink-0"
+              title="Restaurar filtros para o padrão (Hoje)"
+            >
+              <RotateCcw size={13} />
+              <span>Limpar</span>
+            </button>
+          )}
+        </div>
+
         {/* TABELA DE SESSÕES */}
-        <div className="overflow-x-auto scrollbar-hide rounded-2xl border border-light-border dark:border-white/10">
+        <div className="overflow-x-auto scrollbar-hide rounded-2xl border border-light-borderStrong dark:border-border">
           <table className="w-full text-left text-xs border-collapse min-w-[900px]">
-            <thead className="bg-light-surface/60 dark:bg-surface-elevated/40 text-light-text-muted dark:text-text-muted text-[11px] uppercase font-semibold border-b border-light-border dark:border-white/10">
+            <thead className="bg-light-surface-elevated dark:bg-surface-elevated text-light-text-muted dark:text-text-muted text-[11px] uppercase font-semibold border-b border-light-border dark:border-border">
               <tr>
                 <th className="px-4 py-3.5">Colaborador</th>
                 <th className="px-4 py-3.5">Cargo / Perfil</th>
@@ -400,7 +704,7 @@ export default function ControleAcessoManager() {
                 <th className="px-4 py-3.5 text-center">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-light-border dark:divide-white/5">
+            <tbody className="divide-y divide-light-border dark:divide-border">
               {loading ? (
                 <tr>
                   <td colSpan={7} className="px-6 py-12 text-center text-light-text-muted dark:text-text-muted">
@@ -429,7 +733,7 @@ export default function ControleAcessoManager() {
                       {/* Colaborador */}
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-primary/20 to-primary/40 text-primary flex items-center justify-center font-bold text-xs shrink-0 border border-primary/20">
+                          <div className="w-8 h-8 rounded-full bg-primary/15 text-primary flex items-center justify-center font-bold text-xs shrink-0 border border-primary/25">
                             {initials}
                           </div>
                           <div>
@@ -448,13 +752,15 @@ export default function ControleAcessoManager() {
                         <div className="font-medium text-light-text-secondary dark:text-text-secondary">
                           {s.cargo}
                         </div>
-                        <span className={`inline-block text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full mt-0.5 border ${
-                          s.role === 'MODERADOR'
-                            ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20'
-                            : s.role === 'ADMINISTRADOR'
-                            ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20'
-                            : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                        }`}>
+                        <span
+                          className={`inline-block text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full mt-0.5 border ${
+                            s.role === 'MODERADOR'
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30'
+                              : s.role === 'ADMINISTRADOR'
+                              ? 'bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/30'
+                              : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
+                          }`}
+                        >
                           {s.role}
                         </span>
                       </td>
@@ -497,17 +803,17 @@ export default function ControleAcessoManager() {
                       {/* Status */}
                       <td className="px-4 py-3 text-center">
                         {isOnline ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
                             Online
                           </span>
                         ) : s.status === 'Finalizada' ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-light-surface dark:bg-surface-elevated text-light-text-muted dark:text-text-muted border border-light-border dark:border-white/10">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-light-surface-elevated dark:bg-surface-elevated text-light-text-muted dark:text-text-muted border border-light-borderStrong dark:border-border">
                             <span className="w-1.5 h-1.5 rounded-full bg-light-text-muted dark:bg-text-muted" />
                             Finalizada
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/25">
                             <span className="w-1.5 h-1.5 rounded-full bg-amber-500 dark:bg-amber-400" />
                             Inativa
                           </span>
@@ -550,6 +856,14 @@ export default function ControleAcessoManager() {
           </div>
         )}
       </BentoCard>
+
+      <ModalRelatorioAcessosTecnicos
+        isOpen={isRelatorioAcessosOpen}
+        onClose={() => {
+          setIsRelatorioAcessosOpen(false);
+          setTimeout(() => actionsBtnRef.current?.focus(), 0);
+        }}
+      />
     </div>
   );
 }

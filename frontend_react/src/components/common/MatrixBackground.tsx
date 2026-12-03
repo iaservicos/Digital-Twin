@@ -1,27 +1,31 @@
 import React, { useEffect, useRef } from 'react';
 import { themeColors, hexToRgba } from '../../../tailwind.config.js';
+import { isChristmasSeason } from '../../utils/brandLogo';
+import { createChristmasRainController } from './christmasRainCanvas';
 
 interface MatrixBackgroundProps {
   /** Opacidade global da camada de animação (padrão: 0.4 conforme diretriz) */
   opacity?: number;
-  /** Tamanho base da fonte dos caracteres (pequeno e elegante) */
+  /** Tamanho base da fonte/elementos dos caracteres (pequeno e elegante) */
   fontSize?: number;
+  /** Modo visual: 'auto' ativa chuva natalina em dezembro e Matrix padrão nos demais meses */
+  variant?: 'auto' | 'matrix' | 'christmas';
 }
 
 /**
  * Componente MatrixBackground
- * Renderiza em tempo real um plano de fundo dinâmico de chuva de dados Matrix
- * na GPU via HTML5 Canvas com consumo zero de banda de rede:
- * - Caracteres em tamanho pequeno e delicado para não poluir a interface
- * - Opacidade equilibrada a 40% para contraste perfeito com formulários
- * - Paleta oficial do sistema: Cyber Ciano Positivo (#00FFFF / #06b6d4 / #050811)
+ * Renderiza em tempo real o plano de fundo dinâmico na GPU via HTML5 Canvas:
+ * - Padrão (jan-nov): chuva cibernética Matrix Cyber Ciano Positivo preservada integralmente
+ * - Edição de dezembro ('christmas'): Chuva Mista Natal + Cyber (flocos, árvores, estrelas, presentes e bits)
  * - Economia de recursos: pausa automática quando a aba está em segundo plano
  */
 export default function MatrixBackground({
   opacity = 0.4,
   fontSize = 13,
+  variant = 'auto',
 }: MatrixBackgroundProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const useChristmasMode = variant === 'christmas' || (variant === 'auto' && isChristmasSeason());
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -57,6 +61,16 @@ export default function MatrixBackground({
     let drops: number[] = [];
     let dropSpeeds: number[] = [];
 
+    const christmasRain = useChristmasMode
+      ? createChristmasRainController({
+          bgDark,
+          bgFade: hexToRgba(bgDark, 0.34),
+          primary,
+          primaryLight: themeColors.dark.primaryLight || '#F8FAFC',
+          baseSize: Math.max(13, fontSize),
+        })
+      : null;
+
     // Ajusta o tamanho e a nitidez do Canvas com suporte a Retina / Mobile DPR
     const resizeCanvas = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2); // Limita a 2x DPR para eficiência energética
@@ -65,18 +79,22 @@ export default function MatrixBackground({
 
       canvas.width = width * dpr;
       canvas.height = height * dpr;
-      ctx.scale(dpr, dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Tamanho pequeno calibrado: 12px no mobile e 13px no desktop
-      const effectiveFontSize = width < 768 ? Math.max(11, fontSize - 1) : fontSize;
-      columns = Math.floor(width / (effectiveFontSize * 0.9));
-      drops = [];
-      dropSpeeds = [];
+      if (christmasRain) {
+        christmasRain.resize(width, height);
+      } else {
+        // Tamanho pequeno calibrado: 12px no mobile e 13px no desktop
+        const effectiveFontSize = width < 768 ? Math.max(11, fontSize - 1) : fontSize;
+        columns = Math.floor(width / (effectiveFontSize * 0.9));
+        drops = [];
+        dropSpeeds = [];
 
-      for (let i = 0; i < columns; i++) {
-        // Distribui posições verticais iniciais aleatórias para queda contínua
-        drops[i] = Math.floor(Math.random() * -80);
-        dropSpeeds[i] = 0.75 + Math.random() * 0.55;
+        for (let i = 0; i < columns; i++) {
+          // Distribui posições verticais iniciais aleatórias para queda contínua
+          drops[i] = Math.floor(Math.random() * -80);
+          dropSpeeds[i] = 0.75 + Math.random() * 0.55;
+        }
       }
 
       // Preenche o fundo inicial escuro
@@ -96,6 +114,11 @@ export default function MatrixBackground({
       const elapsed = currentTime - lastDrawTime;
       if (elapsed < frameInterval) return;
       lastDrawTime = currentTime - (elapsed % frameInterval);
+
+      if (christmasRain) {
+        christmasRain.renderFrame(ctx);
+        return;
+      }
 
       const width = window.innerWidth;
       const height = window.innerHeight;
@@ -157,7 +180,7 @@ export default function MatrixBackground({
       window.removeEventListener('resize', resizeCanvas);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [fontSize]);
+  }, [fontSize, useChristmasMode]);
 
   return (
     <div

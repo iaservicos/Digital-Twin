@@ -22,6 +22,11 @@ interface ModalHistoricoChamadosProps {
   onClose: () => void;
   tecnicoId: number;
   initialDate?: string;
+  mesAno?: string;
+  campanhaId?: number;
+  equipe?: string;
+  idSupervisor?: number;
+  segmento?: string;
 }
 
 // Formata data ISO para 'DD/MM/AAAA HH:mm'
@@ -45,7 +50,12 @@ export const ModalHistoricoChamados: React.FC<ModalHistoricoChamadosProps> = ({
   isOpen,
   onClose,
   tecnicoId,
-  initialDate = ''
+  initialDate = '',
+  mesAno,
+  campanhaId,
+  equipe,
+  idSupervisor,
+  segmento
 }) => {
   const [chamados, setChamados] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -62,21 +72,37 @@ export const ModalHistoricoChamados: React.FC<ModalHistoricoChamadosProps> = ({
     try {
       setLoading(true);
       const params: any = { page: pageNumber, size: 8 };
-      
+
+      if (mesAno && mesAno !== 'Campanha Inteira' && mesAno !== 'Média Final') {
+        params.mesAno = mesAno;
+      }
+      if (campanhaId !== undefined && campanhaId !== null && Number(campanhaId) > 0) {
+        params.campanhaId = Number(campanhaId);
+      }
+      if (idSupervisor !== undefined && idSupervisor !== null && Number(idSupervisor) > 0) {
+        params.idSupervisor = Number(idSupervisor);
+      }
+      if (equipe && equipe !== 'TODAS' && equipe !== 'all') {
+        params.equipe = equipe;
+      }
+      if (segmento && segmento !== 'Total') {
+        params.segmento = segmento;
+      }
+
       const activeDate = filterDate !== undefined ? filterDate : dataFiltro;
       if (activeDate) {
         params.data = activeDate;
         params.dataInicio = activeDate;
         params.dataFim = activeDate;
       }
-      
+
       const response = await api.get(`/dashboard/tecnico/${tecnicoId}/chamados`, { params });
       if (response.data) {
         const items = response.data.content || [];
         setChamados(items);
         setTotalPages(response.data.totalPages || 0);
         setTotalElements(response.data.totalElements || 0);
-        
+
         // Auto-seleciona o primeiro chamado da página caso nenhum esteja selecionado
         if (items.length > 0 && !selectedChamado) {
           setSelectedChamado(items[0]);
@@ -94,7 +120,7 @@ export const ModalHistoricoChamados: React.FC<ModalHistoricoChamadosProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [tecnicoId, dataFiltro, selectedChamado]);
+  }, [tecnicoId, dataFiltro, selectedChamado, mesAno, campanhaId, equipe, idSupervisor, segmento]);
 
   useEffect(() => {
     if (isOpen && tecnicoId !== undefined && tecnicoId !== null) {
@@ -283,9 +309,12 @@ export const ModalHistoricoChamados: React.FC<ModalHistoricoChamadosProps> = ({
                           {item.equipamento || 'Equipamento Positivo'}
                         </p>
 
-                        <div className="flex items-center justify-between text-[10px] text-light-text-muted dark:text-text-muted mt-1 font-mono">
-                          <span>{item.assistenciaNome || item.ct || 'Base Regional'}</span>
-                          <span>{formatDateTime(item.ft)}</span>
+                        <div className="flex items-center justify-between text-[10px] text-light-text-muted dark:text-text-muted mt-1 font-mono gap-2">
+                          <span className="truncate">
+                            {item.assistenciaNome || item.ct || 'Base Regional'}
+                            {tecnicoId === 0 && item.tecnicoNome ? ` • ${item.tecnicoNome}` : ''}
+                          </span>
+                          <span className="shrink-0">{formatDateTime(item.ft)}</span>
                         </div>
                       </div>
                     </div>

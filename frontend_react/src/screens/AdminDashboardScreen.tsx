@@ -32,7 +32,7 @@ import { useCampanhaStore } from '../store/campanhaStore';
 
 export default function AdminDashboardScreen() {
   const { user } = useAuthStore();
-  const selectedCampanha = useCampanhaStore((state) => state.selectedCampanha);
+  const { selectedCampanha, syncCampanhasFromApi } = useCampanhaStore();
   
   // Identifica se é Moderador (nível 3 / Moderação Global)
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
@@ -141,7 +141,21 @@ export default function AdminDashboardScreen() {
     } finally {
       setLoading(false);
     }
-  }, [isModerador, user?.matricula, user?.nomeCompleto]);
+  }, [isModerador, user?.matricula, user?.nomeCompleto, selectedCampanha?.idCampanha, selectedCampanha?.dataFim]);
+
+  useEffect(() => {
+    let mounted = true;
+    api.get('/campanha/todas')
+      .then((res) => {
+        if (mounted && Array.isArray(res.data) && res.data.length > 0) {
+          syncCampanhasFromApi(res.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [syncCampanhasFromApi]);
 
   useEffect(() => {
     fetchData();
@@ -548,8 +562,6 @@ export default function AdminDashboardScreen() {
     );
   }
 
-  // Primeiro técnico da lista para passar como âncora aos modais que exigem um ID de referência
-  const primeiroTecnicoId = tecnicosVisiveis.length > 0 ? tecnicosVisiveis[0].idTecnico : 0;
   const escopoNomeOperacao = isModerador 
     ? 'Toda a Operação' 
     : (supervisorLogado?.nomeCompleto || 'Equipe');
@@ -951,8 +963,13 @@ export default function AdminDashboardScreen() {
       <ModalHistoricoChamados
         isOpen={isHistoricoModalOpen}
         onClose={() => setIsHistoricoModalOpen(false)}
-        tecnicoId={selectedTecnicoIdentifier !== 'all' ? (selectedTecnicoObj?.idTecnico || Number(selectedTecnicoIdentifier)) : primeiroTecnicoId}
+        tecnicoId={selectedTecnicoIdentifier !== 'all' ? (selectedTecnicoObj?.idTecnico || Number(selectedTecnicoIdentifier)) : 0}
         initialDate={historicoInitialDate}
+        mesAno={selectedMonth}
+        campanhaId={selectedCampanha?.idCampanha}
+        equipe={selectedEquipe !== 'all' ? selectedEquipe : undefined}
+        idSupervisor={supervisorEfetivoId !== 'all' ? Number(supervisorEfetivoId) : undefined}
+        segmento={selectedSegmento !== 'Total' ? selectedSegmento : undefined}
       />
 
       <ModalChamadosPerdas

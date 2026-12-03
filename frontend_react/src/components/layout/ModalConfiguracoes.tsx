@@ -237,8 +237,8 @@ export default function ModalConfiguracoes({ isOpen, onClose }: ModalConfiguraco
                       onChange={(e) => {
                         const camp = campanhas.find(c => c.idCampanha === Number(e.target.value));
                         if (camp) {
-                          setSelectedCampanha(camp);
-                          window.location.reload();
+                          setSelectedCampanha(camp, true);
+                          onClose();
                         }
                       }}
                     >

@@ -4,14 +4,14 @@ import { api } from '../services/api';
 
 import { TecnicoMetricsUI } from '../components/dashboard/TecnicoMetricsUI';
 import { useTecnicoMetrics } from '../hooks/useTecnicoMetrics';
-import { useCampanhaStore, Campanha } from '../store/campanhaStore';
+import { useCampanhaStore } from '../store/campanhaStore';
 import { TechnicianSearchSelect } from '../components/dashboard/TechnicianSearchSelect';
 import { SegmentoFilterPill, SegmentoType } from '../components/common/SegmentoFilterPill';
 import { ErrorBoundary } from '../components/common/ErrorBoundary';
 
 export default function DashboardScreen() {
   const { user } = useAuthStore();
-  const { selectedCampanha, setCampanhas, setSelectedCampanha } = useCampanhaStore();
+  const { selectedCampanha, syncCampanhasFromApi } = useCampanhaStore();
   const [rankingOriginal, setRankingOriginal] = useState<any[]>([]);
   const [selectedMonth, setSelectedMonth] = useState<string>('Média Final');
   const [selectedMatricula, setSelectedMatricula] = useState<string>('');
@@ -20,23 +20,14 @@ export default function DashboardScreen() {
 
   const isSupervisorOrAdmin = ['SUPERVISOR', 'MODERADOR', 'ADMIN', 'ROLE_SUPERVISOR', 'ROLE_MODERADOR', 'ROLE_ADMIN'].includes((user?.role || '').toUpperCase());
 
-  // 1. Inicializa / Sincroniza Campanhas e garante seleção de campanha ativa válida
+  // 1. Inicializa / Sincroniza Campanhas preservando seleção histórica explícita do usuário
   useEffect(() => {
     let isMounted = true;
     const syncCampanhas = async () => {
       try {
         const res = await api.get('/campanha/todas');
         if (isMounted && res.data && Array.isArray(res.data) && res.data.length > 0) {
-          setCampanhas(res.data);
-          const currentStored = useCampanhaStore.getState().selectedCampanha;
-          const activeInDb = res.data.find((c: Campanha) => c.ativa);
-          const storedInDb = currentStored ? res.data.find((c: Campanha) => c.idCampanha === currentStored.idCampanha) : null;
-
-          if (!storedInDb || (!storedInDb.ativa && activeInDb)) {
-            setSelectedCampanha(activeInDb || res.data[0]);
-          } else {
-            setSelectedCampanha(storedInDb);
-          }
+          syncCampanhasFromApi(res.data);
         }
       } catch (err) {
         console.warn('Erro ao sincronizar campanhas:', err);
@@ -46,7 +37,7 @@ export default function DashboardScreen() {
     return () => {
       isMounted = false;
     };
-  }, [setCampanhas, setSelectedCampanha]);
+  }, [syncCampanhasFromApi]);
 
   // 2. Busca de Métricas e Ranking do Técnico
   const fetchMetricas = useCallback(async () => {

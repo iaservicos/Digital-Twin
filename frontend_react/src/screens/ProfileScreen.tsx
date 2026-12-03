@@ -40,7 +40,7 @@ import { BentoCard } from '../components/ui/BentoCard';
 export default function ProfileScreen() {
   const { user, updateUser, logout } = useAuthStore();
   const { theme, setTheme } = useThemeStore();
-  const { campanhas, selectedCampanha, setCampanhas, setSelectedCampanha } = useCampanhaStore();
+  const { campanhas, selectedCampanha, setSelectedCampanha, syncCampanhasFromApi } = useCampanhaStore();
   const navigate = useNavigate();
 
   const [isAjudaOpen, setIsAjudaOpen] = useState(false);
@@ -80,7 +80,9 @@ export default function ProfileScreen() {
   // ---------------------------------------------------------------------------
   // 4. ESTADOS DE HISTÓRICO DE CAMPANHAS & REVELAÇÃO DO RANKING
   // ---------------------------------------------------------------------------
-  const [campanhaAtivaId, setCampanhaAtivaId] = useState<number | null>(null);
+  const [campanhaAtivaId, setCampanhaAtivaId] = useState<number | null>(
+    () => selectedCampanha?.idCampanha ?? null
+  );
   const [loadingRanking, setLoadingRanking] = useState(false);
   const [rankingCampanha, setRankingCampanha] = useState<any[]>([]);
   const [rankingError, setRankingError] = useState('');
@@ -107,7 +109,7 @@ export default function ProfileScreen() {
       try {
         const res = await api.get('/campanha/todas');
         if (isMounted && res.data) {
-          setCampanhas(res.data);
+          syncCampanhasFromApi(res.data);
         }
       } catch (err) {
         console.error('Erro ao buscar campanhas:', err);
@@ -115,7 +117,13 @@ export default function ProfileScreen() {
     };
     loadCampanhas();
     return () => { isMounted = false; };
-  }, [setCampanhas]);
+  }, [syncCampanhasFromApi]);
+
+  useEffect(() => {
+    if (selectedCampanha?.idCampanha && campanhaAtivaId === null) {
+      setCampanhaAtivaId(selectedCampanha.idCampanha);
+    }
+  }, [selectedCampanha?.idCampanha, campanhaAtivaId]);
 
   // ---------------------------------------------------------------------------
   // REVELAR O RANKING DA CAMPANHA ESCOLHIDA
@@ -169,7 +177,7 @@ export default function ProfileScreen() {
 
     fetchRankingCampanha();
     return () => { isMounted = false; };
-  }, [campanhaAtivaId, user]);
+  }, [campanhaAtivaId, user, isGestor]);
 
   // Campanha selecionada no momento
   const campanhaAtual = useMemo(() => {
@@ -192,12 +200,11 @@ export default function ProfileScreen() {
   const handleSelectCampanha = (id: number) => {
     setCampanhaAtivaId(id);
     if (!isGestor) {
-      // Para técnicos: apenas seleciona a campanha para navegação individual no app
       const camp = campanhas.find(c => c.idCampanha === id);
       if (camp) {
-        setSelectedCampanha(camp);
+        setSelectedCampanha(camp, true);
         setCampanhaDefinidaSucesso(true);
-        setTimeout(() => setCampanhaDefinidaSucesso(false), 3000);
+        setTimeout(() => setCampanhaDefinidaSucesso(false), 4000);
       }
       return;
     }
@@ -308,9 +315,9 @@ export default function ProfileScreen() {
   const handleDefinirCampanhaAtiva = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (campanhaAtual) {
-      setSelectedCampanha(campanhaAtual);
+      setSelectedCampanha(campanhaAtual, true);
       setCampanhaDefinidaSucesso(true);
-      setTimeout(() => setCampanhaDefinidaSucesso(false), 3000);
+      setTimeout(() => setCampanhaDefinidaSucesso(false), 4000);
     }
   };
 
@@ -717,7 +724,9 @@ export default function ProfileScreen() {
 
                     <div className="mt-3 pt-2 border-t border-border/60 flex items-center justify-between text-[11px]">
                       <span className={isSelected ? 'text-primary font-bold flex items-center gap-1' : 'text-text-muted group-hover:text-text-main'}>
-                        {isSelected ? '● Ranking Selecionado' : 'Clique para ver ranking'}
+                        {isGestor
+                          ? (isSelected ? '● Ranking Selecionado' : 'Clique para ver ranking')
+                          : (isSelected ? '● Aplicada no App' : 'Clique para carregar')}
                       </span>
                       <ArrowUpRight size={13} className={isSelected ? 'text-primary' : 'text-text-muted group-hover:text-text-main'} />
                     </div>
@@ -725,6 +734,30 @@ export default function ProfileScreen() {
                 );
               })}
             </div>
+
+            {!isGestor && campanhaAtual && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-primary/10 border border-primary/30">
+                <div className="flex items-center gap-2.5 text-xs">
+                  <CheckCircle2 size={16} className={campanhaDefinidaSucesso ? 'text-emerald-400 shrink-0' : 'text-primary shrink-0'} />
+                  <span className="text-text-main font-semibold">
+                    {campanhaDefinidaSucesso
+                      ? `Campanha #${campanhaAtual.idCampanha} carregada no aplicativo!`
+                      : `Campanha ativa no aplicativo: Campanha #${campanhaAtual.idCampanha}`}
+                    {campanhaAtual.dataInicio && campanhaAtual.dataFim
+                      ? ` (${format(parseISO(campanhaAtual.dataInicio), 'MMM/yy', { locale: ptBR })} - ${format(parseISO(campanhaAtual.dataFim), 'MMM/yy', { locale: ptBR })})`
+                      : ''}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/dashboard')}
+                  className="px-4 py-2 rounded-xl bg-primary hover:brightness-110 text-slate-950 font-bold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <span>Abrir Meu Painel</span>
+                  <ArrowUpRight size={14} />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </BentoCard>

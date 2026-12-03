@@ -67,8 +67,10 @@ def get_db_cursor(commit: bool = False):
             yield cursor
             if commit:
                 conn.commit()
+            elif not conn.closed:
+                conn.rollback()
         except Exception as e:
-            if commit:
+            if not conn.closed:
                 conn.rollback()
             raise e
         finally:

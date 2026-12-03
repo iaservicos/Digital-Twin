@@ -56,12 +56,44 @@ class CalculoPontuacaoService:
         r"TECLAD|BOTAO|BOTÃO|ADESIV|\mADES|\mCABO\M|\mCABLE\M|\mFLAT\M|SUPORTE)"
     )
 
+    MAPA_CT_PROPRIO_DF_GO = {
+        "7004721": "7004722",
+        "8788600": "8788601",
+    }
+    TECNICOS_VOLANTES_PROPRIOS_DF_GO = (
+        "ALEXANDRE DO NASCIMENTO FOGACA",
+    )
+
     def __init__(self, postgres_client=None):
         self.pg_client = postgres_client or PostgreSQLClient()
 
     # =========================================================================
     # HELPERS
     # =========================================================================
+    @classmethod
+    def _sql_condicao_tecnico_proprio(cls, col_tecnico: str) -> str:
+        """Identifica técnicos próprios Positivo (ativos, inativos ou volantes DF/GO)."""
+        norm_src = f"TRANSLATE(UPPER(TRIM(COALESCE({col_tecnico}, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU')"
+        norm_col_nome = "TRANSLATE(UPPER(TRIM(COALESCE(col.nome_completo, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU')"
+        norm_col_db = "TRANSLATE(UPPER(TRIM(COALESCE(col.nome_databricks, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU')"
+        volantes_sql = ", ".join(f"'{n}'" for n in cls.TECNICOS_VOLANTES_PROPRIOS_DF_GO)
+        return (
+            f"({norm_src} != '' AND ({norm_src} IN ({volantes_sql}) OR EXISTS ("
+            f"SELECT 1 FROM tb_colaborador col "
+            f"WHERE COALESCE(col.tipo_contrato, 'proprio') IN ('proprio', 'temporario') "
+            f"AND ({norm_col_nome} = {norm_src} OR (col.nome_databricks IS NOT NULL AND {norm_col_db} = {norm_src}))"
+            f")))"
+        )
+
+    @classmethod
+    def _sql_normalizar_ct_proprio(cls, col_ct: str, col_tecnico: str, col_data: str) -> str:
+        """Separa CTs mistos de DF (7004721->7004722) e GO (8788600->8788601) a partir de Nov/2026."""
+        cond_tec = cls._sql_condicao_tecnico_proprio(col_tecnico)
+        branches = " ".join(
+            f"WHEN TRIM(COALESCE({col_ct}, '')) = '{ct_orig}' AND COALESCE({col_data}, '2026-11-01'::timestamp) >= '2026-11-01'::timestamp AND {cond_tec} THEN '{ct_dest}'"
+            for ct_orig, ct_dest in cls.MAPA_CT_PROPRIO_DF_GO.items()
+        )
+        return f"CASE {branches} ELSE {col_ct} END"
     @staticmethod
     def _norm_name(s: str) -> str:
         if not s:
@@ -157,7 +189,9 @@ class CalculoPontuacaoService:
                 "89000650": ["AM"],
                 "89000651": ["AP"],
                 "7812231":  ["RS"],
-                "89009120": ["TO"]
+                "89009120": ["TO"],
+                "7004722":  ["DF"],
+                "8788601":  ["GO"]
             }
             for ct_key, alias_list in aliases.items():
                 if ct_key in resultado:
@@ -178,6 +212,7 @@ class CalculoPontuacaoService:
         has_tb_chamado_sla = bool(cnt_sla and cnt_sla > 0)
         table_sla = "tb_chamado" if has_tb_chamado_sla else "chamados"
         filtro_sla_urna = ""
+        ct_norm_sla = self._sql_normalizar_ct_proprio("c.assistencia_centro_trabalho", "c.tecnico_nome", "c.ft")
 
         query = f"""
             SELECT 
@@ -193,7 +228,7 @@ class CalculoPontuacaoService:
             JOIN (
                 SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf 
                 FROM tb_base_atp
-            ) b ON c.assistencia_centro_trabalho = b.ct_codigo
+            ) b ON {ct_norm_sla} = b.ct_codigo
             WHERE TO_CHAR(c.ft, 'YYYY-MM') = '{ano_mes_str}'
               {filtro_sla_urna}
             GROUP BY 
@@ -269,8 +304,13 @@ class CalculoPontuacaoService:
         row_p = cur.fetchone()
         has_tb_chamado_p = bool(row_p and (row_p["total"] or 0) > 0)
         table_p = "tb_chamado" if has_tb_chamado_p else "chamados"
-        col_perda = "c.classifica_chamado" if has_tb_chamado_p else "c.ocorrencia_chamado"
+        col_perda = (
+            "c.classifica_chamado"
+            if has_tb_chamado_p
+            else "COALESCE(NULLIF(TRIM(c.classifica_chamado), ''), c.ocorrencia_chamado)"
+        )
         col_equip = "c.equipamento" if has_tb_chamado_p else "c.tipo_equipamento"
+        ct_norm_p = self._sql_normalizar_ct_proprio("c.assistencia_centro_trabalho", "c.tecnico_nome", "c.ft")
         # Diretriz Brilha+: SERVIDOR permanece no total da base, mas não contabiliza perda por falha de gestão
         cond_perda = (
             f"(UPPER(TRIM(COALESCE({col_perda}, ''))) IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES') "
@@ -280,7 +320,7 @@ class CalculoPontuacaoService:
 
         query = f"""
             SELECT 
-                c.assistencia_centro_trabalho AS ct_codigo,
+                {ct_norm_p} AS ct_codigo,
                 CASE 
                     WHEN b.uf IN ('PE', 'AL') THEN 'PE'
                     WHEN b.uf IN ('RO', 'AC') THEN 'RO'
@@ -293,10 +333,10 @@ class CalculoPontuacaoService:
             LEFT JOIN (
                 SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf 
                 FROM tb_base_atp
-            ) b ON c.assistencia_centro_trabalho = b.ct_codigo
+            ) b ON {ct_norm_p} = b.ct_codigo
             WHERE TO_CHAR(c.ft, 'YYYY-MM') = '{ano_mes_str}'
             GROUP BY 
-                c.assistencia_centro_trabalho,
+                {ct_norm_p},
                 CASE 
                     WHEN b.uf IN ('PE', 'AL') THEN 'PE'
                     WHEN b.uf IN ('RO', 'AC') THEN 'RO'
@@ -375,6 +415,9 @@ class CalculoPontuacaoService:
 
         tcac_dict: Dict[str, int] = {}
         fonte_rrc_denominador = "FALLBACK"
+        ct_norm_enc_tb = self._sql_normalizar_ct_proprio("e.assistencia_codigo", "e.tecnico_nome", "COALESCE(e.encerramento, e.ft)")
+        ct_norm_enc_ch = self._sql_normalizar_ct_proprio("c.assistencia_centro_trabalho", "c.tecnico_nome", "COALESCE(c.encerramento, c.ft)")
+        ct_norm_reinc = self._sql_normalizar_ct_proprio("r.ct_anterior", "r.tecnico_nome_anterior", "r.encerramento_rrc")
 
         if has_encerrados:
             cur.execute(f"""
@@ -389,7 +432,7 @@ class CalculoPontuacaoService:
                 LEFT JOIN (
                     SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf 
                     FROM tb_base_atp
-                ) b ON e.assistencia_codigo = b.ct_codigo
+                ) b ON {ct_norm_enc_tb} = b.ct_codigo
                 WHERE TO_CHAR(COALESCE(e.encerramento, e.ft), 'YYYY-MM') = '{ano_mes_str}'
                   AND NOT (UPPER(COALESCE(e.equipamento, '')) LIKE '%URNA%' OR e.projeto IN ('H3-02956', 'H3-03509'))
                 GROUP BY 1;
@@ -410,7 +453,7 @@ class CalculoPontuacaoService:
                 LEFT JOIN (
                     SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf 
                     FROM tb_base_atp
-                ) b ON c.assistencia_centro_trabalho = b.ct_codigo
+                ) b ON {ct_norm_enc_ch} = b.ct_codigo
                 WHERE UPPER(COALESCE(c.encdesc, '')) = 'ENCERRAMENTO'
                   AND UPPER(COALESCE(c.tipo, '')) = 'ATENDIMENTO ON SITE'
                   AND (
@@ -445,7 +488,7 @@ class CalculoPontuacaoService:
             LEFT JOIN (
                 SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf 
                 FROM tb_base_atp
-            ) b ON r.ct_anterior = b.ct_codigo
+            ) b ON {ct_norm_reinc} = b.ct_codigo
             WHERE TO_CHAR(r.encerramento_rrc, 'YYYY-MM') = '{ano_mes_str}'
               AND (b.atp_resumidas IS NOT NULL OR b.uf IS NOT NULL)
               AND NOT (
@@ -576,6 +619,7 @@ class CalculoPontuacaoService:
         Meta: <= 7.0% -> 16.0 pts | <= 10.0% -> 11.0 pts | > 10.0% -> 0.0 pts.
         Exclui reincidências sem peça com defeito não localizado/cancelamento/sem defeito e reincidências de Urnas.
         """
+        ct_norm_reinc_ind = self._sql_normalizar_ct_proprio("r.ct_anterior", "r.tecnico_nome_anterior", "r.encerramento_rrc")
         query = f"""
             SELECT 
                 UPPER(TRIM(r.tecnico_nome_anterior)) AS tecnico_nome,
@@ -589,7 +633,7 @@ class CalculoPontuacaoService:
             LEFT JOIN (
                 SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf 
                 FROM tb_base_atp
-            ) b ON r.ct_anterior = b.ct_codigo
+            ) b ON {ct_norm_reinc_ind} = b.ct_codigo
             WHERE TO_CHAR(r.encerramento_rrc, 'YYYY-MM') = '{ano_mes_str}'
               AND NOT (
                   -- 1. Segmentos fora do escopo corporativo/governo

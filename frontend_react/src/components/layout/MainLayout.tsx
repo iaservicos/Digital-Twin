@@ -8,6 +8,7 @@ import InteractiveWaterRippleGrid from './InteractiveWaterRippleGrid';
 import { useAlertStore } from '../../store/alertStore';
 import { NotificationDrawer } from '../alerts/NotificationDrawer';
 import { ModalNovoAlerta } from '../alerts/ModalNovoAlerta';
+import { UnreadAlertModal } from '../alerts/UnreadAlertModal';
 import { HelpCenterModal } from '../help/HelpCenterModal';
 import { GuidedTour } from '../tour/GuidedTour';
 
@@ -50,6 +51,7 @@ export default function MainLayout() {
       {/* Modais Globais de Alertas, Suporte e Tour */}
       <NotificationDrawer />
       <ModalNovoAlerta />
+      <UnreadAlertModal />
       <HelpCenterModal />
       <GuidedTour />
     </div>

@@ -16,8 +16,10 @@ import { useAuthStore } from '../../store/authStore';
 import { useThemeStore } from '../../store/themeStore';
 import { useAlertStore } from '../../store/alertStore';
 import { toTitleCase } from '../../utils/stringFormatters';
+import { getBrilhaLogoFallbackSrc, getBrilhaLogoSrc, isChristmasSeason } from '../../utils/brandLogo';
 
 export const DesktopSidebar: React.FC = () => {
+  const natalAtivo = isChristmasSeason();
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout } = useAuthStore();
@@ -46,11 +48,14 @@ export const DesktopSidebar: React.FC = () => {
             title="Brilha+ Início"
           >
             <img
-              src={theme === 'light' ? '/Logo/brilha-mais-logo-V3-light.svg' : '/Logo/brilha-mais-logo-V3.svg'}
+              src={getBrilhaLogoSrc(theme)}
               alt="Brilha+"
-              className="w-full max-w-[165px] h-auto max-h-[35px] object-contain transition-all duration-300 group-hover:scale-105 select-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.12)] dark:drop-shadow-glow-primary"
+              className={`w-full h-auto object-contain transition-all duration-300 group-hover:scale-105 select-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.12)] dark:drop-shadow-glow-primary ${
+                natalAtivo ? 'max-w-[180px] max-h-[44px]' : 'max-w-[165px] max-h-[35px]'
+              }`}
               onError={(e) => {
-                (e.target as HTMLImageElement).src = theme === 'light' ? '/Logo/brilha-mais-logo-V3-light.png' : '/Logo/brilha-mais-logo-V3.png';
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = getBrilhaLogoFallbackSrc(theme);
               }}
             />
           </div>

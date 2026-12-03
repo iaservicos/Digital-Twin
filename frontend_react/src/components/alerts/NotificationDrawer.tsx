@@ -5,16 +5,18 @@ import {
   Check,
   CheckCheck, 
   PlusCircle, 
-  Radio, 
-  AlertTriangle, 
-  Sparkles, 
-  Building2, 
   HelpCircle,
   Clock,
   UserCheck
 } from 'lucide-react';
 import { useAlertStore } from '../../store/alertStore';
 import { useAuthStore } from '../../store/authStore';
+import {
+  formatAlertaDataHora,
+  formatSenderRole,
+  getBadgeCategoria,
+  getUnreadAccentClass,
+} from './alertFormatters';
 
 export const NotificationDrawer: React.FC = () => {
   const { 
@@ -51,64 +53,6 @@ export const NotificationDrawer: React.FC = () => {
     if (activeFilter === 'URGENTES') return a.categoria === 'URGENTE' || a.categoria === 'OPERACIONAL';
     return true;
   });
-
-  const getBadgeCategoria = (categoria: string) => {
-    switch (categoria) {
-      case 'URGENTE':
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/35">
-            <AlertTriangle size={11} /> Urgente
-          </span>
-        );
-      case 'OPERACIONAL':
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35">
-            <Building2 size={11} /> Operacional
-          </span>
-        );
-      case 'PREMIACAO':
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/35">
-            <Sparkles size={11} /> Premiação
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/20 text-sky-700 dark:text-sky-300 border border-sky-500/35">
-            <Radio size={11} /> Comunicado
-          </span>
-        );
-    }
-  };
-
-  const getUnreadAccentClass = (categoria: string) => {
-    switch (categoria) {
-      case 'URGENTE':
-        return 'border-l-rose-500';
-      case 'OPERACIONAL':
-        return 'border-l-emerald-500';
-      case 'PREMIACAO':
-        return 'border-l-amber-500';
-      default:
-        return 'border-l-primary';
-    }
-  };
-
-  const formatSenderRole = (role?: string) => {
-    const r = (role || '').toUpperCase();
-    if (r === 'MODERADOR' || r === 'ROLE_MODERADOR') return 'Moderação';
-    if (r === 'ADMINISTRADOR' || r === 'SUPERVISOR' || r === 'ADMIN') return 'Gestão';
-    return role || 'Sistema';
-  };
-
-  const formatDataHora = (dataStr: string) => {
-    try {
-      const d = new Date(dataStr);
-      return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-    } catch {
-      return dataStr;
-    }
-  };
 
   return (
     <div
@@ -267,7 +211,7 @@ export const NotificationDrawer: React.FC = () => {
                   {getBadgeCategoria(item.categoria)}
                   <span className="text-[11px] font-medium text-light-text-muted dark:text-slate-300/80 flex items-center gap-1">
                     <Clock size={11} />
-                    {formatDataHora(item.criado_em)}
+                    {formatAlertaDataHora(item.criado_em)}
                   </span>
                 </div>
 

@@ -14,40 +14,32 @@ import { api } from '../../services/api';
 import ModalConfiguracoes from './ModalConfiguracoes';
 import ModalAjuda from './ModalAjuda';
 import { toTitleCase } from '../../utils/stringFormatters';
-import { useCampanhaStore, Campanha } from '../../store/campanhaStore';
+import { getBrilhaLogoFallbackSrc, getBrilhaLogoSrc, isChristmasSeason } from '../../utils/brandLogo';
+import { useCampanhaStore } from '../../store/campanhaStore';
 
 export default function TopBar() {
   const { user } = useAuthStore();
   const { theme, setTheme } = useThemeStore();
+  const natalAtivo = isChristmasSeason();
   const navigate = useNavigate();
   const location = useLocation();
   
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [isAjudaOpen, setIsAjudaOpen] = useState(false);
-  const { campanhas, selectedCampanha, setCampanhas, setSelectedCampanha } = useCampanhaStore();
+  const { campanhas, syncCampanhasFromApi } = useCampanhaStore();
   const { openDrawer, totalNaoLidos, openHelpCenter } = useAlertStore();
 
   useEffect(() => {
     const fetchCampanhas = async () => {
       try {
         const res = await api.get('/campanha/todas');
-        setCampanhas(res.data);
-        // Atualiza para a campanha ativa se não houver seleção ou se a selecionada estiver inativa
-        const currentStored = useCampanhaStore.getState().selectedCampanha;
-        const activeInDb = res.data.find((c: Campanha) => c.ativa);
-        const storedInDb = currentStored ? res.data.find((c: Campanha) => c.idCampanha === currentStored.idCampanha) : null;
-
-        if (!storedInDb || (!storedInDb.ativa && activeInDb)) {
-          setSelectedCampanha(activeInDb || res.data[0]);
-        } else {
-          setSelectedCampanha(storedInDb);
-        }
+        syncCampanhasFromApi(res.data);
       } catch (error) {
         console.error('Erro ao buscar campanhas', error);
       }
     };
     fetchCampanhas();
-  }, [setCampanhas, setSelectedCampanha]);
+  }, [syncCampanhasFromApi]);
 
   const toggleTheme = () => {
     setTheme(theme === 'dark' ? 'light' : 'dark');
@@ -101,9 +93,21 @@ export default function TopBar() {
         style={{ fontFamily: "'Montserrat', 'Montserrat Black', sans-serif", fontWeight: 900, letterSpacing: "-0.05em" }}
         title="Voltar para o Início"
       >
-        <h1 className="text-lg sm:text-2xl font-black text-light-text-main dark:text-text-main uppercase transition-all duration-300 group-hover:text-primary group-hover:drop-shadow-glow-primary">
-          Brilha<span className="text-xl sm:text-3xl text-primary ml-[1px] leading-none">+</span>
-        </h1>
+        {natalAtivo ? (
+          <img
+            src={getBrilhaLogoSrc(theme)}
+            alt="Brilha+"
+            className="h-7 sm:h-10 w-auto object-contain transition-all duration-300 group-hover:scale-105 select-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.12)] dark:drop-shadow-glow-primary"
+            onError={(e) => {
+              e.currentTarget.onerror = null;
+              e.currentTarget.src = getBrilhaLogoFallbackSrc(theme);
+            }}
+          />
+        ) : (
+          <h1 className="text-lg sm:text-2xl font-black text-light-text-main dark:text-text-main uppercase transition-all duration-300 group-hover:text-primary group-hover:drop-shadow-glow-primary">
+            Brilha<span className="text-xl sm:text-3xl text-primary ml-[1px] leading-none">+</span>
+          </h1>
+        )}
       </div>
 
       {/* Direita: Ações e Perfil */}

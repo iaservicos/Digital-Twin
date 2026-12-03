@@ -18,12 +18,14 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuthStore } from '../store/authStore';
+import { useCampanhaStore } from '../store/campanhaStore';
 import { toTitleCase, formatLocalEquipe } from '../utils/stringFormatters';
 import { BentoCard } from '../components/ui/BentoCard';
 import ModalExportacaoRanking from '../components/dashboard/ModalExportacaoRanking';
 
 export default function RankingScreen() {
   const { user } = useAuthStore();
+  const { selectedCampanha, syncCampanhasFromApi } = useCampanhaStore();
   const isAdmin = user?.cargo === 'Administrador' || user?.cargo === 'Admin' || user?.cargo === 'Super Administrador' || ['ADMINISTRADOR', 'ADMIN'].includes((user?.role || '').toUpperCase());
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
   const isSupervisor = ['SUPERVISOR', 'ROLE_SUPERVISOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Supervisor' || user?.cargo === 'Supervisor de Campo';
@@ -47,10 +49,33 @@ export default function RankingScreen() {
 
   useEffect(() => {
     let mounted = true;
+    api.get('/campanha/todas')
+      .then((res) => {
+        if (mounted && Array.isArray(res.data) && res.data.length > 0) {
+          syncCampanhasFromApi(res.data);
+        }
+      })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, [syncCampanhasFromApi]);
+
+  useEffect(() => {
+    let mounted = true;
     
     const fetchRanking = async () => {
       try {
-        const response = await api.get('/dashboard/ranking');
+        setLoading(true);
+        const params: Record<string, any> = {};
+        if (selectedCampanha?.idCampanha) params.campanhaId = selectedCampanha.idCampanha;
+        if (selectedCampanha?.dataFim) params.mesAno = selectedCampanha.dataFim;
+
+        let response = await api.get('/dashboard/ranking', { params });
+        if ((!response.data || response.data.length === 0) && (params.campanhaId || params.mesAno)) {
+          const fallbackRes = await api.get('/dashboard/ranking');
+          if (fallbackRes.data && fallbackRes.data.length > 0) {
+            response = fallbackRes;
+          }
+        }
         if (mounted && response.data) {
           const normalize = (str: string) => str ? str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim() : '';
           
@@ -114,7 +139,7 @@ export default function RankingScreen() {
     fetchRanking();
     
     return () => { mounted = false; };
-  }, [user]);
+  }, [user, selectedCampanha?.idCampanha, selectedCampanha?.dataFim]);
 
   // Os 3 primeiros colocados para o Pódio
   const top1 = rankingData[0] || null;

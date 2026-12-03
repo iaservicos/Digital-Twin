@@ -8,13 +8,16 @@ from pydantic import BaseModel
 try:
     from core.database import get_db_cursor
     from core.security import hash_password, get_current_user, validate_password_complexity, SENHA_PADRAO_SISTEMA
+    from routes.dashboard_helpers import agora_brasilia
 except ImportError:
     try:
         from api.core.database import get_db_cursor
         from api.core.security import hash_password, get_current_user, validate_password_complexity, SENHA_PADRAO_SISTEMA
+        from api.routes.dashboard_helpers import agora_brasilia
     except ImportError:
         from backend_python.core.database import get_db_cursor
         from backend_python.core.security import hash_password, get_current_user, validate_password_complexity, SENHA_PADRAO_SISTEMA
+        from backend_python.routes.dashboard_helpers import agora_brasilia
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Técnicos & Equipes"])
@@ -969,13 +972,13 @@ def get_relatorio_acessos(
     """
     try:
         user_role = (current_user.get("role") or "").upper()
+        if user_role not in ("MODERADOR", "ROLE_MODERADOR", "SUPER_ADMIN"):
+            raise HTTPException(
+                status_code=403,
+                detail="Acesso restrito a Moderadores no Controle de Acessos."
+            )
         with get_db_cursor() as cur:
             is_sup, sup_id, _ = obter_contexto_supervisor(cur, current_user)
-            if user_role in ("PADRAO", "ROLE_PADRAO") or (is_sup and not sup_id):
-                raise HTTPException(
-                    status_code=403,
-                    detail="Acesso não autorizado ao relatório de acessos."
-                )
             if is_sup and sup_id:
                 idSupervisor = sup_id
 
@@ -1384,7 +1387,7 @@ def get_relatorio_acessos(
                 ws_resumo.merge_cells("A3:E3")
                 cell_sub = ws_resumo["A3"]
                 perfil_label = perfil.upper() if perfil else "TODOS"
-                cell_sub.value = f"Período: {dt_ini_str} até {dt_fim_str} • {campanha_nome} • Filtro Perfil: {perfil_label} • Gerado em: {datetime.now().strftime('%d/%m/%Y %H:%M')}"
+                cell_sub.value = f"Período: {dt_ini_str} até {dt_fim_str} • {campanha_nome} • Filtro Perfil: {perfil_label} • Gerado em: {agora_brasilia().strftime('%d/%m/%Y %H:%M')}"
                 cell_sub.fill = fill_teal
                 cell_sub.font = font_sub
                 cell_sub.alignment = Alignment(horizontal="center", vertical="center")
@@ -1517,7 +1520,12 @@ def get_relatorio_acessos(
                 return StreamingResponse(
                     stream,
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+                    headers={
+                        "Content-Disposition": f'attachment; filename="{filename}"',
+                        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                        "Pragma": "no-cache",
+                        "X-Content-Type-Options": "nosniff",
+                    }
                 )
 
             # 8. Retorno Padrão em JSON
@@ -1553,3 +1561,185 @@ def get_relatorio_acessos(
     except Exception as e:
         logger.error(f"Erro ao gerar relatório de acessos na gestão de usuários: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Erro interno ao gerar relatório de acessos.")
+
+
+def _import_cadastros_export_helper():
+    try:
+        from routes import cadastros_irregulares_export_helper as mod
+        return mod
+    except ImportError:
+        try:
+            from api.routes import cadastros_irregulares_export_helper as mod
+            return mod
+        except ImportError:
+            from backend_python.routes import cadastros_irregulares_export_helper as mod
+            return mod
+
+
+def _executar_auditoria_cadastros_com_rbac(
+    cur,
+    helper,
+    current_user: Dict[str, Any],
+    *,
+    situacao: str,
+    somente_irregulares: bool,
+    id_supervisor: Optional[int],
+    codigo_base_atp: Optional[str],
+    agrupamento: str,
+) -> Tuple[Dict[str, Any], str]:
+    role = (current_user.get("role") or "").upper()
+    if role not in ("MODERADOR", "ROLE_MODERADOR", "SUPER_ADMIN", "ADMINISTRADOR", "ROLE_ADMIN", "ADMIN", "SUPERVISOR"):
+        raise HTTPException(status_code=403, detail="Acesso negado. Apenas gestores e moderadores podem extrair este relatório.")
+
+    try:
+        helper.normalizar_situacao(situacao)
+        helper.normalizar_agrupamento(agrupamento)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+    is_sup, sup_id, sup_bases = obter_contexto_supervisor(cur, current_user)
+    if is_sup and sup_id is None:
+        raise HTTPException(status_code=403, detail="Supervisor sem vínculo ativo para extrair relatórios.")
+
+    if is_sup and id_supervisor is not None and id_supervisor != sup_id:
+        raise HTTPException(status_code=403, detail="Sem permissão para extrair dados de outro supervisor.")
+
+    if is_sup and codigo_base_atp and codigo_base_atp.strip().upper() not in ("__SEM_BASE__", "SEM_BASE"):
+        bases_autorizadas = {b.strip().upper() for b in (sup_bases or []) if b}
+        if codigo_base_atp.strip().upper() not in bases_autorizadas:
+            raise HTTPException(status_code=403, detail="Sem permissão para extrair dados de Base ATP fora da sua carteira.")
+
+    alvo_sup_id = sup_id if is_sup else id_supervisor
+    partes_escopo = []
+    if alvo_sup_id is not None:
+        if alvo_sup_id == -1:
+            partes_escopo.append("Sem Supervisor")
+        else:
+            cur.execute(
+                "SELECT nome_completo FROM tb_supervisor WHERE id_supervisor = %s LIMIT 1;",
+                (alvo_sup_id,),
+            )
+            row_sup = cur.fetchone()
+            sup_nome = (row_sup.get("nome_completo") if row_sup else None) or current_user.get("nome") or f"ID {alvo_sup_id}"
+            partes_escopo.append(f"Supervisão: {sup_nome}")
+    elif is_sup:
+        partes_escopo.append(f"Supervisão: {current_user.get('nome') or current_user.get('sub') or 'Restrita'}")
+
+    if codigo_base_atp:
+        base_clean = codigo_base_atp.strip().upper()
+        partes_escopo.append("Sem Base ATP" if base_clean in ("__SEM_BASE__", "SEM_BASE") else f"Base: {base_clean}")
+
+    escopo_label = " | ".join(partes_escopo) if partes_escopo else "Visão Completa"
+
+    auditoria = helper.buscar_tecnicos_auditoria(
+        cur,
+        is_sup=is_sup,
+        sup_id=sup_id,
+        id_supervisor_filtro=None if is_sup else id_supervisor,
+        codigo_base_atp=codigo_base_atp,
+        situacao=situacao,
+        somente_irregulares=somente_irregulares,
+    )
+    return auditoria, escopo_label
+
+
+@router.get("/tecnicos/relatorio-cadastros-irregulares/preview")
+def preview_relatorio_cadastros_irregulares(
+    situacao: str = Query("ativos", description="Filtro de situação: todos, ativos, inativos, ferias, emprestados, afastado"),
+    somenteIrregulares: bool = Query(True, description="True = apenas com erro/incompleto; False = todos os cadastros"),
+    idSupervisor: Optional[int] = Query(None, description="Filtrar por ID de supervisor (-1 = Sem Supervisor)"),
+    codigoBaseAtp: Optional[str] = Query(None, description="Filtrar por código da Base ATP (__SEM_BASE__ = Sem Base)"),
+    agrupamento: str = Query("supervisor", description="Quebra de abas: supervisor ou base_atp"),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    """Retorna contagem prévia do recorte antes do download do Excel."""
+    helper = _import_cadastros_export_helper()
+    try:
+        with get_db_cursor() as cur:
+            auditoria, escopo_label = _executar_auditoria_cadastros_com_rbac(
+                cur,
+                helper,
+                current_user,
+                situacao=situacao,
+                somente_irregulares=somenteIrregulares,
+                id_supervisor=idSupervisor,
+                codigo_base_atp=codigoBaseAtp,
+                agrupamento=agrupamento,
+            )
+        return {
+            "total": len(auditoria["registros"]),
+            "totalAvaliados": auditoria["total_avaliados"],
+            "comErro": auditoria["total_com_erro"],
+            "completos": auditoria["total_completos"],
+            "escopoLabel": escopo_label,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Erro na prévia do relatório de cadastros: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Erro interno ao calcular prévia do relatório.")
+
+
+@router.get("/tecnicos/relatorio-cadastros-irregulares/xlsx")
+def exportar_relatorio_cadastros_irregulares_xlsx(
+    situacao: str = Query("todos", description="Filtro de situação: todos, ativos, inativos, ferias, emprestados, afastado"),
+    somenteIrregulares: bool = Query(True, description="True = apenas com erro/incompleto; False = todos os cadastros"),
+    idSupervisor: Optional[int] = Query(None, description="Filtrar por ID de supervisor (-1 = Sem Supervisor)"),
+    codigoBaseAtp: Optional[str] = Query(None, description="Filtrar por código da Base ATP (__SEM_BASE__ = Sem Base)"),
+    agrupamento: str = Query("supervisor", description="Quebra de abas: supervisor ou base_atp"),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    """Extrai planilha Excel (.xlsx) auditada de cadastros por Supervisão ou Base ATP."""
+    helper = _import_cadastros_export_helper()
+    try:
+        with get_db_cursor() as cur:
+            auditoria, escopo_label = _executar_auditoria_cadastros_com_rbac(
+                cur,
+                helper,
+                current_user,
+                situacao=situacao,
+                somente_irregulares=somenteIrregulares,
+                id_supervisor=idSupervisor,
+                codigo_base_atp=codigoBaseAtp,
+                agrupamento=agrupamento,
+            )
+
+        logger.info(
+            "EXPORT_CADASTROS user=%s role=%s situacao=%s somente_irregulares=%s agrupamento=%s sup=%s base=%s total=%s com_erro=%s",
+            current_user.get("sub"),
+            current_user.get("role"),
+            situacao,
+            somenteIrregulares,
+            agrupamento,
+            idSupervisor,
+            codigoBaseAtp,
+            len(auditoria["registros"]),
+            auditoria["total_com_erro"],
+        )
+
+        stream = helper.gerar_workbook_cadastros_irregulares_xlsx(
+            total_avaliados=auditoria["total_avaliados"],
+            irregulares=auditoria["registros"],
+            escopo_label=escopo_label,
+            agrupamento=agrupamento,
+            somente_irregulares=somenteIrregulares,
+            total_completos=auditoria["total_completos"],
+        )
+        stamp = agora_brasilia().strftime("%Y%m%d_%H%M")
+        prefixo = "Relatorio_Cadastros_Irregulares_Tecnicos" if somenteIrregulares else "Relatorio_Geral_Cadastros_Tecnicos"
+        filename = f"{prefixo}_{stamp}.xlsx"
+        return StreamingResponse(
+            stream,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Erro ao exportar relatório de cadastros: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Erro interno ao gerar planilha de cadastros.")

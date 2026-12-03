@@ -178,6 +178,8 @@ export const TecnicoMetricsUI: React.FC<TecnicoMetricsUIProps> = ({
         onClose={() => setIsHistoricoModalOpen(false)} 
         tecnicoId={displayMetricas.idTecnico || (displayMetricas as any).id || (user as any)?.idTecnico || (user as any)?.id || 0}
         initialDate={historicoInitialDate}
+        mesAno={selectedMonth}
+        segmento={selectedSegmento !== 'Total' ? selectedSegmento : undefined}
       />
     </div>
   );

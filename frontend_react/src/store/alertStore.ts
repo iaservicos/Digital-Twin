@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { api } from '../services/api';
+import { sortAlertasByPrioridade } from '../components/alerts/alertFormatters';
 
 export interface AlertaItem {
   id_alerta: number;
@@ -43,6 +44,12 @@ interface AlertState {
   isNovoAlertaOpen: boolean;
   isHelpCenterOpen: boolean;
   helpCenterActiveTab: 'regras' | 'elegibilidade' | 'faq' | 'contato' | 'tour';
+
+  // Fila de Modal Automático de Não Lidas na Entrada
+  isUnreadModalOpen: boolean;
+  unreadQueue: AlertaItem[];
+  unreadQueueIndex: number;
+  hasAutoOpenedUnreadModal: boolean;
   
   // Tour Guiado State
   isTourActive: boolean;
@@ -56,6 +63,11 @@ interface AlertState {
   fetchAlertas: () => Promise<void>;
   marcarComoLido: (idAlerta: number) => Promise<void>;
   marcarTodosComoLidos: () => Promise<void>;
+  openUnreadModalIfNeeded: () => void;
+  closeUnreadModal: () => void;
+  setUnreadQueueIndex: (index: number) => void;
+  confirmarLeituraAtual: () => Promise<void>;
+  resetAlertSession: () => void;
   criarAlerta: (dados: {
     titulo: string;
     mensagem: string;
@@ -97,16 +109,21 @@ export const useAlertStore = create<AlertState>((set, get) => ({
   isHelpCenterOpen: false,
   helpCenterActiveTab: 'regras',
 
+  isUnreadModalOpen: false,
+  unreadQueue: [],
+  unreadQueueIndex: 0,
+  hasAutoOpenedUnreadModal: false,
+
   isTourActive: false,
   tourStep: 1,
 
   openDrawer: () => {
-    set({ isDrawerOpen: true });
+    set({ isDrawerOpen: true, isUnreadModalOpen: false });
     get().fetchAlertas();
   },
   closeDrawer: () => set({ isDrawerOpen: false }),
 
-  openNovoAlertaModal: () => set({ isNovoAlertaOpen: true }),
+  openNovoAlertaModal: () => set({ isNovoAlertaOpen: true, isUnreadModalOpen: false }),
   closeNovoAlertaModal: () => set({ isNovoAlertaOpen: false }),
 
   fetchAlertas: async () => {
@@ -119,11 +136,77 @@ export const useAlertStore = create<AlertState>((set, get) => ({
         totalNaoLidos: data.total_nao_lidos || 0,
         isLoading: false
       });
+      get().openUnreadModalIfNeeded();
     } catch (err) {
       console.warn('Erro ao carregar alertas:', err);
       set({ isLoading: false });
     }
   },
+
+  openUnreadModalIfNeeded: () => {
+    const state = get();
+    if (
+      state.hasAutoOpenedUnreadModal ||
+      state.isTourActive ||
+      state.isHelpCenterOpen ||
+      state.isNovoAlertaOpen ||
+      state.isDrawerOpen
+    ) {
+      return;
+    }
+    const naoLidas = sortAlertasByPrioridade(state.alertas.filter((a) => !a.lido));
+    if (naoLidas.length === 0) {
+      set({ hasAutoOpenedUnreadModal: true });
+      return;
+    }
+    set({
+      unreadQueue: naoLidas,
+      unreadQueueIndex: 0,
+      isUnreadModalOpen: true,
+      hasAutoOpenedUnreadModal: true,
+    });
+  },
+
+  closeUnreadModal: () => set({ isUnreadModalOpen: false }),
+
+  setUnreadQueueIndex: (index: number) => {
+    const len = get().unreadQueue.length;
+    if (len === 0) return;
+    const clamped = Math.max(0, Math.min(index, len - 1));
+    set({ unreadQueueIndex: clamped });
+  },
+
+  confirmarLeituraAtual: async () => {
+    const { unreadQueue, unreadQueueIndex, marcarComoLido } = get();
+    const current = unreadQueue[unreadQueueIndex];
+    if (!current) {
+      set({ isUnreadModalOpen: false, unreadQueue: [], unreadQueueIndex: 0 });
+      return;
+    }
+    await marcarComoLido(current.id_alerta);
+    const remaining = unreadQueue.filter((item) => item.id_alerta !== current.id_alerta);
+    if (remaining.length === 0) {
+      set({ unreadQueue: [], unreadQueueIndex: 0, isUnreadModalOpen: false });
+      return;
+    }
+    set({
+      unreadQueue: remaining,
+      unreadQueueIndex: Math.min(unreadQueueIndex, remaining.length - 1),
+    });
+  },
+
+  resetAlertSession: () =>
+    set({
+      alertas: [],
+      tickets: [],
+      totalNaoLidos: 0,
+      isDrawerOpen: false,
+      isNovoAlertaOpen: false,
+      isUnreadModalOpen: false,
+      unreadQueue: [],
+      unreadQueueIndex: 0,
+      hasAutoOpenedUnreadModal: false,
+    }),
 
   marcarComoLido: async (idAlerta: number) => {
     try {
@@ -144,7 +227,10 @@ export const useAlertStore = create<AlertState>((set, get) => ({
     try {
       set((state) => ({
         alertas: state.alertas.map((a) => ({ ...a, lido: true })),
-        totalNaoLidos: 0
+        totalNaoLidos: 0,
+        isUnreadModalOpen: false,
+        unreadQueue: [],
+        unreadQueueIndex: 0,
       }));
       await api.post('/alertas/marcar-todos-lidos');
     } catch (err) {
@@ -204,7 +290,13 @@ export const useAlertStore = create<AlertState>((set, get) => ({
   setHelpCenterTab: (tab) => set({ helpCenterActiveTab: tab }),
 
   startTour: () => {
-    set({ isTourActive: true, tourStep: 1, isHelpCenterOpen: false, isDrawerOpen: false });
+    set({
+      isTourActive: true,
+      tourStep: 1,
+      isHelpCenterOpen: false,
+      isDrawerOpen: false,
+      isUnreadModalOpen: false,
+    });
     try {
       localStorage.setItem('brilhamais_tour_completed', 'true');
     } catch (e) {

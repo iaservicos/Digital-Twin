@@ -115,13 +115,104 @@ class ETLService:
             }
 
 
+    MAPA_CT_PROPRIO_DF_GO = {
+        "7004721": ("7004722", "POSITIVO DF"),
+        "8788600": ("8788601", "POSITIVO GO"),
+    }
+    TECNICOS_VOLANTES_PROPRIOS_DF_GO = (
+        "ALEXANDRE DO NASCIMENTO FOGACA",
+    )
+
+    @classmethod
+    def _sql_condicao_tecnico_proprio(cls, col_tecnico: str) -> str:
+        """Retorna condição SQL que identifica técnicos próprios Positivo (ativos, inativos ou volantes DF/GO)."""
+        norm_src = f"TRANSLATE(UPPER(TRIM(COALESCE({col_tecnico}, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU')"
+        norm_col_nome = "TRANSLATE(UPPER(TRIM(COALESCE(col.nome_completo, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU')"
+        norm_col_db = "TRANSLATE(UPPER(TRIM(COALESCE(col.nome_databricks, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU')"
+        volantes_sql = ", ".join(f"'{nome}'" for nome in cls.TECNICOS_VOLANTES_PROPRIOS_DF_GO)
+        return (
+            f"({norm_src} != '' AND ({norm_src} IN ({volantes_sql}) OR EXISTS ("
+            f"SELECT 1 FROM tb_colaborador col "
+            f"WHERE COALESCE(col.tipo_contrato, 'proprio') IN ('proprio', 'temporario') "
+            f"AND ({norm_col_nome} = {norm_src} OR (col.nome_databricks IS NOT NULL AND {norm_col_db} = {norm_src}))"
+            f")))"
+        )
+
+    @classmethod
+    def _sql_resolver_ct_proprio(cls, col_ct: str, col_tecnico: str, col_data: str) -> str:
+        """Separa os CTs SAP mistos de DF (7004721->7004722) e GO (8788600->8788601) a partir de Nov/2026."""
+        cond_tec = cls._sql_condicao_tecnico_proprio(col_tecnico)
+        branches = " ".join(
+            f"WHEN TRIM(COALESCE({col_ct}, '')) = '{ct_orig}' AND COALESCE({col_data}, '2026-11-01'::timestamp) >= '2026-11-01'::timestamp AND {cond_tec} THEN '{ct_dest}'"
+            for ct_orig, (ct_dest, _) in cls.MAPA_CT_PROPRIO_DF_GO.items()
+        )
+        return f"CASE {branches} ELSE {col_ct} END"
+
+    @classmethod
+    def _sql_resolver_nome_atp_proprio(cls, col_ct: str, col_tecnico: str, col_nome_orig: str, col_data: str) -> str:
+        """Normaliza o nome da ATP quando um chamado DF/GO pertence à operação própria Positivo."""
+        cond_tec = cls._sql_condicao_tecnico_proprio(col_tecnico)
+        branches = " ".join(
+            f"WHEN TRIM(COALESCE({col_ct}, '')) = '{ct_orig}' AND COALESCE({col_data}, '2026-11-01'::timestamp) >= '2026-11-01'::timestamp AND {cond_tec} THEN '{nome_dest}'"
+            for ct_orig, (_, nome_dest) in cls.MAPA_CT_PROPRIO_DF_GO.items()
+        )
+        return f"CASE {branches} ELSE {col_nome_orig} END"
+
+    def _garantir_coluna_classifica_chamado(self) -> None:
+        """Garante a existência da coluna classifica_chamado sem adquirir lock DDL quando já existe."""
+        with self.postgres._get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT 1
+                    FROM information_schema.columns
+                    WHERE table_schema = 'public'
+                      AND table_name = 'chamados'
+                      AND column_name = 'classifica_chamado'
+                    LIMIT 1;
+                """)
+                if cur.fetchone():
+                    conn.rollback()
+                    return
+                cur.execute("ALTER TABLE public.chamados ADD COLUMN IF NOT EXISTS classifica_chamado TEXT;")
+            conn.commit()
+
+    def normalizar_cts_reincidentes(self) -> int:
+        """Aplica a separação Próprio vs Terceiro (DF/GO) em reincidentes a partir de Nov/2026."""
+        ct_ant_expr = self._sql_resolver_ct_proprio("ct_anterior", "tecnico_nome_anterior", "COALESCE(encerramento_rrc, ft_rrc)")
+        ct_rrc_expr = self._sql_resolver_ct_proprio("ct_rrc", "tecnico_nome_rrc", "COALESCE(encerramento_rrc, ft_rrc)")
+        cond_ant = self._sql_condicao_tecnico_proprio("tecnico_nome_anterior")
+        cond_rrc = self._sql_condicao_tecnico_proprio("tecnico_nome_rrc")
+        sql_norm = f"""
+            UPDATE public.reincidentes
+            SET ct_anterior = {ct_ant_expr},
+                ct_rrc = {ct_rrc_expr}
+            WHERE COALESCE(encerramento_rrc, ft_rrc) >= '2026-11-01'::timestamp
+              AND (
+                  (TRIM(COALESCE(ct_anterior, '')) IN ('7004721', '8788600') AND {cond_ant})
+                  OR (TRIM(COALESCE(ct_rrc, '')) IN ('7004721', '8788600') AND {cond_rrc})
+              );
+        """
+        with self.postgres._get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(sql_norm)
+                updated = cur.rowcount
+            conn.commit()
+        if updated:
+            logger.info(f"Reincidentes DF/GO normalizados (Próprio vs Terceiro): {updated} registros atualizados.")
+        return updated
+
     def sincronizar_tb_chamados(self) -> int:
         """
         Transfere e atualiza os chamados da tabela bruta 'chamados' (Databricks)
         para a tabela operacional 'tb_chamado' vinculando aos técnicos cadastrados.
         Garante que todos os chamados recentes reflitam na base operacional.
         """
-        query_sync = """
+        self._garantir_coluna_classifica_chamado()
+        ct_res_expr = self._sql_resolver_ct_proprio("c.assistencia_centro_trabalho", "c.tecnico_nome", "c.ft")
+        nome_atp_expr = self._sql_resolver_nome_atp_proprio(
+            "c.assistencia_centro_trabalho", "c.tecnico_nome", "c.assistencia_razao_social", "c.ft"
+        )
+        query_sync = f"""
             WITH pecas_solic AS (
                 SELECT DISTINCT chamado::text as ch
                 FROM pecas
@@ -149,17 +240,20 @@ class ETLService:
             SELECT DISTINCT ON (c.chamado::bigint)
                 c.chamado::bigint,
                 t.id_tecnico,
-                c.assistencia_centro_trabalho,
+                {ct_res_expr},
                 c.ft,
                 c.tipo_equipamento,
                 c.projeto,
                 c.sla_status,
                 c.descricao_material,
                 c.texto_encerrado,
-                c.assistencia_razao_social,
+                {nome_atp_expr},
                 COALESCE(t.nome_completo, c.tecnico_nome),
                 (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR UPPER(COALESCE(c.projeto, '')) IN ('H3-02956', 'H3-03509')),
-                CASE 
+                CASE
+                    WHEN COALESCE(c.ft, '2026-11-01'::timestamp) >= '2026-11-01'::timestamp
+                         AND NULLIF(TRIM(COALESCE(c.classifica_chamado, '')), '') IS NOT NULL
+                    THEN TRIM(c.classifica_chamado)
                     WHEN UPPER(COALESCE(c.sla_status, '')) = 'DENTRO' THEN 'DENTRO DO SLA'
                     WHEN UPPER(COALESCE(c.ocorrencia_chamado, '')) ILIKE '%TRANSFERENCIA%' THEN 'TRANSFERENCIA ENTRE BASES'
                     WHEN ps.ch IS NOT NULL THEN 'PEDIDO DE PEÇA'
@@ -235,6 +329,12 @@ class ETLService:
             clean_fim = data_fim.replace("'", "''")
             where_periodo = f"AND c.encerramento >= '{clean_inicio} 00:00:00' AND c.encerramento <= '{clean_fim} 23:59:59'"
 
+        ct_rrc_res_expr = self._sql_resolver_ct_proprio(
+            "c.assistencia_centro_trabalho", "c.tecnico_nome", "COALESCE(c.encerramento, c.ft)"
+        )
+        nome_atp_rrc_expr = self._sql_resolver_nome_atp_proprio(
+            "c.assistencia_centro_trabalho", "c.tecnico_nome", "c.assistencia_razao_social", "COALESCE(c.encerramento, c.ft)"
+        )
         query_sync = f"""
             INSERT INTO tb_encerrados_rrc (
                 chamado, serie, descricao_material, equipamento,
@@ -251,8 +351,8 @@ class ETLService:
                 c.gp_segmento,
                 c.tipo,
                 c.projeto,
-                c.assistencia_centro_trabalho,
-                c.assistencia_razao_social,
+                {ct_rrc_res_expr},
+                {nome_atp_rrc_expr},
                 c.ft,
                 c.encerramento,
                 c.encdesc,
@@ -433,6 +533,7 @@ class ETLService:
         sync_status_tracker["tables"]["chamados"]["status"] = "processing"
         sync_status_tracker["periodo"] = {"data_inicio": data_inicio, "data_fim": data_fim}
 
+        self._garantir_coluna_classifica_chamado()
         self.update_progress(15, "Extraindo e gravando Chamados (1/4)...", "Chamados")
         del_chamados_sql = " ".join(["DELETE FROM public.chamados WHERE 1=1", date_clause_chamados, ";"])
         self.postgres.execute_query(del_chamados_sql)
@@ -441,7 +542,7 @@ class ETLService:
             chamado, assistencia_centro_trabalho, assistencia_razao_social, tecnico_nome,
             ft, tipo_equipamento, projeto, sla_status, descricao_material, texto_encerrado,
             gp_desc, gp_segmento, ocorrencia_chamado, tipo,
-            encerramento, encdesc, serie, material
+            encerramento, encdesc, serie, material, classifica_chamado
         """
         q_chamados = " ".join([
             "SELECT", cols_chamados.strip(),
@@ -536,6 +637,8 @@ class ETLService:
         res_reincidentes = self.run_pipeline(query=q_reincidentes, target_table="reincidentes")
         if res_reincidentes.get("status") == "FAILED":
             raise Exception(f"Falha na tabela reincidentes: {res_reincidentes.get('error')}")
+
+        self.normalizar_cts_reincidentes()
 
         sync_status_tracker["tables"]["reincidentes"] = {
             "status": "success",
@@ -678,11 +781,12 @@ class ETLService:
                 del_ch_all = " ".join(["DELETE FROM public.chamados WHERE 1=1", date_clause_chamados, ";"])
                 self.postgres.execute_query(del_ch_all)
 
+            self._garantir_coluna_classifica_chamado()
             cols_chamados = """
                 chamado, assistencia_centro_trabalho, assistencia_razao_social, tecnico_nome,
                 ft, tipo_equipamento, projeto, sla_status, descricao_material, texto_encerrado,
                 gp_desc, gp_segmento, ocorrencia_chamado, tipo,
-                encerramento, encdesc, serie, material
+                encerramento, encdesc, serie, material, classifica_chamado
             """
             q_chamados = " ".join([
                 "SELECT", cols_chamados.strip(),
@@ -775,6 +879,8 @@ class ETLService:
 
             if res_reincidentes["status"] == "FAILED":
                 raise Exception(f"Falha na tabela reincidentes: {res_reincidentes.get('error')}")
+
+            self.normalizar_cts_reincidentes()
 
             sync_status_tracker["tables"]["reincidentes"] = {
                 "status": "success", 
