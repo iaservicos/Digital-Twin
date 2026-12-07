@@ -16,18 +16,37 @@ export interface UserProfile {
   idSupervisor?: number;
 }
 
+export function isModeradorUser(user?: UserProfile | null): boolean {
+  if (!user) return false;
+  const roleUpper = (user.role || '').toUpperCase();
+  const cargoUpper = (user.cargo || '').toUpperCase();
+  return ['MODERADOR', 'ROLE_MODERADOR', 'SUPER_ADMIN'].includes(roleUpper) || cargoUpper === 'MODERADOR';
+}
+
 export function isSupervisorAdminUser(user?: UserProfile | null): boolean {
   if (!user) return false;
   const roleUpper = (user.role || '').toUpperCase();
   const cargoUpper = (user.cargo || '').toUpperCase();
   if (cargoUpper.includes('COORDENADOR')) return false;
-  if (
-    ['MODERADOR', 'ROLE_MODERADOR', 'SUPER_ADMIN'].includes(roleUpper) ||
-    cargoUpper === 'MODERADOR'
-  ) {
+  if (isModeradorUser(user)) {
     return false;
   }
   return ['ADMINISTRADOR', 'ROLE_ADMIN', 'SUPERVISOR', 'ROLE_SUPERVISOR'].includes(roleUpper);
+}
+
+export function getDefaultRouteForUser(user?: UserProfile | null): string {
+  if (!user) return '/dashboard';
+  if (isModeradorUser(user) || isSupervisorAdminUser(user)) {
+    return '/dashboard';
+  }
+  const roleUpper = (user.role || '').toUpperCase();
+  const cargoLower = (user.cargo || '').toLowerCase();
+  const isElevated =
+    ['ADMINISTRADOR', 'ADMIN', 'SUPERVISOR', 'ROLE_ADMIN', 'ROLE_SUPERVISOR'].includes(roleUpper) ||
+    cargoLower.includes('administrador') ||
+    cargoLower.includes('supervisor') ||
+    cargoLower.includes('coordenador');
+  return isElevated ? '/supervisao' : '/dashboard';
 }
 
 interface AuthState {

@@ -34,6 +34,14 @@ export default function BottomNav() {
         { path: '/configuracoes', icon: Settings, label: 'Gestão' },
         { path: '/profile', icon: User, label: 'Perfil' }
       ]
+    : isModerador
+    ? [
+        { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
+        { path: '/supervisao', icon: Users, label: 'Supervisão' },
+        { path: '/ranking', icon: Trophy, label: 'Ranking' },
+        { path: '/configuracoes', icon: Settings, label: 'Gestão' },
+        { path: '/profile', icon: User, label: 'Perfil' }
+      ]
     : isGestor
     ? [
         { path: '/supervisao', icon: Users, label: 'Supervisão' },

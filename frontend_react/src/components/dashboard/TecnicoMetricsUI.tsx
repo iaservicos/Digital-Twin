@@ -160,8 +160,11 @@ export const TecnicoMetricsUI: React.FC<TecnicoMetricsUIProps> = ({
       <ModalElegivel 
         isOpen={isElegivelModalOpen} 
         onClose={() => setIsElegivelModalOpen(false)} 
-        premioAtual={getPremioInfo(pontuacaoTotal)}
+        premioAtual={getPremioInfo(pontuacaoTotal, displayMetricas as any)}
         pontuacaoTotal={pontuacaoTotal}
+        justificativaPremio={(displayMetricas as any).justificativaPremio}
+        validacaoSupervisao={(displayMetricas as any).validacaoSupervisao}
+        premioIntegral={(displayMetricas as any).premioIntegral}
       />
       
       <ModalInelegivel 
@@ -185,9 +188,20 @@ export const TecnicoMetricsUI: React.FC<TecnicoMetricsUIProps> = ({
   );
 };
 
-function getPremioInfo(pontos: number) {
-  if (pontos >= 90) return { titulo: '1º Prêmio', valor: 'R$ 300,00' };
-  if (pontos >= 80) return { titulo: '2º Prêmio', valor: 'R$ 200,00' };
-  if (pontos >= 70) return { titulo: '3º Prêmio', valor: 'R$ 100,00' };
-  return null;
+function getPremioInfo(pontos: number, metricas?: { premioCalculado?: number; faixaPremio?: string }) {
+  if (pontos < 70) return null;
+  let titulo = '3º Prêmio';
+  let valorDefault = 'R$ 100,00';
+  if (pontos >= 90) {
+    titulo = '1º Prêmio';
+    valorDefault = 'R$ 300,00';
+  } else if (pontos >= 80) {
+    titulo = '2º Prêmio';
+    valorDefault = 'R$ 200,00';
+  }
+  const valor =
+    typeof metricas?.premioCalculado === 'number' && metricas.premioCalculado > 0
+      ? metricas.premioCalculado.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+      : valorDefault;
+  return { titulo, valor };
 }

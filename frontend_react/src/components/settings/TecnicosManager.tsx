@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
-import { Pencil, Trash2, KeyRound, Plus, X, Search, Loader2, Users, UserPlus, ChevronDown, Check, ArrowRightLeft, Building2, ChevronLeft, ChevronRight, FileSpreadsheet, SlidersHorizontal, RotateCcw } from 'lucide-react';
+import { Pencil, Trash2, KeyRound, Plus, X, Search, Loader2, Users, UserPlus, ChevronDown, Check, ArrowRightLeft, Building2, ChevronLeft, ChevronRight, FileSpreadsheet, SlidersHorizontal, RotateCcw, Calendar, Briefcase } from 'lucide-react';
 import { toTitleCase } from '../../utils/stringFormatters';
 import { BentoCard } from '../ui/BentoCard';
 import { Button } from '../ui/Button';
@@ -45,6 +45,9 @@ interface Tecnico {
   idSupervisorEmprestimo?: number;
   nomeSupervisorEmprestimo?: string;
   codigoBaseAtpEmprestimo?: string;
+  tipoContrato?: string;
+  dataInicioFerias?: string;
+  dataFimFerias?: string;
 }
 
 export default function TecnicosManager() {
@@ -92,6 +95,9 @@ export default function TecnicosManager() {
   const [codigoBaseAtp, setCodigoBaseAtp] = useState('');
   const [idSupervisorEmprestimo, setIdSupervisorEmprestimo] = useState<number | ''>('');
   const [codigoBaseAtpEmprestimo, setCodigoBaseAtpEmprestimo] = useState('');
+  const [tipoContrato, setTipoContrato] = useState<'proprio' | 'temporario'>('proprio');
+  const [dataInicioFerias, setDataInicioFerias] = useState('');
+  const [dataFimFerias, setDataFimFerias] = useState('');
   
   const [newPassword, setNewPassword] = useState('');
   const [autoPassword, setAutoPassword] = useState(true);
@@ -168,6 +174,9 @@ export default function TecnicosManager() {
       setCodigoBaseAtp(tecnico.codigoBaseAtp || '');
       setIdSupervisorEmprestimo(tecnico.idSupervisorEmprestimo || '');
       setCodigoBaseAtpEmprestimo(tecnico.codigoBaseAtpEmprestimo || '');
+      setTipoContrato((tecnico.tipoContrato || 'proprio').toLowerCase() === 'temporario' ? 'temporario' : 'proprio');
+      setDataInicioFerias(tecnico.dataInicioFerias ? tecnico.dataInicioFerias.slice(0, 10) : '');
+      setDataFimFerias(tecnico.dataFimFerias ? tecnico.dataFimFerias.slice(0, 10) : '');
 
       // CT Bases Lista
       if (tecnico.ctBases && tecnico.ctBases.length > 0) {
@@ -193,6 +202,9 @@ export default function TecnicosManager() {
       }
       setIdSupervisorEmprestimo('');
       setCodigoBaseAtpEmprestimo('');
+      setTipoContrato('proprio');
+      setDataInicioFerias('');
+      setDataFimFerias('');
       setAutoPassword(true);
       setCreatePassword('');
     }
@@ -200,8 +212,8 @@ export default function TecnicosManager() {
   };
 
   const openPasswordModal = (tecnico: Tecnico) => {
-    if (!isModerador) {
-      alert('Operação não permitida: Supervisores não possuem permissão para redefinir senhas.');
+    if (!isModerador && tecnico.role !== 'PADRAO') {
+      alert('Operação não permitida: Supervisores só podem alterar a senha de técnicos com perfil padrão.');
       return;
     }
     setError('');
@@ -214,6 +226,10 @@ export default function TecnicosManager() {
     Boolean(tec?.matricula && user?.matricula && tec.matricula.trim().toUpperCase() === user.matricula.trim().toUpperCase());
 
   const handleDelete = async (id: number) => {
+    if (!isModerador) {
+      alert('Operação não permitida: Supervisores não podem excluir colaboradores. Altere o status para Inativo.');
+      return;
+    }
     const tecToDelete = tecnicos.find(t => t.idTecnico === id);
     if (isSameAccount(tecToDelete)) {
       alert('Operação não permitida: você não pode excluir sua própria conta enquanto estiver logado.');
@@ -273,6 +289,12 @@ export default function TecnicosManager() {
       ...rawCleanCtBases
     ]));
 
+    if (dataInicioFerias && dataFimFerias && dataInicioFerias > dataFimFerias) {
+      setError('A data de início das férias não pode ser maior que a data de fim.');
+      setIsSubmitting(false);
+      return;
+    }
+
     const payload = {
       primeiroNome: pNome,
       sobrenome: sNome,
@@ -287,7 +309,10 @@ export default function TecnicosManager() {
       centroCusto: centroCusto.trim() || null,
       codigoBaseAtp: codigoBaseAtp.trim() || null,
       idSupervisorEmprestimo: statusColaborador === 'Emprestado' && idSupervisorEmprestimo ? Number(idSupervisorEmprestimo) : null,
-      codigoBaseAtpEmprestimo: statusColaborador === 'Emprestado' && codigoBaseAtpEmprestimo.trim() ? codigoBaseAtpEmprestimo.trim() : null
+      codigoBaseAtpEmprestimo: statusColaborador === 'Emprestado' && codigoBaseAtpEmprestimo.trim() ? codigoBaseAtpEmprestimo.trim() : null,
+      tipoContrato,
+      dataInicioFerias: dataInicioFerias.trim() || null,
+      dataFimFerias: dataFimFerias.trim() || null
     };
 
     try {
@@ -296,7 +321,7 @@ export default function TecnicosManager() {
         await api.put(`/tecnicos/${selectedTecnico.idTecnico}`, payload);
       } else {
         // Create 
-        if (isModerador && !autoPassword) {
+        if (!autoPassword) {
           const val = validatePassword(createPassword);
           if (!val.isValid) {
             setError(`Senha inicial inválida: ${val.errors[0]}`);
@@ -306,7 +331,7 @@ export default function TecnicosManager() {
         }
         await api.post('/tecnicos', {
           ...payload,
-          senha: (!isModerador || autoPassword) ? SENHA_PADRAO_SISTEMA : createPassword 
+          senha: autoPassword ? SENHA_PADRAO_SISTEMA : createPassword
         }, {
           headers: { Authorization: `Bearer ${token}` }
         });
@@ -344,6 +369,24 @@ export default function TecnicosManager() {
       alert('Senha redefinida com sucesso!');
     } catch (err: any) {
       const msg = err.response?.data?.detail || err.response?.data?.message || 'Erro ao redefinir a senha.';
+      setError(msg);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleResetDefaultPassword = async () => {
+    if (!selectedTecnico) return;
+    setIsSubmitting(true);
+    setError('');
+    try {
+      await api.put(`/tecnicos/${selectedTecnico.idTecnico}/reset-senha`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } });
+      setIsPasswordModalOpen(false);
+      alert('Senha resetada para a senha padrão de primeiro acesso!');
+    } catch (err: any) {
+      const msg = err.response?.data?.detail || err.response?.data?.message || 'Erro ao resetar para senha padrão.';
       setError(msg);
     } finally {
       setIsSubmitting(false);
@@ -923,7 +966,7 @@ export default function TecnicosManager() {
                     <div>{toTitleCase(t.nomeCompleto)}</div>
                     {t.statusColaborador === 'Emprestado' && t.nomeSupervisorEmprestimo && (
                       <div className="flex items-center gap-1 text-[10px] text-sky-500 font-normal mt-0.5">
-                        <ArrowRightLeft size={10} /> Emprestado p/ {t.nomeSupervisorEmprestimo}
+                        <ArrowRightLeft size={10} /> Emprestado p/ {toTitleCase(t.nomeSupervisorEmprestimo)}
                       </div>
                     )}
                   </td>
@@ -931,7 +974,7 @@ export default function TecnicosManager() {
                     {formatCidadeEstado(t)}
                   </td>
                   <td className="px-4 py-3.5 text-light-text-secondary dark:text-text-muted text-[11px]">
-                    {t.nomeSupervisor || '-'}
+                    {t.nomeSupervisor ? toTitleCase(t.nomeSupervisor) : '-'}
                   </td>
                   <td className="px-4 py-3.5 text-center">
                     <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider uppercase ${
@@ -957,15 +1000,13 @@ export default function TecnicosManager() {
                         >
                           <Pencil size={15} />
                         </button>
-                        {isModerador && (
-                          <button 
-                            onClick={() => openPasswordModal(t)} 
-                            className="p-1.5 rounded-xl bg-light-buttonBg dark:bg-buttonBg border border-light-border dark:border-white/10 text-light-text-muted dark:text-text-muted hover:border-amber-500/50 hover:bg-amber-500/10 hover:text-amber-400 transition-all cursor-pointer" 
-                            title="Redefinir Senha"
-                          >
-                            <KeyRound size={15} />
-                          </button>
-                        )}
+                        <button 
+                          onClick={() => openPasswordModal(t)} 
+                          className="p-1.5 rounded-xl bg-light-buttonBg dark:bg-buttonBg border border-light-border dark:border-white/10 text-light-text-muted dark:text-text-muted hover:border-amber-500/50 hover:bg-amber-500/10 hover:text-amber-400 transition-all cursor-pointer" 
+                          title="Redefinir Senha"
+                        >
+                          <KeyRound size={15} />
+                        </button>
                         {isModerador && (
                           <button 
                             onClick={() => handleDelete(t.idTecnico)} 
@@ -1220,7 +1261,7 @@ export default function TecnicosManager() {
                   </label>
                   {!isModerador ? (
                     <div className="relative">
-                      {isModalBaseDropdownOpen && !selectedTecnico && (
+                      {isModalBaseDropdownOpen && (
                         <div 
                           className="fixed inset-0 z-40" 
                           onClick={() => setIsModalBaseDropdownOpen(false)} 
@@ -1229,9 +1270,8 @@ export default function TecnicosManager() {
 
                       <button
                         type="button"
-                        disabled={Boolean(selectedTecnico)}
                         onClick={() => setIsModalBaseDropdownOpen(!isModalBaseDropdownOpen)}
-                        className="w-full flex items-center justify-between glass-bento border border-light-border/60 dark:border-white/10 rounded-full px-4 py-2.5 text-sm font-mono text-light-text-main dark:text-text-main focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all disabled:opacity-75 disabled:cursor-not-allowed shadow-inner cursor-pointer"
+                        className="w-full flex items-center justify-between glass-bento border border-light-border/60 dark:border-white/10 rounded-full px-4 py-2.5 text-sm font-mono text-light-text-main dark:text-text-main focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner cursor-pointer"
                       >
                         <span className="truncate">
                           {codigoBaseAtp ? (
@@ -1245,17 +1285,15 @@ export default function TecnicosManager() {
                             <span className="text-light-text-muted dark:text-text-muted/60 font-sans text-xs">Selecione sua base ATP...</span>
                           )}
                         </span>
-                        {!selectedTecnico && (
-                          <ChevronDown 
-                            size={16} 
-                            className={`text-light-text-muted dark:text-text-muted transition-transform duration-200 shrink-0 ml-2 ${
-                              isModalBaseDropdownOpen ? 'rotate-180 text-primary' : ''
-                            }`} 
-                          />
-                        )}
+                        <ChevronDown 
+                          size={16} 
+                          className={`text-light-text-muted dark:text-text-muted transition-transform duration-200 shrink-0 ml-2 ${
+                            isModalBaseDropdownOpen ? 'rotate-180 text-primary' : ''
+                          }`} 
+                        />
                       </button>
 
-                      {isModalBaseDropdownOpen && !selectedTecnico && (
+                      {isModalBaseDropdownOpen && (
                         <div className="absolute left-0 right-0 top-full mt-1.5 z-50 max-h-56 overflow-y-auto bg-light-surface/95 dark:bg-surface/95 border border-light-borderStrong dark:border-white/15 rounded-2xl p-1.5 shadow-2xl backdrop-blur-2xl ring-1 ring-black/5 dark:ring-white/10 animate-in zoom-in-95 slide-in-from-top-2 duration-150 space-y-1">
                           {basesList.map(b => (
                             <button
@@ -1294,7 +1332,7 @@ export default function TecnicosManager() {
                   )}
                   {!isModerador && selectedTecnico && (
                     <p className="text-[10px] text-light-text-muted dark:text-text-muted">
-                      Base de origem fixada. Para transferir temporariamente, utilize o status <strong>Emprestado</strong>.
+                      Permitida alteração entre as bases da sua operação. Para outra supervisão, utilize o status <strong>Emprestado</strong>.
                     </p>
                   )}
                 </div>
@@ -1390,6 +1428,53 @@ export default function TecnicosManager() {
                 </div>
               )}
 
+              {/* Vínculo Contratual & Período de Férias */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-light-surface-soft/70 dark:bg-surface-hover/40 border border-light-border dark:border-border">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-light-text-muted dark:text-text-muted flex items-center gap-1.5">
+                    <Briefcase size={13} className="text-primary" /> Vínculo Contratual
+                  </label>
+                  <select
+                    value={tipoContrato}
+                    onChange={(e) => setTipoContrato(e.target.value === 'temporario' ? 'temporario' : 'proprio')}
+                    className="w-full bg-light-surface dark:bg-surface border border-light-border dark:border-border rounded-xl px-3 py-2 text-xs font-medium text-light-text-main dark:text-text-main focus:outline-none focus:border-primary"
+                  >
+                    <option value="proprio">Próprio (CLT)</option>
+                    <option value="temporario">Temporário</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-light-text-muted dark:text-text-muted flex items-center gap-1.5">
+                    <Calendar size={13} className="text-amber-500" /> Início das Férias
+                  </label>
+                  <input
+                    type="date"
+                    value={dataInicioFerias}
+                    onChange={(e) => setDataInicioFerias(e.target.value)}
+                    className="w-full bg-light-surface dark:bg-surface border border-light-border dark:border-border rounded-xl px-3 py-2 text-xs font-mono text-light-text-main dark:text-text-main focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-light-text-muted dark:text-text-muted flex items-center gap-1.5">
+                    <Calendar size={13} className="text-amber-500" /> Fim das Férias
+                  </label>
+                  <input
+                    type="date"
+                    value={dataFimFerias}
+                    onChange={(e) => setDataFimFerias(e.target.value)}
+                    className="w-full bg-light-surface dark:bg-surface border border-light-border dark:border-border rounded-xl px-3 py-2 text-xs font-mono text-light-text-main dark:text-text-main focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+              </div>
+
+              {(statusColaborador === 'Férias' || (dataInicioFerias && dataFimFerias)) && (
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
+                  <strong>Regra de Férias Proporcionais (CLT):</strong> Os dias corridos do período cadastrado são descontados dos dias totais do mês, calculando a premiação proporcional sobre os dias trabalhados (exige ao menos 1 atendimento no ciclo) e preservando o histórico no extrato mensal.
+                </div>
+              )}
+
               {/* CT Bases Dinâmicas */}
               <div className="space-y-2">
                 <div className="flex justify-between items-center">
@@ -1433,48 +1518,36 @@ export default function TecnicosManager() {
               {/* Criação de Senha e Role */}
               <div className="pt-2 border-t border-light-border dark:border-white/10 space-y-4">
                 {!selectedTecnico && (
-                  isModerador ? (
-                    <div className="space-y-2 p-4 bg-light-surface/40 dark:bg-surface-elevated/40 border border-light-border dark:border-white/10 rounded-2xl">
-                      <label className="flex items-center gap-2.5 cursor-pointer">
-                        <input 
-                          type="checkbox" 
-                          checked={autoPassword}
-                          onChange={(e) => setAutoPassword(e.target.checked)}
-                          className="w-4 h-4 rounded border-light-border dark:border-border text-primary accent-primary focus:ring-primary/30 bg-light-background dark:bg-surface-elevated cursor-pointer"
-                        />
-                        <span className="text-sm font-medium text-light-text-main dark:text-text-main">
-                          Gerar senha padrão automaticamente{SENHA_PADRAO_SISTEMA ? ` (${SENHA_PADRAO_SISTEMA})` : ''}
-                        </span>
-                      </label>
-                      
-                      {!autoPassword && (
-                        <div className="space-y-1.5 mt-3 animate-in fade-in slide-in-from-top-2">
-                          <div className="flex items-center justify-between">
-                            <label className="text-xs font-semibold text-light-text-muted dark:text-text-muted uppercase tracking-wider">Senha Inicial</label>
-                            <span className="text-[11px] text-light-text-secondary dark:text-text-muted">Mínimo 8 dígitos (A-Z, a-z, 0-9, especial)</span>
-                          </div>
-                          <input 
-                            required={!autoPassword}
-                            type="text" 
-                            className="w-full glass-bento border border-light-border/60 dark:border-white/10 rounded-full px-5 py-2.5 text-sm text-light-text-main dark:text-text-main placeholder:text-light-text-muted dark:placeholder:text-text-muted/60 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner"
-                            value={createPassword}
-                            onChange={e => setCreatePassword(e.target.value)}
-                            placeholder={`Ex: ${SENHA_PADRAO_SISTEMA}`}
-                          />
+                  <div className="space-y-2 p-4 bg-light-surface/40 dark:bg-surface-elevated/40 border border-light-border dark:border-white/10 rounded-2xl">
+                    <label className="flex items-center gap-2.5 cursor-pointer">
+                      <input 
+                        type="checkbox" 
+                        checked={autoPassword}
+                        onChange={(e) => setAutoPassword(e.target.checked)}
+                        className="w-4 h-4 rounded border-light-border dark:border-border text-primary accent-primary focus:ring-primary/30 bg-light-background dark:bg-surface-elevated cursor-pointer"
+                      />
+                      <span className="text-sm font-medium text-light-text-main dark:text-text-main">
+                        Gerar senha padrão automaticamente{SENHA_PADRAO_SISTEMA ? ` (${SENHA_PADRAO_SISTEMA})` : ''}
+                      </span>
+                    </label>
+                    
+                    {!autoPassword && (
+                      <div className="space-y-1.5 mt-3 animate-in fade-in slide-in-from-top-2">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-semibold text-light-text-muted dark:text-text-muted uppercase tracking-wider">Senha Inicial</label>
+                          <span className="text-[11px] text-light-text-secondary dark:text-text-muted">Mínimo 8 dígitos (A-Z, a-z, 0-9, especial)</span>
                         </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="p-4 bg-primary/10 border border-primary/20 rounded-2xl flex items-center gap-3">
-                      <KeyRound size={20} className="text-primary shrink-0" />
-                      <div className="text-xs text-light-text-main dark:text-text-main">
-                        <p className="font-bold">Senha Padrão do Sistema{SENHA_PADRAO_SISTEMA ? ` (${SENHA_PADRAO_SISTEMA})` : ''}</p>
-                        <p className="text-[11px] text-light-text-muted dark:text-text-muted mt-0.5">
-                          Supervisores não definem senhas. O colaborador cadastrado definirá sua senha pessoal obrigatória no primeiro acesso ao sistema.
-                        </p>
+                        <input 
+                          required={!autoPassword}
+                          type="text" 
+                          className="w-full glass-bento border border-light-border/60 dark:border-white/10 rounded-full px-5 py-2.5 text-sm text-light-text-main dark:text-text-main placeholder:text-light-text-muted dark:placeholder:text-text-muted/60 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner"
+                          value={createPassword}
+                          onChange={e => setCreatePassword(e.target.value)}
+                          placeholder={`Ex: ${SENHA_PADRAO_SISTEMA}`}
+                        />
                       </div>
-                    </div>
-                  )
+                    )}
+                  </div>
                 )}
 
                 <div className="space-y-1.5 relative">
@@ -1575,7 +1648,7 @@ export default function TecnicosManager() {
     )}
 
     {/* MODAL SENHA */}
-    {isPasswordModalOpen && isModerador && typeof document !== 'undefined' && createPortal(
+    {isPasswordModalOpen && typeof document !== 'undefined' && createPortal(
       <div className="fixed inset-0 lg:left-64 z-30 flex items-center justify-center bg-black/60 backdrop-blur-md p-4 animate-in fade-in duration-200">
         <div className="bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-white/10 rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200">
           <div className="flex justify-between items-center p-5 border-b border-light-border dark:border-white/10 bg-light-surface/40 dark:bg-surface-elevated/40">
@@ -1604,7 +1677,7 @@ export default function TecnicosManager() {
           <form onSubmit={handleResetPassword}>
             <div className="p-5 space-y-4">
               <p className="text-xs text-light-text-secondary dark:text-text-muted leading-relaxed">
-                Defina uma nova senha para <strong className="text-light-text-main dark:text-text-main">{selectedTecnico?.nomeCompleto}</strong>. 
+                Defina uma nova senha para <strong className="text-light-text-main dark:text-text-main">{toTitleCase(selectedTecnico?.nomeCompleto)}</strong>. 
                 O usuário precisará utilizar essa senha no próximo login.
               </p>
               <div className="space-y-1.5">
@@ -1624,22 +1697,33 @@ export default function TecnicosManager() {
               {error && <p className="text-sm text-rose-500 dark:text-rose-400 font-semibold">{error}</p>}
             </div>
 
-            <div className="p-5 border-t border-light-border dark:border-white/10 bg-light-surface/40 dark:bg-surface-elevated/40 flex justify-end gap-3">
-              <Button 
-                variant="secondary"
-                size="md"
+            <div className="p-5 border-t border-light-border dark:border-white/10 bg-light-surface/40 dark:bg-surface-elevated/40 flex flex-wrap items-center justify-between gap-2">
+              <button
                 type="button"
-                onClick={() => setIsPasswordModalOpen(false)}
+                disabled={isSubmitting}
+                onClick={handleResetDefaultPassword}
+                className="px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-300 text-xs font-bold transition-all disabled:opacity-50 cursor-pointer"
+                title={SENHA_PADRAO_SISTEMA ? `Redefinir para ${SENHA_PADRAO_SISTEMA}` : 'Resetar para senha padrão'}
               >
-                Cancelar
-              </Button>
-              <button 
-                type="submit"
-                disabled={isSubmitting || !newPassword}
-                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:brightness-110 active:scale-[0.98] text-slate-950 font-bold transition-all disabled:opacity-50 cursor-pointer shadow-md shadow-amber-500/20 border border-amber-500/50"
-              >
-                {isSubmitting ? 'Redefinindo...' : 'Confirmar Senha'}
+                Usar Senha Padrão
               </button>
+              <div className="flex items-center gap-2 ml-auto">
+                <Button 
+                  variant="secondary"
+                  size="md"
+                  type="button"
+                  onClick={() => setIsPasswordModalOpen(false)}
+                >
+                  Cancelar
+                </Button>
+                <button 
+                  type="submit"
+                  disabled={isSubmitting || !newPassword}
+                  className="px-5 py-2.5 rounded-xl bg-amber-500 hover:brightness-110 active:scale-[0.98] text-slate-950 font-bold transition-all disabled:opacity-50 cursor-pointer shadow-md shadow-amber-500/20 border border-amber-500/50"
+                >
+                  {isSubmitting ? 'Redefinindo...' : 'Confirmar Senha'}
+                </button>
+              </div>
             </div>
           </form>
         </div>

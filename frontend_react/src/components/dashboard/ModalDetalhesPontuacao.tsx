@@ -31,7 +31,7 @@ export const ModalDetalhesPontuacao: React.FC<ModalDetalhesPontuacaoProps> = ({
 
   return (
     <div className="fixed inset-0 lg:left-64 z-30 flex items-center justify-center bg-black/60 backdrop-blur-md p-4 animate-in fade-in">
-      <div className="glass-bento border rounded-2xl shadow-2xl w-full max-w-5xl overflow-hidden animate-in zoom-in-95">
+      <div className="glass-bento border rounded-2xl shadow-2xl w-full max-w-6xl overflow-hidden animate-in zoom-in-95">
         <div className="p-6 border-b border-light-border dark:border-border flex justify-between items-center bg-light-background/60 dark:bg-input-bg/60">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
@@ -56,7 +56,7 @@ export const ModalDetalhesPontuacao: React.FC<ModalDetalhesPontuacaoProps> = ({
         </div>
 
         <div className="p-6 overflow-x-auto overflow-y-auto max-h-[70vh] scrollbar-hide">
-          <table className="w-full text-left border-collapse min-w-[900px]">
+          <table className="w-full text-left border-collapse min-w-[1080px]">
             <thead>
               <tr className="bg-light-surface/60 dark:bg-surface-elevated/60 text-light-text-secondary dark:text-text-muted text-xs font-bold uppercase tracking-wider">
                 <th className="p-4 border-b border-light-border dark:border-border rounded-tl-xl">Mês</th>
@@ -66,7 +66,8 @@ export const ModalDetalhesPontuacao: React.FC<ModalDetalhesPontuacaoProps> = ({
                 <th className="p-4 border-b border-light-border dark:border-border text-center" title="Reincidência Individual do Técnico (Máx 15,0 pts)">Reinc. Indiv.</th>
                 <th className="p-4 border-b border-light-border dark:border-border text-center" title="Consumo de Peças Individual (Máx 15,0 pts)">Peças</th>
                 <th className="p-4 border-b border-light-border dark:border-border text-center">Total</th>
-                <th className="p-4 border-b border-light-border dark:border-border text-center rounded-tr-xl">Elegibilidade</th>
+                <th className="p-4 border-b border-light-border dark:border-border text-center">Elegibilidade</th>
+                <th className="p-4 border-b border-light-border dark:border-border text-left rounded-tr-xl min-w-[230px]">Premiação & Justificativa</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-light-border dark:divide-border/40 bg-light-surface/40 dark:bg-surface/40">
@@ -127,6 +128,48 @@ export const ModalDetalhesPontuacao: React.FC<ModalDetalhesPontuacaoProps> = ({
                       ) : (
                         <span className="bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold px-3 py-1.5 rounded-full inline-flex items-center gap-1 shadow-xs" title={h.motivoInelegibilidade}>
                           <XCircle size={14}/> Inelegível
+                        </span>
+                      )}
+                    </td>
+
+                    {/* 10. Premiação Calculada, Parecer da Supervisão & Justificativa */}
+                    <td className="p-4 text-left align-top max-w-[270px]">
+                      {typeof h.premioCalculado === 'number' ? (
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-black text-light-text-main dark:text-text-main">
+                              {h.premioCalculado.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                            </span>
+                            {h.faixaPremio && h.faixaPremio !== 'Inelegível' && (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border text-light-text-muted dark:text-text-muted">
+                                {h.faixaPremio}
+                              </span>
+                            )}
+                          </div>
+                          {h.validacaoSupervisao && (
+                            <div>
+                              <span
+                                className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                  String(h.validacaoSupervisao).startsWith('Férias')
+                                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30'
+                                    : String(h.validacaoSupervisao).startsWith('Inelegível')
+                                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border border-rose-500/30'
+                                      : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                                }`}
+                              >
+                                {h.validacaoSupervisao}
+                              </span>
+                            </div>
+                          )}
+                          {(h.justificativaPremio || h.motivoInelegibilidade) && (
+                            <p className="text-[11px] leading-snug text-light-text-secondary dark:text-text-muted">
+                              {h.justificativaPremio || h.motivoInelegibilidade}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-light-text-muted dark:text-text-muted">
+                          {h.justificativaPremio || h.motivoInelegibilidade || '—'}
                         </span>
                       )}
                     </td>

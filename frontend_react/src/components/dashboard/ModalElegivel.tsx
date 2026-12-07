@@ -6,13 +6,19 @@ interface ModalElegivelProps {
   onClose: () => void;
   premioAtual: { titulo: string; valor: string } | null;
   pontuacaoTotal: number;
+  justificativaPremio?: string | null;
+  validacaoSupervisao?: string | null;
+  premioIntegral?: number | null;
 }
 
 export const ModalElegivel: React.FC<ModalElegivelProps> = ({
   isOpen,
   onClose,
   premioAtual,
-  pontuacaoTotal
+  pontuacaoTotal,
+  justificativaPremio,
+  validacaoSupervisao,
+  premioIntegral,
 }) => {
   if (!isOpen) return null;
 
@@ -58,22 +64,37 @@ export const ModalElegivel: React.FC<ModalElegivelProps> = ({
           </div>
 
           {premioAtual ? (
-            <div className="flex items-center justify-between gap-4 mt-2">
-              <div>
-                <div className="text-sm font-bold text-emerald-500 uppercase tracking-wide">
-                  {premioAtual.titulo}
+            <div className="space-y-3 mt-2">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-sm font-bold text-emerald-500 uppercase tracking-wide">
+                    {premioAtual.titulo}
+                  </div>
+                  <div className="text-3xl sm:text-4xl font-black text-light-text-main dark:text-text-main mt-0.5">
+                    {premioAtual.valor}
+                  </div>
                 </div>
-                <div className="text-3xl sm:text-4xl font-black text-light-text-main dark:text-text-main mt-0.5">
-                  {premioAtual.valor}
+                <div className="text-right text-xs text-text-muted">
+                  <span className="inline-flex items-center gap-1 text-primary font-bold">
+                    <Sparkles size={13} />
+                    <span>Resultado Oficial</span>
+                  </span>
+                  <p className="mt-1">
+                    {validacaoSupervisao || 'Apuração consolidada'}
+                  </p>
+                  {typeof premioIntegral === 'number' && premioIntegral > 0 && (
+                    <p className="text-[11px] opacity-80">
+                      Integral da faixa: {premioIntegral.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                    </p>
+                  )}
                 </div>
               </div>
-              <div className="text-right text-xs text-text-muted">
-                <span className="inline-flex items-center gap-1 text-primary font-bold">
-                  <Sparkles size={13} />
-                  <span>Resultado Oficial</span>
-                </span>
-                <p className="mt-1">Apuração consolidada</p>
-              </div>
+              {justificativaPremio && (
+                <div className="rounded-xl bg-light-surface dark:bg-surface border border-light-border dark:border-white/10 p-3 text-xs text-light-text-secondary dark:text-text-muted leading-relaxed">
+                  <span className="font-bold text-light-text-main dark:text-text-main">Memória do cálculo: </span>
+                  {justificativaPremio}
+                </div>
+              )}
             </div>
           ) : (
             <div className="mt-1">

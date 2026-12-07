@@ -10,7 +10,11 @@ import {
   CheckCircle2,
   AlertTriangle,
   Activity,
-  FlaskConical
+  FlaskConical,
+  Eye,
+  Building2,
+  UserX,
+  ArrowRight
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../services/api';
@@ -68,7 +72,36 @@ const EMPTY_TOTAL: SlaMatrixTotal = {
   pctPpPagoBackup: 0,
 };
 
-export default function SupervisorDashboardScreen() {
+export interface SupervisorAuditOption {
+  idSupervisor: number;
+  matricula?: string;
+  nomeCompleto: string;
+  role?: string;
+}
+
+export interface SupervisorDashboardScreenProps {
+  moderadorPanelMode?: boolean;
+  showSupervisorSelector?: boolean;
+  auditSupervisorId?: number;
+  auditSupervisorName?: string;
+  auditSupervisoresList?: SupervisorAuditOption[];
+  onChangeAuditSupervisor?: (supKeyOrAll: string) => void;
+  semTecnicoResumo?: { totalGeral: number; regioesQtd: number } | null;
+  onOpenSemTecnicoModal?: () => void;
+}
+
+export default function SupervisorDashboardScreen({
+  moderadorPanelMode = false,
+  showSupervisorSelector = true,
+  auditSupervisorId,
+  auditSupervisorName,
+  auditSupervisoresList = [],
+  onChangeAuditSupervisor,
+  semTecnicoResumo = null,
+  onOpenSemTecnicoModal,
+}: SupervisorDashboardScreenProps = {}) {
+  const isAuditMode = Boolean(auditSupervisorId);
+  const showPanelBar = moderadorPanelMode || isAuditMode;
   const { user } = useAuthStore();
   const { selectedCampanha } = useCampanhaStore();
   const {
@@ -78,6 +111,7 @@ export default function SupervisorDashboardScreen() {
     fetchContexto,
     setSelectedBase,
     setSelectedCidade,
+    resetScope,
   } = useSupervisorScopeStore();
 
   const [operacao, setOperacao] = useState<OperacaoBiResponse | null>(null);
@@ -105,8 +139,10 @@ export default function SupervisorDashboardScreen() {
   const [isPecasModalOpen, setIsPecasModalOpen] = useState(false);
 
   useEffect(() => {
-    fetchContexto();
-  }, [fetchContexto]);
+    setSelectedTecnicoIdentifier('all');
+    setSearchTecnicoQuery('');
+    fetchContexto(showPanelBar, auditSupervisorId ?? null);
+  }, [fetchContexto, auditSupervisorId, showPanelBar]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -127,9 +163,11 @@ export default function SupervisorDashboardScreen() {
       }
 
       const activeCamp = useCampanhaStore.getState().selectedCampanha;
+      const effectiveAuditSupId = auditSupervisorId ?? null;
       const operacaoParams: Record<string, any> = {
         segmento: selectedSegmento,
       };
+      if (effectiveAuditSupId) operacaoParams.idSupervisor = effectiveAuditSupId;
       if (activeCamp?.idCampanha) operacaoParams.campanhaId = activeCamp.idCampanha;
       if (activeCamp?.dataFim) operacaoParams.mesAno = activeCamp.dataFim;
       if (selectedBase) operacaoParams.equipe = selectedBase;
@@ -139,17 +177,18 @@ export default function SupervisorDashboardScreen() {
         escopoSupervisor: true,
         segmento: selectedSegmento,
       };
+      if (effectiveAuditSupId) rankingParams.idSupervisor = effectiveAuditSupId;
       if (activeCamp?.idCampanha) rankingParams.campanhaId = activeCamp.idCampanha;
       if (activeCamp?.dataFim) rankingParams.mesAno = activeCamp.dataFim;
       if (selectedBase) rankingParams.equipe = selectedBase;
       if (selectedCidade) rankingParams.cidade = selectedCidade;
 
-      const supId = user?.idSupervisor || contexto?.idSupervisor;
+      const supId = effectiveAuditSupId || user?.idSupervisor || contexto?.idSupervisor;
 
       const [opRes, rkRes, tecRes] = await Promise.allSettled([
         api.get('/dashboard/supervisao/operacao', { params: operacaoParams }),
         api.get('/dashboard/ranking', { params: rankingParams }),
-        api.get('/tecnicos', { params: { idSupervisor: supId || undefined, apenasValidados: true } }),
+        api.get('/tecnicos', { params: { idSupervisor: effectiveAuditSupId || (!moderadorPanelMode ? supId : undefined) || undefined, apenasValidados: true } }),
       ]);
 
       if (opRes.status === 'fulfilled' && opRes.value?.data) {
@@ -173,7 +212,7 @@ export default function SupervisorDashboardScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedSegmento, selectedBase, selectedCidade, selectedCampanha?.idCampanha, user?.idSupervisor, contexto?.idSupervisor]);
+  }, [auditSupervisorId, selectedSegmento, selectedBase, selectedCidade, selectedCampanha?.idCampanha, user?.idSupervisor, contexto?.idSupervisor]);
 
   useEffect(() => {
     carregarDados(Boolean(operacao));
@@ -316,6 +355,164 @@ export default function SupervisorDashboardScreen() {
 
   return (
     <div className="w-full space-y-4 sm:space-y-5 pb-8">
+      {showPanelBar && (
+        <BentoCard
+          className={`p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+            isAuditMode ? 'border-sky-500/30 bg-sky-500/5' : 'border-primary/25 bg-primary/5'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`p-2 rounded-xl border shrink-0 ${
+                isAuditMode
+                  ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/25'
+                  : 'bg-primary/15 text-primary border-primary/25'
+              }`}
+            >
+              {isAuditMode ? <Eye size={18} /> : <Users size={18} />}
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`text-[11px] font-bold uppercase tracking-wider ${
+                    isAuditMode ? 'text-sky-700 dark:text-sky-300' : 'text-primary'
+                  }`}
+                >
+                  {isAuditMode
+                    ? 'Modo Auditoria • Visão do Supervisor'
+                    : 'Painel de Supervisão • Todas as Operações'}
+                </span>
+              </div>
+              <p className="text-xs text-light-text-muted dark:text-text-muted truncate">
+                {isAuditMode ? (
+                  <>
+                    Exibindo exatamente o dashboard de{' '}
+                    <strong className="text-light-text-main dark:text-text-main">
+                      {auditSupervisorName ? toTitleCase(auditSupervisorName) : `Supervisor #${auditSupervisorId}`}
+                    </strong>
+                  </>
+                ) : (
+                  'Consolidado global de todas as bases ATP e supervisões (selecione um supervisor para auditar sua visão)'
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {showSupervisorSelector && auditSupervisoresList.length > 0 && onChangeAuditSupervisor && (
+              <div className="relative">
+                <select
+                  aria-label="Selecionar supervisor"
+                  value={
+                    auditSupervisorId
+                      ? auditSupervisoresList.find((s) => s.idSupervisor === auditSupervisorId)?.matricula ||
+                        String(auditSupervisorId)
+                      : 'all'
+                  }
+                  onChange={(e) => onChangeAuditSupervisor(e.target.value)}
+                  className="appearance-none bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border rounded-xl pl-3 pr-8 py-1.5 text-xs font-semibold text-light-text-main dark:text-text-main focus:outline-none focus:border-primary cursor-pointer"
+                >
+                  <option value="all">Todos os Supervisores (Geral)</option>
+                  {auditSupervisoresList
+                    .filter((s) => {
+                      const roleUp = (s.role || '').toUpperCase();
+                      const matUp = String(s.matricula || '').trim().toUpperCase();
+                      const nomeUp = String(s.nomeCompleto || '').toUpperCase();
+                      if (roleUp === 'MODERADOR') return false;
+                      if (['72916-SUP', '72916', '72916-TEC', 'ADMIN'].includes(matUp)) return false;
+                      if (nomeUp.includes('(SUPERVISOR)') || nomeUp.includes('TESTE')) return false;
+                      return true;
+                    })
+                    .map((s) => (
+                      <option key={s.idSupervisor} value={s.matricula || String(s.idSupervisor)}>
+                        {toTitleCase(s.nomeCompleto)}
+                      </option>
+                    ))}
+                </select>
+                <ChevronDown
+                  size={14}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-light-text-muted pointer-events-none"
+                />
+              </div>
+            )}
+
+            {(contexto?.bases?.length || 0) > 0 && (
+              <div className="relative">
+                <Building2
+                  size={13}
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-primary pointer-events-none"
+                />
+                <select
+                  aria-label="Filtrar base ATP"
+                  value={selectedBase || 'all'}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedBase(val === 'all' ? null : val, null);
+                  }}
+                  className="appearance-none bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border rounded-xl pl-8 pr-8 py-1.5 text-xs font-semibold text-light-text-main dark:text-text-main focus:outline-none focus:border-primary cursor-pointer max-w-[230px]"
+                >
+                  <option value="all">Todas as Bases ({contexto?.bases?.length || 0})</option>
+                  {Array.from(new Map((contexto?.bases || []).map((b) => [b.ctCodigo, b])).values()).map((b) => (
+                    <option key={b.ctCodigo} value={b.ctCodigo}>
+                      {b.ctCodigo} — {toTitleCase(b.nomeBase)}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  size={14}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-light-text-muted pointer-events-none"
+                />
+              </div>
+            )}
+
+            {isAuditMode && onChangeAuditSupervisor && (
+              <button
+                type="button"
+                onClick={() => {
+                  resetScope();
+                  onChangeAuditSupervisor('all');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border text-light-text-main dark:text-text-main hover:border-primary/50 hover:text-primary transition-all cursor-pointer"
+              >
+                <ArrowLeft size={14} />
+                <span>Voltar à Visão Global</span>
+              </button>
+            )}
+          </div>
+        </BentoCard>
+      )}
+
+      {showPanelBar && semTecnicoResumo && semTecnicoResumo.totalGeral > 0 && onOpenSemTecnicoModal && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-bento p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="p-2 rounded-xl bg-amber-500/20 text-amber-500 border border-amber-500/30 shrink-0">
+              <UserX size={18} />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-xs sm:text-sm font-bold text-light-text-main dark:text-slate-100">
+                  Atenção Moderação: Chamados Sem Técnico Atribuído
+                </h3>
+                <span className="px-2 py-0.5 text-[11px] font-black rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-300 border border-amber-500/30">
+                  {semTecnicoResumo.totalGeral} {semTecnicoResumo.totalGeral === 1 ? 'chamado' : 'chamados'}
+                </span>
+              </div>
+              <p className="text-xs text-light-text-muted dark:text-slate-400 mt-0.5">
+                Atendimentos sem identificação de técnico em {semTecnicoResumo.regioesQtd} regiões/bases operacionais.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSemTecnicoModal}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-amber-500 hover:brightness-110 text-slate-950 transition-all cursor-pointer shrink-0 self-start sm:self-auto"
+          >
+            <span>Analisar por Região</span>
+            <ArrowRight size={14} />
+          </button>
+        </div>
+      )}
+
       {/* 1. CABEÇALHO UNIFICADO DA OPERAÇÃO (SOMENTE SEGMENTO + LISTA DE TÉCNICOS; BASES NO MENU DASHBOARD) */}
       <BentoCard className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 p-4 sm:p-5 shadow-xl relative z-30 overflow-visible">
         <div className="min-w-0">
@@ -344,7 +541,11 @@ export default function SupervisorDashboardScreen() {
 
               <div className="flex flex-wrap items-center gap-2 mt-1">
                 <p className="text-xs text-light-text-muted dark:text-text-muted font-medium">
-                  Supervisor • {user?.nomeCompleto ? toTitleCase(user.nomeCompleto) : 'Gestão de Campo'}
+                  {isAuditMode
+                    ? `Supervisor • ${auditSupervisorName ? toTitleCase(auditSupervisorName) : `Supervisor #${auditSupervisorId}`}`
+                    : moderadorPanelMode
+                      ? 'Todas as Operações • Consolidado Geral'
+                      : `Supervisor • ${user?.nomeCompleto ? toTitleCase(user.nomeCompleto) : 'Gestão de Campo'}`}
                 </p>
                 {selectedCidade && (
                   <button
@@ -612,8 +813,14 @@ export default function SupervisorDashboardScreen() {
               ctCodigo: b.ctCodigo,
               nomeAtp: b.nomeBase,
             }))}
-            isModerador={false}
+            supervisoresDisponiveis={moderadorPanelMode && !isAuditMode ? auditSupervisoresList : undefined}
+            isModerador={Boolean(moderadorPanelMode && !isAuditMode && showSupervisorSelector)}
             selectedSupervisor="all"
+            onSelectSupervisor={
+              moderadorPanelMode && !isAuditMode && onChangeAuditSupervisor
+                ? onChangeAuditSupervisor
+                : undefined
+            }
             selectedEquipe={selectedBase || 'all'}
             onSelectEquipe={(eq) => setSelectedBase(eq === 'all' ? null : eq)}
             onSelectTecnico={handleSelectTecnico}

@@ -17,10 +17,13 @@ import {
   Download,
   AlertCircle,
   Loader2,
-  Calendar
+  Calendar,
+  ShieldCheck
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { useAuthStore } from '../../store/authStore';
 import { toTitleCase, formatLocalEquipe, getPrimeiroNome } from '../../utils/stringFormatters';
+import { ModalValidacaoSupervisao } from './ModalValidacaoSupervisao';
 
 interface ModalExportacaoRankingProps {
   isOpen: boolean;
@@ -87,10 +90,41 @@ export default function ModalExportacaoRanking({
   initialRegiao
 }: ModalExportacaoRankingProps) {
   // Lista e seleção de Campanhas
+  const { user } = useAuthStore();
+  const canValidate = useMemo(() => {
+    const r = (user?.role || '').toUpperCase();
+    const c = (user?.cargo || '').toLowerCase();
+    return (
+      ['MODERADOR', 'ROLE_MODERADOR', 'ADMINISTRADOR', 'ROLE_ADMIN', 'ADMIN'].includes(r) ||
+      c.includes('supervisor') ||
+      c.includes('moderador') ||
+      c.includes('coordenador')
+    );
+  }, [user?.role, user?.cargo]);
+  const [isValidacaoModalOpen, setIsValidacaoModalOpen] = useState(false);
+
   const [campanhasList, setCampanhasList] = useState<CampanhaOption[]>([]);
   const [selectedCampanhaId, setSelectedCampanhaId] = useState<string>(initialCampanhaId ? String(initialCampanhaId) : '');
   const [activeRankingData, setActiveRankingData] = useState<any[]>(rankingData);
   const [loadingCampanhaData, setLoadingCampanhaData] = useState(false);
+
+  const refreshRankingData = async (campId?: string) => {
+    const targetId = campId ?? selectedCampanhaId;
+    if (!targetId) return;
+    setLoadingCampanhaData(true);
+    try {
+      const res = await api.get('/dashboard/ranking', {
+        params: { campanhaId: Number(targetId) }
+      });
+      if (Array.isArray(res.data)) {
+        setActiveRankingData(res.data);
+      }
+    } catch (err) {
+      console.error('Erro ao atualizar dados da campanha:', err);
+    } finally {
+      setLoadingCampanhaData(false);
+    }
+  };
 
   // Filtros de seleção
   const [selectedSupervisor, setSelectedSupervisor] = useState<string>(initialSupervisorId ? String(initialSupervisorId) : 'TODOS');
@@ -312,21 +346,28 @@ export default function ModalExportacaoRanking({
             ? item.ctBases
             : (ctCode ? [String(ctCode)] : []);
 
-      // Premiação
-      let premio = 0;
-      let faixaPremio = 'Inelegível';
-      if (elegivel) {
+      // Premiação (prioriza valores oficiais proporcionais/auditados vindos do backend)
+      const atingiuNotaCorte = raw.atingiuNotaCorte !== undefined ? Boolean(raw.atingiuNotaCorte) : score >= 70.0;
+      let fallbackPremio = 0;
+      let fallbackFaixa = 'Inelegível';
+      if (atingiuNotaCorte) {
         if (score >= 90.0) {
-          premio = 300;
-          faixaPremio = '1º Prêmio (R$ 300)';
+          fallbackPremio = 300;
+          fallbackFaixa = '1º Prêmio (R$ 300)';
         } else if (score >= 80.0) {
-          premio = 200;
-          faixaPremio = '2º Prêmio (R$ 200)';
+          fallbackPremio = 200;
+          fallbackFaixa = '2º Prêmio (R$ 200)';
         } else if (score >= 70.0) {
-          premio = 100;
-          faixaPremio = '3º Prêmio (R$ 100)';
+          fallbackPremio = 100;
+          fallbackFaixa = '3º Prêmio (R$ 100)';
         }
       }
+      const premioRaw = raw.premioCalculado ?? item.premioCalculado;
+      const premio = typeof premioRaw === 'number' ? premioRaw : (elegivel ? fallbackPremio : 0);
+      const faixaPremio = raw.faixaPremio ?? item.faixaPremio ?? fallbackFaixa;
+      const validacaoSupervisao =
+        raw.validacaoSupervisao ?? item.validacaoSupervisao ?? (elegivel ? 'OK - De acordo' : 'Inelegível');
+      const justificativaPremio = raw.justificativaPremio ?? item.justificativaPremio ?? '';
 
       return {
         posicao: item.posicaoRanking || idx + 1,
@@ -353,10 +394,13 @@ export default function ModalExportacaoRanking({
         pecasPts: Number(item.pecasPts ?? raw.pecasPts ?? raw.pontosPecas ?? 0),
         chamados: Number(item.chamados ?? raw.chamados ?? raw.quantidadeProdutividade ?? raw.total_chamados ?? 0),
         elegivel: elegivel,
+        atingiuNotaCorte,
         status: elegivel ? 'ELEGÍVEL' : 'INELEGÍVEL',
         premio: premio,
         faixaPremio: faixaPremio,
-        motivo: raw.motivoInelegibilidade || (!elegivel ? 'Nota < 70,0 pts' : 'Requisitos atingidos')
+        validacaoSupervisao,
+        justificativaPremio,
+        motivo: raw.motivoInelegibilidade || (!elegivel ? (justificativaPremio || 'Nota < 70,0 pts') : 'Requisitos atingidos')
       };
     });
   }, [activeRankingData]);
@@ -615,20 +659,22 @@ export default function ModalExportacaoRanking({
     doc.setTextColor(15, 23, 42);
     doc.text(`${topScore.toFixed(1).replace('.', ',')} pts`, c5X + 3.5, cardY + 11.2);
 
-    // 3. Tabela Formatada de Resultados (14 Colunas Oficiais Brilha+ - Largura total: 268mm alinhada com as margens 12mm - 285mm)
+    // 3. Tabela Formatada de Resultados (16 Colunas Oficiais Brilha+ - Largura total: 273mm alinhada com as margens 12mm - 285mm)
     const tableColumns = [
       { header: '#', dataKey: 'posicao' },
       { header: 'Matrícula', dataKey: 'matricula' },
       { header: 'Nome do Técnico', dataKey: 'name' },
       { header: 'Base ATP', dataKey: 'base' },
       { header: 'Supervisor', dataKey: 'supervisor' },
-      { header: 'Chamados', dataKey: 'chamados' },
+      { header: 'Cham.', dataKey: 'chamados' },
       { header: 'SLA (%)', dataKey: 'slaPct' },
-      { header: 'Reinc. Eq. (%)', dataKey: 'reincEqPct' },
-      { header: 'Reinc. Ind. (%)', dataKey: 'reincIndPct' },
-      { header: 'Perdas (%)', dataKey: 'perdasPct' },
-      { header: 'Peças (%)', dataKey: 'pecasPct' },
-      { header: 'Total (pts)', dataKey: 'score' },
+      { header: 'Reinc. Eq.', dataKey: 'reincEqPct' },
+      { header: 'Reinc. Ind.', dataKey: 'reincIndPct' },
+      { header: 'Perdas', dataKey: 'perdasPct' },
+      { header: 'Peças', dataKey: 'pecasPct' },
+      { header: 'Total', dataKey: 'score' },
+      { header: 'Faixa de Premiação', dataKey: 'faixaPremio' },
+      { header: 'Validação da Supervisão', dataKey: 'validacaoSupervisao' },
       { header: 'Status', dataKey: 'status' },
       { header: 'Premiação (R$)', dataKey: 'premio' }
     ];
@@ -646,6 +692,8 @@ export default function ModalExportacaoRanking({
       perdasPct: `${t.perdasPct.toFixed(2).replace('.', ',')}%`,
       pecasPct: `${t.pecasPct.toFixed(2).replace('.', ',')}%`,
       score: t.score.toFixed(1).replace('.', ','),
+      faixaPremio: t.faixaPremio || '-',
+      validacaoSupervisao: t.validacaoSupervisao || '-',
       status: t.status,
       premio: t.premio > 0 ? `R$ ${t.premio.toFixed(2).replace('.', ',')}` : '-'
     }));
@@ -657,8 +705,8 @@ export default function ModalExportacaoRanking({
       body: tableRows,
       theme: 'grid',
       styles: {
-        fontSize: 7.0,
-        cellPadding: 1.5,
+        fontSize: 6.4,
+        cellPadding: 1.2,
         textColor: [15, 23, 42],
         lineColor: [226, 232, 240],
         lineWidth: 0.1
@@ -667,26 +715,28 @@ export default function ModalExportacaoRanking({
         fillColor: [11, 25, 44],
         textColor: [255, 255, 255],
         fontStyle: 'bold',
-        fontSize: 6.6,
-        cellPadding: [1.8, 0.6],
+        fontSize: 6.1,
+        cellPadding: [1.5, 0.5],
         halign: 'center',
         valign: 'middle'
       },
       columnStyles: {
-        posicao: { halign: 'center', cellWidth: 8, fontStyle: 'bold' },
-        matricula: { halign: 'center', cellWidth: 14 },
-        name: { halign: 'left', cellWidth: 45, fontStyle: 'bold' },
-        base: { halign: 'left', cellWidth: 30 },
-        supervisor: { halign: 'left', cellWidth: 16 },
-        chamados: { halign: 'center', cellWidth: 17 },
-        slaPct: { halign: 'right', cellWidth: 16 },
-        reincEqPct: { halign: 'right', cellWidth: 19.5 },
-        reincIndPct: { halign: 'right', cellWidth: 19.5 },
-        perdasPct: { halign: 'right', cellWidth: 15.5 },
-        pecasPct: { halign: 'right', cellWidth: 15.5 },
-        score: { halign: 'right', cellWidth: 16, fontStyle: 'bold' },
-        status: { halign: 'center', cellWidth: 21, fontStyle: 'bold', fontSize: 6.8 },
-        premio: { halign: 'right', cellWidth: 20, fontStyle: 'bold' }
+        posicao: { halign: 'center', cellWidth: 7, fontStyle: 'bold' },
+        matricula: { halign: 'center', cellWidth: 13 },
+        name: { halign: 'left', cellWidth: 35, fontStyle: 'bold' },
+        base: { halign: 'left', cellWidth: 22 },
+        supervisor: { halign: 'left', cellWidth: 14 },
+        chamados: { halign: 'center', cellWidth: 12 },
+        slaPct: { halign: 'right', cellWidth: 13 },
+        reincEqPct: { halign: 'right', cellWidth: 15 },
+        reincIndPct: { halign: 'right', cellWidth: 15 },
+        perdasPct: { halign: 'right', cellWidth: 13 },
+        pecasPct: { halign: 'right', cellWidth: 13 },
+        score: { halign: 'right', cellWidth: 12, fontStyle: 'bold' },
+        faixaPremio: { halign: 'center', cellWidth: 22 },
+        validacaoSupervisao: { halign: 'left', cellWidth: 31, fontStyle: 'bold', fontSize: 6.1 },
+        status: { halign: 'center', cellWidth: 18, fontStyle: 'bold', fontSize: 6.3 },
+        premio: { halign: 'right', cellWidth: 18, fontStyle: 'bold' }
       },
       alternateRowStyles: {
         fillColor: [248, 250, 252]
@@ -694,7 +744,7 @@ export default function ModalExportacaoRanking({
       didParseCell: (data) => {
         // Alinhamento dos cabeçalhos 100% centralizado e sem quebra de linha
         if (data.section === 'head') {
-          data.cell.styles.cellPadding = [1.8, 0.6];
+          data.cell.styles.cellPadding = [1.5, 0.5];
           data.cell.styles.valign = 'middle';
           data.cell.styles.halign = 'center';
         }
@@ -706,6 +756,17 @@ export default function ModalExportacaoRanking({
               data.cell.styles.textColor = [5, 150, 105]; // verde
             } else {
               data.cell.styles.textColor = [225, 29, 72]; // vermelho
+            }
+          }
+          // Destaque para Validação da Supervisão
+          if (data.column.dataKey === 'validacaoSupervisao') {
+            const rawVal = String(data.cell.raw || '');
+            if (rawVal.startsWith('Férias')) {
+              data.cell.styles.textColor = [180, 83, 9]; // âmbar
+            } else if (rawVal.startsWith('Inelegível')) {
+              data.cell.styles.textColor = [225, 29, 72]; // vermelho
+            } else if (rawVal === 'OK - De acordo') {
+              data.cell.styles.textColor = [5, 150, 105]; // verde
             }
           }
           // Destaque para Pontuação Total
@@ -731,6 +792,56 @@ export default function ModalExportacaoRanking({
         );
       }
     });
+
+    // Bloco opcional com Memória de Cálculo & Justificativas (Férias Proporcionais / Bloqueios de Supervisão)
+    const notasAuditoria = filteredData.filter(
+      (t) =>
+        t.justificativaPremio &&
+        (String(t.validacaoSupervisao || '').startsWith('Férias') ||
+          String(t.validacaoSupervisao || '').startsWith('Inelegível -'))
+    );
+    if (notasAuditoria.length > 0) {
+      const startNotasY = ((doc as any).lastAutoTable?.finalY || 180) + 5;
+      autoTable(doc, {
+        startY: startNotasY,
+        margin: { top: 28, left: 12, right: 12, bottom: 12 },
+        columns: [
+          { header: 'Matrícula', dataKey: 'matricula' },
+          { header: 'Técnico', dataKey: 'name' },
+          { header: 'Validação da Supervisão', dataKey: 'validacaoSupervisao' },
+          { header: 'Justificativa / Memória do Cálculo', dataKey: 'justificativaPremio' },
+          { header: 'Valor Calculado', dataKey: 'premio' }
+        ],
+        body: notasAuditoria.map((t) => ({
+          matricula: t.matricula,
+          name: toTitleCase(t.name),
+          validacaoSupervisao: t.validacaoSupervisao,
+          justificativaPremio: t.justificativaPremio,
+          premio: t.premio > 0 ? `R$ ${t.premio.toFixed(2).replace('.', ',')}` : 'R$ 0,00'
+        })),
+        theme: 'grid',
+        styles: {
+          fontSize: 6.5,
+          cellPadding: 1.4,
+          textColor: [30, 41, 59],
+          lineColor: [226, 232, 240],
+          lineWidth: 0.1
+        },
+        headStyles: {
+          fillColor: [30, 41, 59],
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          fontSize: 6.5
+        },
+        columnStyles: {
+          matricula: { cellWidth: 22, halign: 'center' },
+          name: { cellWidth: 52, fontStyle: 'bold' },
+          validacaoSupervisao: { cellWidth: 46 },
+          justificativaPremio: { cellWidth: 128 },
+          premio: { cellWidth: 25, halign: 'right', fontStyle: 'bold' }
+        }
+      });
+    }
 
     return doc;
   };
@@ -1009,7 +1120,7 @@ export default function ModalExportacaoRanking({
                   {loadingCampanhaData ? (
                     <Loader2 size={16} className="animate-spin text-amber-500" />
                   ) : (
-                    `R$ ${stats.totalPremio.toLocaleString('pt-BR', { minimumFractionDigits: 0 })}`
+                    `R$ ${stats.totalPremio.toLocaleString('pt-BR', { minimumFractionDigits: Number.isInteger(stats.totalPremio) ? 0 : 2, maximumFractionDigits: 2 })}`
                   )}
                 </span>
               </div>
@@ -1047,15 +1158,30 @@ export default function ModalExportacaoRanking({
 
         {/* RODAPÉ DO MODAL: BOTÕES DE AÇÃO */}
         <div className="px-5 py-3.5 border-t border-light-border dark:border-border bg-light-background/80 dark:bg-input-bg/70 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <button
-            onClick={handlePrintPdf}
-            disabled={loadingCampanhaData || stats.total === 0}
-            className="w-full sm:w-auto px-4 py-2 text-xs font-bold rounded-xl bg-light-surface-elevated hover:bg-light-buttonBgHover text-light-text-secondary dark:bg-surface-elevated dark:text-text-muted dark:hover:text-text-main border border-light-borderStrong dark:border-border flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
-            title="Visualizar documento em tela cheia e imprimir"
-          >
-            <Printer size={15} />
-            <span>Visualizar / Imprimir</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            {canValidate && (
+              <button
+                type="button"
+                onClick={() => setIsValidacaoModalOpen(true)}
+                disabled={loadingCampanhaData}
+                className="flex-1 sm:flex-initial px-4 py-2 text-xs font-bold rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-300 border border-amber-500/35 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+                title="Validar elegibilidade, advertências, desligamentos, contratos temporários e férias proporcionais"
+              >
+                <ShieldCheck size={15} />
+                <span>Validar Supervisão</span>
+              </button>
+            )}
+
+            <button
+              onClick={handlePrintPdf}
+              disabled={loadingCampanhaData || stats.total === 0}
+              className="flex-1 sm:flex-initial px-4 py-2 text-xs font-bold rounded-xl bg-light-surface-elevated hover:bg-light-buttonBgHover text-light-text-secondary dark:bg-surface-elevated dark:text-text-muted dark:hover:text-text-main border border-light-borderStrong dark:border-border flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+              title="Visualizar documento em tela cheia e imprimir"
+            >
+              <Printer size={15} />
+              <span>Visualizar / Imprimir</span>
+            </button>
+          </div>
 
           <div className="flex items-center gap-2.5 w-full sm:w-auto">
             {/* BOTÃO EXCEL (.XLSX) */}
@@ -1097,6 +1223,17 @@ export default function ModalExportacaoRanking({
             </button>
           </div>
         </div>
+
+        <ModalValidacaoSupervisao
+          isOpen={isValidacaoModalOpen}
+          onClose={() => setIsValidacaoModalOpen(false)}
+          campanhaId={selectedCampanhaId}
+          mesAno={!selectedCampanhaId ? selectedMonth : undefined}
+          supervisorId={selectedSupervisor}
+          regiao={selectedRegiao}
+          baseAtp={selectedBase}
+          onSaved={() => refreshRankingData(selectedCampanhaId)}
+        />
 
       </div>
     </div>,

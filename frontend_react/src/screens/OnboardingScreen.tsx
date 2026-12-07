@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuthStore } from '../store/authStore';
+import { useAuthStore, getDefaultRouteForUser } from '../store/authStore';
 import { useThemeStore } from '../store/themeStore';
 import { api } from '../services/api';
 import { getBrilhaLogoFallbackSrc, getBrilhaLogoSrc, isChristmasSeason } from '../utils/brandLogo';
@@ -22,6 +22,7 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { validatePassword, SENHA_PADRAO_SISTEMA } from '../utils/passwordValidator';
+import { toTitleCase } from '../utils/stringFormatters';
 import MatrixBackground from '../components/common/MatrixBackground';
 
 export default function OnboardingScreen() {
@@ -89,18 +90,7 @@ export default function OnboardingScreen() {
       console.error('Erro ao atualizar primeiro acesso:', err);
     }
 
-    const isSupervisorAdmin = (
-      ['ADMINISTRADOR', 'ROLE_ADMIN', 'SUPERVISOR', 'ROLE_SUPERVISOR'].includes((user?.role || '').toUpperCase()) &&
-      !(user?.cargo || '').toUpperCase().includes('COORDENADOR')
-    );
-    const isElevated = user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.role === 'SUPERVISOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador' || user?.cargo === 'Supervisor de Campo';
-    if (isSupervisorAdmin) {
-      navigate('/dashboard', { replace: true });
-    } else if (isElevated) {
-      navigate('/supervisao', { replace: true });
-    } else {
-      navigate('/dashboard', { replace: true });
-    }
+    navigate(getDefaultRouteForUser(user), { replace: true });
   };
 
   const stepsLabels = [
@@ -173,7 +163,7 @@ export default function OnboardingScreen() {
             </h1>
 
             <p className="text-sm sm:text-base text-light-text-secondary dark:text-text-muted mb-6 leading-relaxed max-w-lg mx-auto">
-              Olá, <strong className="text-light-text-main dark:text-text-main">{user?.nomeCompleto || user?.matricula || 'Colaborador'}</strong>! 
+              Olá, <strong className="text-light-text-main dark:text-text-main">{user?.nomeCompleto ? toTitleCase(user.nomeCompleto) : (user?.matricula || 'Colaborador')}</strong>! 
               Este é o seu portal oficial de performance, metas e reconhecimento da Positivo.
             </p>
 

@@ -16,6 +16,7 @@ import {
   Wrench
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { toTitleCase } from '../../utils/stringFormatters';
 
 interface ModalHistoricoChamadosProps {
   isOpen: boolean;
@@ -312,7 +313,7 @@ export const ModalHistoricoChamados: React.FC<ModalHistoricoChamadosProps> = ({
                         <div className="flex items-center justify-between text-[10px] text-light-text-muted dark:text-text-muted mt-1 font-mono gap-2">
                           <span className="truncate">
                             {item.assistenciaNome || item.ct || 'Base Regional'}
-                            {tecnicoId === 0 && item.tecnicoNome ? ` • ${item.tecnicoNome}` : ''}
+                            {tecnicoId === 0 && item.tecnicoNome ? ` • ${toTitleCase(item.tecnicoNome)}` : ''}
                           </span>
                           <span className="shrink-0">{formatDateTime(item.ft)}</span>
                         </div>
@@ -405,7 +406,7 @@ export const ModalHistoricoChamados: React.FC<ModalHistoricoChamadosProps> = ({
                         <User size={12} className="text-primary" /> Técnico Responsável
                       </span>
                       <p className="font-semibold text-xs sm:text-sm text-light-text-main dark:text-text-main mt-1 truncate">
-                        {selectedChamado.tecnicoNome || 'Técnico de Campo'}
+                        {selectedChamado.tecnicoNome ? toTitleCase(selectedChamado.tecnicoNome) : 'Técnico de Campo'}
                       </p>
                     </div>
                   </div>

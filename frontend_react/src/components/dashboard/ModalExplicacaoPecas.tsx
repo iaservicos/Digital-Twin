@@ -10,6 +10,7 @@ import {
   Laptop,
   Cpu
 } from 'lucide-react';
+import { toTitleCase } from '../../utils/stringFormatters';
 
 export interface ModalExplicacaoPecasProps {
   isOpen: boolean;
@@ -93,7 +94,7 @@ export const ModalExplicacaoPecas: React.FC<ModalExplicacaoPecasProps> = ({
                 </span>
               </div>
               <h2 className="text-base sm:text-lg font-bold text-light-text-main dark:text-text-main leading-tight mt-0.5">
-                {tecnicoNome ? `Situação: ${tecnicoNome}` : 'Detalhamento do Indicador'}
+                {tecnicoNome ? `Situação: ${toTitleCase(tecnicoNome)}` : 'Detalhamento do Indicador'}
               </h2>
             </div>
           </div>

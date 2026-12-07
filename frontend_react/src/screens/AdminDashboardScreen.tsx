@@ -29,6 +29,8 @@ import { toTitleCase } from '../utils/stringFormatters';
 import { BentoCard } from '../components/ui/BentoCard';
 import { SegmentoFilterPill, SegmentoType } from '../components/common/SegmentoFilterPill';
 import { useCampanhaStore } from '../store/campanhaStore';
+import { useSupervisorScopeStore } from '../store/supervisorScopeStore';
+import SupervisorDashboardScreen from './SupervisorDashboardScreen';
 
 export default function AdminDashboardScreen() {
   const { user } = useAuthStore();
@@ -565,6 +567,39 @@ export default function AdminDashboardScreen() {
   const escopoNomeOperacao = isModerador 
     ? 'Toda a Operação' 
     : (supervisorLogado?.nomeCompleto || 'Equipe');
+
+  if (isModerador || (user?.cargo || '').toUpperCase().includes('COORDENADOR')) {
+    const isSpecificSupervisor = selectedSupervisor !== 'all' && supervisorEfetivoId !== 'all';
+    const auditSupObj = isSpecificSupervisor
+      ? listaSupervisores.find((s) => Number(s.idSupervisor) === Number(supervisorEfetivoId))
+      : null;
+
+    return (
+      <>
+        <SupervisorDashboardScreen
+          key={isSpecificSupervisor ? String(supervisorEfetivoId) : 'global'}
+          moderadorPanelMode={true}
+          showSupervisorSelector={isModerador}
+          auditSupervisorId={isSpecificSupervisor ? Number(supervisorEfetivoId) : undefined}
+          auditSupervisorName={auditSupObj?.nomeCompleto}
+          auditSupervisoresList={listaSupervisores}
+          onChangeAuditSupervisor={(val) => {
+            useSupervisorScopeStore.getState().resetScope();
+            setSelectedEquipe('all');
+            setSelectedTecnicoIdentifier('all');
+            setSelectedSupervisor(val);
+          }}
+          semTecnicoResumo={isModerador ? semTecnicoResumo : null}
+          onOpenSemTecnicoModal={() => setIsModalSemTecnicoOpen(true)}
+        />
+        <ModalChamadosSemTecnico
+          isOpen={isModalSemTecnicoOpen}
+          onClose={() => setIsModalSemTecnicoOpen(false)}
+          idSupervisor={supervisorEfetivoId !== 'all' ? Number(supervisorEfetivoId) : undefined}
+        />
+      </>
+    );
+  }
 
   return (
     <div className="w-full space-y-4 sm:space-y-6 pb-8">

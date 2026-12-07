@@ -1,4 +1,5 @@
 import time
+import calendar
 import unicodedata
 from datetime import datetime, date
 from typing import Dict, Any, List, Optional, Tuple
@@ -744,6 +745,9 @@ class CalculoPontuacaoService:
                 "tcac": ch_tec,
                 "base": base
             }
+            tec_clean = self._norm_name(tec)
+            if tec_clean and tec_clean not in resultado:
+                resultado[tec_clean] = resultado[tec]
         return resultado
 
     # =========================================================================
@@ -845,10 +849,11 @@ class CalculoPontuacaoService:
                     UPPER(TRIM(p.tecnico_nome)) AS tecnico_nome,
                     COUNT(*) AS total_pecas_consumidas
                 FROM pecas p
-                JOIN chamados ch ON p.chamado::text = ch.chamado::text
+                LEFT JOIN chamados ch ON p.chamado::text = ch.chamado::text
                 LEFT JOIN tb_chamado c ON p.chamado = c.chamado::text
                 WHERE TO_CHAR(p.ft, 'YYYY-MM') = '{ano_mes_str}'
-                  AND UPPER(COALESCE(ch.tipo, '')) = 'ATENDIMENTO ON SITE'
+                  AND (ch.chamado IS NOT NULL OR c.chamado IS NOT NULL)
+                  AND UPPER(COALESCE(ch.tipo, CASE WHEN c.chamado IS NOT NULL THEN 'ATENDIMENTO ON SITE' ELSE '' END)) = 'ATENDIMENTO ON SITE'
                   AND UPPER(COALESCE(ch.encdesc, '')) NOT IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
                   AND NOT (
                       COALESCE(c.is_urna, false) = true
@@ -920,8 +925,9 @@ class CalculoPontuacaoService:
         resultado = {}
         for row in cur.fetchall():
             tec = row["tecnico_nome"]
+            tec_clean = self._norm_name(tec)
             total_pecas = int(row["total_pecas_consumidas"] or 0)
-            total_ch = tec_chamados_dict.get(tec, 0)
+            total_ch = tec_chamados_dict.get(tec, 0) or tec_chamados_dict.get(tec_clean, 0)
             perc = round((total_pecas / total_ch * 100), 2) if total_ch > 0 else 0.0
 
             if total_ch == 0:
@@ -936,6 +942,8 @@ class CalculoPontuacaoService:
                 "pontos_pecas_indiv": pontos,
                 "total_chamados_com_peca": total_pecas
             }
+            if tec_clean and tec_clean not in resultado:
+                resultado[tec_clean] = resultado[tec]
         return resultado, fonte_pecas
 
     # =========================================================================
@@ -1049,6 +1057,75 @@ class CalculoPontuacaoService:
                     tec_chamados[t_norm] = cnt
                     tec_chamados[t_norm] = cnt
 
+            # 1b. Carrega técnicos cadastrados + proteção anti-colisão para aliases explícitos (nome_databricks)
+            mes_ini_date = mes_ano_ref
+            _, ultimo_dia_mes = calendar.monthrange(mes_ini_date.year, mes_ini_date.month)
+            mes_fim_date = date(mes_ini_date.year, mes_ini_date.month, ultimo_dia_mes)
+
+            cur.execute("""
+                SELECT UPPER(TRIM(COALESCE(nome_completo, ''))) AS nome_up
+                FROM tb_colaborador
+                WHERE nome_completo IS NOT NULL AND TRIM(nome_completo) != '';
+            """)
+            all_nomes_completos = {self._norm_name(rn["nome_up"]) for rn in cur.fetchall() if rn.get("nome_up")}
+
+            cur.execute("""
+                SELECT 
+                    c.id_colaborador AS id_tecnico,
+                    c.nome_completo,
+                    c.nome_databricks,
+                    c.matricula,
+                    c.status_colaborador,
+                    COALESCE(c.tipo_contrato, 'proprio') AS tipo_contrato,
+                    c.data_inicio_ferias,
+                    c.data_fim_ferias,
+                    c.ct_codigo_base,
+                    c.ct_codigo_emprestimo,
+                    COALESCE(NULLIF(TRIM(c.ct_codigo_emprestimo), ''), c.ct_codigo_base) AS ct_codigo,
+                    COALESCE(b.atp_resumidas, b.uf, b.cidade) AS atp_resumidas,
+                    b.uf
+                FROM tb_colaborador c
+                LEFT JOIN tb_base_atp b ON COALESCE(NULLIF(TRIM(c.ct_codigo_emprestimo), ''), c.ct_codigo_base) = b.ct_codigo
+                WHERE c.status_colaborador IN ('Ativo', 'Emprestado', 'Férias')
+                   OR EXISTS (
+                       SELECT 1 FROM tb_colaborador_ferias cf
+                       WHERE cf.id_colaborador = c.id_colaborador
+                         AND cf.ativo = TRUE AND cf.data_inicio <= %s AND cf.data_fim >= %s
+                   )
+                ORDER BY c.nome_completo;
+            """, (mes_fim_date, mes_ini_date))
+            tecnicos = cur.fetchall()
+
+            def _aliases_tec(t_row: Dict[str, Any]) -> List[str]:
+                res_a: List[str] = []
+                n_up = (t_row.get("nome_completo") or "").strip().upper()
+                n_cl = self._norm_name(n_up)
+                for val in (n_up, n_cl):
+                    if val and val not in res_a:
+                        res_a.append(val)
+                db_up = (t_row.get("nome_databricks") or "").strip().upper()
+                db_cl = self._norm_name(db_up)
+                # Só aceita nome_databricks explícito se não colidir com nome_completo de nenhum outro colaborador
+                if db_cl and db_cl != n_cl and db_cl not in all_nomes_completos:
+                    for val in (db_up, db_cl):
+                        if val and val not in res_a:
+                            res_a.append(val)
+                return res_a
+
+            for tec_row in tecnicos:
+                aliases_t = _aliases_tec(tec_row)
+                if len(aliases_t) > 1:
+                    best_ch = max(tec_chamados.get(a, 0) for a in aliases_t)
+                    if best_ch > 0:
+                        for a in aliases_t:
+                            if best_ch > tec_chamados.get(a, 0):
+                                tec_chamados[a] = best_ch
+                    best_comp = max(tec_chamados_comp.get(a, 0) for a in aliases_t)
+                    if best_comp > 0:
+                        for a in aliases_t:
+                            if best_comp > tec_chamados_comp.get(a, 0):
+                                tec_chamados_comp[a] = best_comp
+
             # 2. Execução Independente de Cada Módulo de KPI
             sla_data = self._calcular_sla_equipe(cur, ano_mes_str)
             perdas_data = self._calcular_perdas_equipe(cur, ano_mes_str)
@@ -1061,45 +1138,88 @@ class CalculoPontuacaoService:
             row_reinc = cur.fetchone()
             fonte_reincidencia = "DATABRICKS_REINCIDENTES" if (row_reinc and row_reinc["total"] > 0) else "PLANILHA_BI"
 
-            # 3. Lista de Técnicos Elegíveis (Ativo e Emprestado) e suas Bases Oficiais Canônicas
-            cur.execute("""
-                SELECT 
-                    c.id_colaborador AS id_tecnico,
-                    c.nome_completo,
-                    c.matricula,
-                    c.ct_codigo_base as ct_codigo,
-                    COALESCE(b.atp_resumidas, b.uf, b.cidade) as atp_resumidas,
-                    b.uf
-                FROM tb_colaborador c
-                LEFT JOIN tb_base_atp b ON c.ct_codigo_base = b.ct_codigo
-                WHERE c.status_colaborador IN ('Ativo', 'Emprestado')
-                ORDER BY c.nome_completo;
+            # 1c. Mapa de Base predominante de atendimento por técnico no mês (para garantir vínculo de Equipe do Atendimento)
+            tec_ct_atendimento: Dict[str, str] = {}
+            cur.execute(f"""
+                SELECT UPPER(TRIM(tecnico_nome)) AS tec_nome,
+                       TRIM(assistencia_centro_trabalho) AS ct_codigo,
+                       COUNT(*) AS qtd
+                FROM tb_chamado
+                WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
+                  AND tecnico_nome IS NOT NULL AND TRIM(tecnico_nome) != ''
+                  AND assistencia_centro_trabalho IS NOT NULL AND TRIM(assistencia_centro_trabalho) != ''
+                  AND NOT COALESCE(is_urna, false)
+                GROUP BY 1, 2
+                ORDER BY 1, 3 DESC;
             """)
-            tecnicos = cur.fetchall()
+            for rct in cur.fetchall():
+                tn = rct["tec_nome"]
+                if tn and tn not in tec_ct_atendimento:
+                    ct_val = str(rct["ct_codigo"]).strip()
+                    tec_ct_atendimento[tn] = ct_val
+                    tec_ct_atendimento[self._norm_name(tn)] = ct_val
+
+            # Carrega lookup completo de tb_base_atp por ct_codigo
+            cur.execute("SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf, cidade FROM tb_base_atp WHERE ct_codigo IS NOT NULL;")
+            base_info_by_ct: Dict[str, Dict[str, Any]] = {}
+            for rb in cur.fetchall():
+                base_info_by_ct[str(rb["ct_codigo"]).strip()] = rb
+
+            # Carrega janelas de férias ativas que intersectam o mês de referência
+            cur.execute("""
+                SELECT id_colaborador, data_inicio, data_fim
+                FROM tb_colaborador_ferias
+                WHERE ativo = TRUE
+                  AND data_inicio <= %s AND data_fim >= %s
+                ORDER BY updated_at DESC, id_ferias DESC;
+            """, (mes_fim_date, mes_ini_date))
+            ferias_por_colab: Dict[int, Tuple[date, date]] = {}
+            for rf in cur.fetchall():
+                cid = int(rf["id_colaborador"])
+                if cid not in ferias_por_colab:
+                    ferias_por_colab[cid] = (rf["data_inicio"], rf["data_fim"])
+
+            def _fmt_brl(val: float) -> str:
+                return f"R$ {val:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
             # 4. Montagem dos Registros Consolidados
             records_to_insert = []
             for tec in tecnicos:
                 tec_id = tec["id_tecnico"]
-                nome_norm = (tec["nome_completo"] or "").strip().upper()
-                base_norm = self._normalizar_base(tec["uf"], tec["atp_resumidas"])
-                ct_cod = str(tec.get("ct_codigo") or "").strip()
+                aliases_tec = _aliases_tec(tec)
+                status_colab = (tec.get("status_colaborador") or "Ativo").strip()
+                tipo_contrato = (tec.get("tipo_contrato") or "proprio").strip().lower()
 
-                # Valores de Equipe (busca primária por base_norm da operação consolidada, depois por ct_cod)
+                total_ch = next((tec_chamados[a] for a in aliases_tec if tec_chamados.get(a, 0) > 0), 0)
+                if status_colab == "Férias" and total_ch == 0:
+                    continue
+
+                # Para Emprestado, resolve prioritariamente a equipe do atendimento (ct_codigo_emprestimo ou CT predominante no mês)
+                ct_cod = str(tec.get("ct_codigo") or "").strip()
+                if status_colab == "Emprestado" and not (tec.get("ct_codigo_emprestimo") or "").strip():
+                    ct_atend = next((tec_ct_atendimento[a] for a in aliases_tec if a in tec_ct_atendimento), None)
+                    if ct_atend:
+                        ct_cod = ct_atend
+
+                b_info = base_info_by_ct.get(ct_cod) or {}
+                uf_eff = b_info.get("uf") or tec.get("uf")
+                atp_eff = b_info.get("atp_resumidas") or b_info.get("uf") or b_info.get("cidade") or tec.get("atp_resumidas")
+                base_norm = self._normalizar_base(uf_eff, atp_eff)
+
+                # Valores de Equipe (sempre vinculados à equipe do atendimento)
                 kpi_sla = sla_data.get(base_norm) or sla_data.get(ct_cod, {"perc_sla": 0.0, "pontos_sla": 0.0})
                 kpi_perd = perdas_data.get(base_norm) or perdas_data.get(ct_cod, {"perc_perdas": 0.0, "pontos_perdas": 20.0})
                 kpi_rrc_eq = reinc_eq_data.get(base_norm) or reinc_eq_data.get(ct_cod, {"perc_reinc_equipe": 0.0, "pontos_reinc_equipe": 15.0})
 
-                # Valores Individuais
-                kpi_rrc_ind = reinc_ind_data.get(nome_norm, {"perc_reinc_indiv": 0.0, "pontos_reinc_indiv": 0.0})
-                kpi_pecas = pecas_data.get(nome_norm, {"perc_pecas_indiv": 0.0, "pontos_pecas_indiv": 0.0})
-                total_ch = tec_chamados.get(nome_norm) or tec_chamados.get(self._norm_name(nome_norm), 0)
+                # Valores Individuais (100% dos chamados atendidos pelo técnico no período via igualdade exata dos aliases)
+                kpi_rrc_ind = next((reinc_ind_data[a] for a in aliases_tec if a in reinc_ind_data), {"perc_reinc_indiv": 0.0, "pontos_reinc_indiv": 0.0})
+                kpi_pecas = next((pecas_data[a] for a in aliases_tec if a in pecas_data), {"perc_pecas_indiv": 0.0, "pontos_pecas_indiv": 0.0})
 
                 # Se o técnico teve atendimentos e não teve reincidência / peças, pontua meta máxima
                 if total_ch > 0:
-                    if nome_norm not in reinc_ind_data:
+                    if not any(a in reinc_ind_data for a in aliases_tec):
                         kpi_rrc_ind = {"perc_reinc_indiv": 0.0, "pontos_reinc_indiv": 15.0}
-                    if nome_norm not in pecas_data:
+                    if not any(a in pecas_data for a in aliases_tec):
                         kpi_pecas = {"perc_pecas_indiv": 0.0, "pontos_pecas_indiv": 15.0}
 
                 pts_sla = float(kpi_sla["pontos_sla"])
@@ -1109,12 +1229,65 @@ class CalculoPontuacaoService:
                 pts_pecas = float(kpi_pecas["pontos_pecas_indiv"])
 
                 pts_total = round(pts_sla + pts_perd + pts_rrc_eq + pts_rrc_ind + pts_pecas, 2)
-                elegivel = bool(pts_total >= 70.0 and total_ch > 0)
+                elegivel = bool(pts_total >= 70.0 and total_ch > 0 and tipo_contrato != "temporario")
                 motivo = None
-                if total_ch == 0:
+                if tipo_contrato == "temporario":
+                    motivo = "Contrato Temporário (inelegível)"
+                elif total_ch == 0:
                     motivo = "Sem atendimentos no período"
                 elif pts_total < 70.0:
                     motivo = "Pontuação abaixo da nota de corte (70 pts)"
+
+                # Premiação integral por faixa
+                premio_integral = 0.0
+                faixa_label = "Inelegível"
+                if elegivel:
+                    if pts_total >= 90.0:
+                        premio_integral = 300.0
+                        faixa_label = "1º Prêmio (R$ 300)"
+                    elif pts_total >= 80.0:
+                        premio_integral = 200.0
+                        faixa_label = "2º Prêmio (R$ 200)"
+                    elif pts_total >= 70.0:
+                        premio_integral = 100.0
+                        faixa_label = "3º Prêmio (R$ 100)"
+
+                # Cálculo proporcional de férias por dias corridos no ciclo vigente
+                fator_prop = 1.0
+                premio_calc = premio_integral
+                justificativa = None
+                ferias_win = ferias_por_colab.get(tec_id)
+                if not ferias_win and tec.get("data_inicio_ferias") and tec.get("data_fim_ferias"):
+                    ferias_win = (tec["data_inicio_ferias"], tec["data_fim_ferias"])
+
+                if ferias_win and ferias_win[0] and ferias_win[1]:
+                    ini_ov = max(ferias_win[0], mes_ini_date)
+                    fim_ov = min(ferias_win[1], mes_fim_date)
+                    if ini_ov <= fim_ov:
+                        dias_ferias = (fim_ov - ini_ov).days + 1
+                        dias_trab = max(0, ultimo_dia_mes - dias_ferias)
+                        fator_prop = round(dias_trab / float(ultimo_dia_mes), 4)
+                        if elegivel:
+                            if dias_trab == 0:
+                                elegivel = False
+                                premio_calc = 0.0
+                                motivo = "Férias durante 100% do ciclo vigente"
+                                justificativa = f"Férias integrais ({ini_ov.strftime('%d/%m/%Y')} a {fim_ov.strftime('%d/%m/%Y')}): 0/{ultimo_dia_mes} dias trabalhados."
+                            else:
+                                premio_calc = round(premio_integral * dias_trab / float(ultimo_dia_mes), 2)
+                                pct_trab = (dias_trab / float(ultimo_dia_mes)) * 100.0
+                                justificativa = (
+                                    f"Férias {ini_ov.strftime('%d/%m/%Y')} a {fim_ov.strftime('%d/%m/%Y')} ({dias_ferias}d): "
+                                    f"{dias_trab}/{ultimo_dia_mes} dias trabalhados ({pct_trab:.1f}%) sobre {faixa_label} = {_fmt_brl(premio_calc)}"
+                                )
+                        else:
+                            justificativa = (
+                                f"Férias {ini_ov.strftime('%d/%m/%Y')} a {fim_ov.strftime('%d/%m/%Y')} ({dias_ferias}d; "
+                                f"{dias_trab}/{ultimo_dia_mes} dias trabalhados). {motivo or ''}".strip()
+                            )
+
+                if status_colab == "Emprestado" and elegivel and not justificativa:
+                    justificativa = f"Técnico emprestado na base {ct_cod} (KPIs individuais totais + KPI equipe de atendimento)."
 
                 records_to_insert.append((
                     tec_id,
@@ -1136,16 +1309,21 @@ class CalculoPontuacaoService:
                     pts_rrc_eq,
                     fonte_rrc_denominador,
                     fonte_reincidencia,
-                    fonte_pecas
+                    fonte_pecas,
+                    premio_integral,
+                    premio_calc,
+                    fator_prop,
+                    justificativa
                 ))
 
             # 5. Persistência em Lote
-            # Limpa apurações de colaboradores não elegíveis (status diferente de Ativo e Emprestado)
+            # Remove apenas inativos/afastados ou em férias sem nenhum atendimento
             cur.execute("""
                 DELETE FROM tb_apuracao_mensal 
                 WHERE mes_ano = %s 
                   AND id_tecnico IN (
-                      SELECT id_colaborador FROM tb_colaborador WHERE status_colaborador NOT IN ('Ativo', 'Emprestado')
+                      SELECT id_colaborador FROM tb_colaborador
+                      WHERE status_colaborador NOT IN ('Ativo', 'Emprestado', 'Férias')
                   );
             """, (mes_ano_ref,))
 
@@ -1160,9 +1338,10 @@ class CalculoPontuacaoService:
                         data_calculo, total_chamados,
                         atingimento_perdidos, pontos_perdidos,
                         atingimento_reincidencia_equipe, pontos_reincidencia_equipe,
-                        fonte_rrc_denominador, fonte_reincidencia, fonte_pecas
+                        fonte_rrc_denominador, fonte_reincidencia, fonte_pecas,
+                        premio_integral, premio_calculado, fator_proporcional, justificativa_premio
                     ) VALUES (
-                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
                     )
                     ON CONFLICT (id_tecnico, mes_ano) DO UPDATE SET
                         atingimento_sla = EXCLUDED.atingimento_sla,
@@ -1182,7 +1361,11 @@ class CalculoPontuacaoService:
                         pontos_reincidencia_equipe = EXCLUDED.pontos_reincidencia_equipe,
                         fonte_rrc_denominador = EXCLUDED.fonte_rrc_denominador,
                         fonte_reincidencia = EXCLUDED.fonte_reincidencia,
-                        fonte_pecas = EXCLUDED.fonte_pecas;
+                        fonte_pecas = EXCLUDED.fonte_pecas,
+                        premio_integral = EXCLUDED.premio_integral,
+                        premio_calculado = EXCLUDED.premio_calculado,
+                        fator_proporcional = EXCLUDED.fator_proporcional,
+                        justificativa_premio = EXCLUDED.justificativa_premio;
                 """, records_to_insert)
                 conn.commit()
 
@@ -1245,24 +1428,27 @@ class CalculoPontuacaoService:
 
             cur.execute("""
                 SELECT 
-                    id_tecnico,
-                    AVG(atingimento_sla) AS media_sla,
-                    AVG(pontos_sla) AS media_pontos_sla,
-                    AVG(atingimento_perdidos) AS media_perdidos,
-                    AVG(pontos_perdidos) AS media_pontos_perdidos,
-                    AVG(atingimento_reincidencia_equipe) AS media_rrc_eq,
-                    AVG(pontos_reincidencia_equipe) AS media_pontos_rrc_eq,
-                    AVG(atingimento_reincidencia) AS media_rrc_ind,
-                    AVG(pontos_reincidencia) AS media_pontos_rrc_ind,
-                    AVG(atingimento_pecas) AS media_pecas,
-                    AVG(pontos_pecas) AS media_pontos_pecas,
-                    AVG(pontuacao_total) AS media_pontuacao_total,
-                    SUM(total_chamados) AS total_chamados_campanha
+                    a.id_tecnico,
+                    COALESCE(c.tipo_contrato, 'proprio') AS tipo_contrato,
+                    AVG(a.atingimento_sla) AS media_sla,
+                    AVG(a.pontos_sla) AS media_pontos_sla,
+                    AVG(a.atingimento_perdidos) AS media_perdidos,
+                    AVG(a.pontos_perdidos) AS media_pontos_perdidos,
+                    AVG(a.atingimento_reincidencia_equipe) AS media_rrc_eq,
+                    AVG(a.pontos_reincidencia_equipe) AS media_pontos_rrc_eq,
+                    AVG(a.atingimento_reincidencia) AS media_rrc_ind,
+                    AVG(a.pontos_reincidencia) AS media_pontos_rrc_ind,
+                    AVG(a.atingimento_pecas) AS media_pecas,
+                    AVG(a.pontos_pecas) AS media_pontos_pecas,
+                    AVG(a.pontuacao_total) AS media_pontuacao_total,
+                    SUM(a.total_chamados) AS total_chamados_campanha,
+                    AVG(COALESCE(a.fator_proporcional, 1.0)) AS media_fator,
+                    STRING_AGG(a.justificativa_premio, ' | ') FILTER (WHERE a.justificativa_premio IS NOT NULL) AS justificativas
                 FROM tb_apuracao_mensal a
                 JOIN tb_colaborador c ON a.id_tecnico = c.id_colaborador
                 WHERE a.mes_ano = ANY(%s)
-                  AND c.status_colaborador IN ('Ativo', 'Emprestado')
-                GROUP BY a.id_tecnico;
+                  AND c.status_colaborador IN ('Ativo', 'Emprestado', 'Férias')
+                GROUP BY a.id_tecnico, COALESCE(c.tipo_contrato, 'proprio');
             """, (meses_com_dados,))
             medias = cur.fetchall()
 
@@ -1270,12 +1456,26 @@ class CalculoPontuacaoService:
             for m in medias:
                 pts_tot = round(float(m["media_pontuacao_total"] or 0.0), 2)
                 total_ch = int(m["total_chamados_campanha"] or 0)
-                status_elegibilidade = bool(pts_tot >= 70.0 and total_ch > 0)
+                is_temp = str(m.get("tipo_contrato") or "proprio").lower() == "temporario"
+                fator_m = round(float(m.get("media_fator") or 1.0), 4)
+                status_elegibilidade = bool(pts_tot >= 70.0 and total_ch > 0 and not is_temp and fator_m > 0)
                 motivo = None
-                if total_ch == 0:
+                if is_temp:
+                    motivo = "Contrato Temporário (inelegível)"
+                elif total_ch == 0:
                     motivo = "Sem atendimentos na campanha"
                 elif pts_tot < 70.0:
                     motivo = "Pontuação abaixo da nota de corte (70 pts)"
+
+                premio_int_m = 0.0
+                if status_elegibilidade:
+                    if pts_tot >= 90.0:
+                        premio_int_m = 300.0
+                    elif pts_tot >= 80.0:
+                        premio_int_m = 200.0
+                    elif pts_tot >= 70.0:
+                        premio_int_m = 100.0
+                premio_calc_m = round(premio_int_m * fator_m, 2) if status_elegibilidade else 0.0
 
                 records_consolidado.append((
                     m["id_tecnico"],
@@ -1294,14 +1494,18 @@ class CalculoPontuacaoService:
                     round(float(m["media_perdidos"] or 0.0), 4),
                     round(float(m["media_pontos_perdidos"] or 0.0), 2),
                     round(float(m["media_rrc_eq"] or 0.0), 4),
-                    round(float(m["media_pontos_rrc_eq"] or 0.0), 2)
+                    round(float(m["media_pontos_rrc_eq"] or 0.0), 2),
+                    premio_int_m,
+                    premio_calc_m,
+                    fator_m,
+                    m.get("justificativas")
                 ))
 
             cur.execute("""
                 DELETE FROM tb_apuracao_mensal 
                 WHERE mes_ano = %s 
                   AND id_tecnico IN (
-                      SELECT id_colaborador FROM tb_colaborador WHERE status_colaborador NOT IN ('Ativo', 'Emprestado')
+                      SELECT id_colaborador FROM tb_colaborador WHERE status_colaborador NOT IN ('Ativo', 'Emprestado', 'Férias')
                   );
             """, (dt_fim,))
 
@@ -1314,9 +1518,10 @@ class CalculoPontuacaoService:
                     pontuacao_total, status_elegibilidade, motivo_inelegibilidade,
                     data_calculo, total_chamados,
                     atingimento_perdidos, pontos_perdidos,
-                    atingimento_reincidencia_equipe, pontos_reincidencia_equipe
+                    atingimento_reincidencia_equipe, pontos_reincidencia_equipe,
+                    premio_integral, premio_calculado, fator_proporcional, justificativa_premio
                 ) VALUES (
-                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
                 )
                 ON CONFLICT (id_tecnico, mes_ano) DO UPDATE SET
                     atingimento_sla = EXCLUDED.atingimento_sla,
@@ -1333,7 +1538,11 @@ class CalculoPontuacaoService:
                     atingimento_perdidos = EXCLUDED.atingimento_perdidos,
                     pontos_perdidos = EXCLUDED.pontos_perdidos,
                     atingimento_reincidencia_equipe = EXCLUDED.atingimento_reincidencia_equipe,
-                    pontos_reincidencia_equipe = EXCLUDED.pontos_reincidencia_equipe;
+                    pontos_reincidencia_equipe = EXCLUDED.pontos_reincidencia_equipe,
+                    premio_integral = EXCLUDED.premio_integral,
+                    premio_calculado = EXCLUDED.premio_calculado,
+                    fator_proporcional = EXCLUDED.fator_proporcional,
+                    justificativa_premio = EXCLUDED.justificativa_premio;
             """, records_consolidado)
             conn.commit()
         conn.close()

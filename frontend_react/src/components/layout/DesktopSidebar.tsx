@@ -5,7 +5,6 @@ import {
   Trophy,
   Users,
   Settings,
-  User,
   Sun,
   Moon,
   LogOut,
@@ -233,20 +232,6 @@ export const DesktopSidebar: React.FC = () => {
             )}
           </div>
 
-          {/* Ranking (Somente Supervisores, Moderadores e Administradores) */}
-          {isGestor && (
-            <button
-              onClick={() => navigate('/ranking')}
-              className={`w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/ranking'
-                ? 'bg-primary/15 text-primary border border-primary/30 shadow-sm shadow-primary/10'
-                : 'text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover'
-                }`}
-            >
-              <Trophy size={18} className={location.pathname === '/ranking' ? 'text-primary' : 'text-light-text-muted dark:text-text-muted'} />
-              <span>Ranking</span>
-            </button>
-          )}
-
           {/* Supervisão (Preservada integralmente para Moderadores e Coordenadores; unificada no Dashboard para Supervisor ADMINISTRADOR) */}
           {(isAdmin || isModerador || isSupervisor) && !isSupervisorAdmin && (
             <button
@@ -258,6 +243,20 @@ export const DesktopSidebar: React.FC = () => {
             >
               <Users size={18} className={location.pathname === '/supervisao' ? 'text-primary' : 'text-light-text-muted dark:text-text-muted'} />
               <span>Supervisão</span>
+            </button>
+          )}
+
+          {/* Ranking (Somente Supervisores, Moderadores e Administradores) */}
+          {isGestor && (
+            <button
+              onClick={() => navigate('/ranking')}
+              className={`w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/ranking'
+                ? 'bg-primary/15 text-primary border border-primary/30 shadow-sm shadow-primary/10'
+                : 'text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover'
+                }`}
+            >
+              <Trophy size={18} className={location.pathname === '/ranking' ? 'text-primary' : 'text-light-text-muted dark:text-text-muted'} />
+              <span>Ranking</span>
             </button>
           )}
 
@@ -274,16 +273,6 @@ export const DesktopSidebar: React.FC = () => {
               <span>Configurações</span>
             </button>
           )}
-
-          {/* Central de Ajuda & Regras */}
-          <button
-            onClick={() => openHelpCenter('regras')}
-            className="w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover"
-            title="Manual de Regras, FAQ e Suporte"
-          >
-            <HelpCircle size={18} className="text-light-text-muted dark:text-text-muted" />
-            <span>Central de Ajuda</span>
-          </button>
 
           {/* Notificações / Alertas */}
           <button
@@ -302,16 +291,14 @@ export const DesktopSidebar: React.FC = () => {
             )}
           </button>
 
-          {/* Perfil */}
+          {/* Central de Ajuda & Regras */}
           <button
-            onClick={() => navigate('/profile')}
-            className={`w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/profile'
-              ? 'bg-primary/15 text-primary border border-primary/30 shadow-sm shadow-primary/10'
-              : 'text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover'
-              }`}
+            onClick={() => openHelpCenter('regras')}
+            className="w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover"
+            title="Manual de Regras, FAQ e Suporte"
           >
-            <User size={18} className={location.pathname === '/profile' ? 'text-primary' : 'text-light-text-muted dark:text-text-muted'} />
-            <span>Perfil</span>
+            <HelpCircle size={18} className="text-light-text-muted dark:text-text-muted" />
+            <span>Central de Ajuda</span>
           </button>
         </nav>
       </div>

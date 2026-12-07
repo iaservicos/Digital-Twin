@@ -158,6 +158,63 @@ def obter_contexto_supervisor(cur, current_user: Dict[str, Any]) -> Tuple[bool, 
 
     return True, sup_id, sorted(list(bases_set))
 
+def _resolve_password_input(raw_input: Optional[str]) -> Tuple[str, bool]:
+    """Resolve senha informada (customizada validada ou padrão do sistema). Retorna (senha_hash, is_custom)."""
+    candidate = (raw_input or "").strip()
+    if candidate:
+        if SENHA_PADRAO_SISTEMA and candidate.lower() == SENHA_PADRAO_SISTEMA.lower():
+            candidate = SENHA_PADRAO_SISTEMA
+        else:
+            validate_password_complexity(candidate)
+        return hash_password(candidate), True
+    return hash_password(SENHA_PADRAO_SISTEMA), False
+
+
+def _validar_escopo_supervisor_tecnico(
+    cur,
+    current_user: Dict[str, Any],
+    id_tecnico: int,
+    target_role: str,
+) -> Tuple[bool, Optional[int], List[str], bool]:
+    """
+    Valida se o usuário autenticado pode gerenciar o colaborador alvo.
+    Bloqueia PADRAO; para não-Moderadores, restringe a alvo PADRAO e (para Supervisor) à sua supervisão.
+    Retorna (is_sup, sup_id, sup_bases, is_mod_actor).
+    """
+    user_role = (current_user.get("role") or "").upper()
+    is_mod_actor = _is_moderator_role(user_role)
+    is_sup, sup_id, sup_bases = obter_contexto_supervisor(cur, current_user)
+
+    if user_role in ("PADRAO", "ROLE_PADRAO") or (not is_mod_actor and is_sup and not sup_id):
+        raise HTTPException(
+            status_code=403,
+            detail="Acesso não autorizado para gerenciar colaboradores."
+        )
+
+    if not is_mod_actor:
+        if (target_role or "PADRAO").strip().upper() in ("MODERADOR", "ROLE_MODERADOR", "SUPER_ADMIN", "ADMINISTRADOR", "ADMIN"):
+            raise HTTPException(
+                status_code=403,
+                detail="Operação não permitida: Supervisores não podem alterar contas com perfil de Moderador ou Administrador."
+            )
+        if is_sup:
+            cur.execute("""
+                SELECT id_tecnico
+                FROM tb_tecnico
+                WHERE id_tecnico = %s AND (
+                    id_supervisor = %s
+                    OR id_supervisor_emprestimo = %s
+                );
+            """, (id_tecnico, sup_id, sup_id))
+            if not cur.fetchone():
+                raise HTTPException(
+                    status_code=403,
+                    detail="Acesso não autorizado: Este colaborador não pertence à sua supervisão."
+                )
+
+    return is_sup, sup_id, sup_bases, is_mod_actor
+
+
 def normalizar_status(raw: Optional[str]) -> str:
     if not raw:
         return "Ativo"
@@ -191,6 +248,9 @@ class TecnicoCreateRequest(BaseModel):
     idSupervisorEmprestimo: Optional[int] = None
     codigoBaseAtpEmprestimo: Optional[str] = None
     ctBases: Optional[List[str]] = []
+    tipoContrato: Optional[str] = None
+    dataInicioFerias: Optional[str] = None
+    dataFimFerias: Optional[str] = None
 
 class TecnicoUpdateRequest(BaseModel):
     nomeCompleto: Optional[str] = None
@@ -209,6 +269,9 @@ class TecnicoUpdateRequest(BaseModel):
     email: Optional[str] = None
     celularCorporativo: Optional[str] = None
     ctBases: Optional[List[str]] = None
+    tipoContrato: Optional[str] = None
+    dataInicioFerias: Optional[str] = None
+    dataFimFerias: Optional[str] = None
 
 class ResetSenhaRequest(BaseModel):
     novaSenha: Optional[str] = None
@@ -234,8 +297,10 @@ def list_tecnicos(
                    t.centro_custo, t.codigo_base_atp,
                    t.id_supervisor_emprestimo, s_emp.nome_completo AS nome_supervisor_emprestimo,
                    t.codigo_base_atp_emprestimo, t.fl_validado,
+                   col_extra.data_inicio_ferias, col_extra.data_fim_ferias,
                    COALESCE((SELECT ARRAY_AGG(tb.ct_codigo) FROM tb_tecnico_base tb WHERE tb.id_tecnico = t.id_tecnico AND EXISTS (SELECT 1 FROM tb_base_atp ba WHERE ba.ct_codigo = tb.ct_codigo AND COALESCE(ba.ativa, true) = true)), '{}') AS ct_bases
             FROM tb_tecnico t
+            LEFT JOIN tb_colaborador col_extra ON col_extra.id_colaborador = t.id_tecnico
             LEFT JOIN tb_supervisor s ON t.id_supervisor = s.id_supervisor
             LEFT JOIN tb_supervisor s_emp ON t.id_supervisor_emprestimo = s_emp.id_supervisor
         """
@@ -255,8 +320,8 @@ def list_tecnicos(
                 conditions.append("UPPER(t.matricula) = %s")
                 params.append((current_user.get("sub") or "").upper())
         elif idSupervisor:
-            conditions.append("t.id_supervisor = %s")
-            params.append(idSupervisor)
+            conditions.append("(t.id_supervisor = %s OR t.id_supervisor_emprestimo = %s)")
+            params.extend([idSupervisor, idSupervisor])
 
         if codigoBaseAtp:
             conditions.append("(t.codigo_base_atp = %s OR t.codigo_base_atp_emprestimo = %s)")
@@ -315,6 +380,8 @@ def list_tecnicos(
                 "codigoBaseAtpEmprestimo": r.get("codigo_base_atp_emprestimo"),
                 "isPrimeiroAcesso": r.get("is_primeiro_acesso"),
                 "flValidado": bool(r.get("fl_validado")),
+                "dataInicioFerias": r["data_inicio_ferias"].isoformat() if r.get("data_inicio_ferias") else None,
+                "dataFimFerias": r["data_fim_ferias"].isoformat() if r.get("data_fim_ferias") else None,
                 "ctBases": r.get("ct_bases") or []
             }
             for r in rows
@@ -359,23 +426,12 @@ def create_tecnico(request: TecnicoCreateRequest, current_user: Dict[str, Any] =
                         status_code=403,
                         detail=f"Operação não permitida: Você só pode cadastrar técnicos em sua própria base ATP. Suas bases autorizadas: {', '.join(sup_bases)}."
                     )
-                # Supervisor não pode definir senha: sem exceção, recebe a senha padrão do sistema
-                raw_senha = SENHA_PADRAO_SISTEMA
+                senha_hash, _ = _resolve_password_input(request.senha)
             else:
                 id_sup = request.idSupervisor
                 if not id_sup and current_user.get("id_supervisor"):
                     id_sup = current_user.get("id_supervisor")
-                    
-                if request.senha and request.senha.strip():
-                    raw_senha = request.senha.strip()
-                    if SENHA_PADRAO_SISTEMA and raw_senha.lower() == SENHA_PADRAO_SISTEMA.lower():
-                        raw_senha = SENHA_PADRAO_SISTEMA
-                    else:
-                        validate_password_complexity(raw_senha)
-                else:
-                    raw_senha = SENHA_PADRAO_SISTEMA
-                    
-            senha_hash = hash_password(raw_senha)
+                senha_hash, _ = _resolve_password_input(request.senha)
 
             ativo_val = True if request.ativo is None else request.ativo
             status_colab = normalizar_status(request.statusColaborador or ("Ativo" if ativo_val else "Inativo"))
@@ -458,6 +514,29 @@ def create_tecnico(request: TecnicoCreateRequest, current_user: Dict[str, Any] =
                             ON CONFLICT (id_colaborador, ct_codigo) DO NOTHING;
                         """, (id_tec, ct))
 
+            tc_create = (request.tipoContrato or "proprio").strip().lower()
+            if tc_create not in ("proprio", "temporario"):
+                tc_create = "proprio"
+            d_f_ini = date.fromisoformat(request.dataInicioFerias.strip()[:10]) if (request.dataInicioFerias and request.dataInicioFerias.strip()) else None
+            d_f_fim = date.fromisoformat(request.dataFimFerias.strip()[:10]) if (request.dataFimFerias and request.dataFimFerias.strip()) else None
+            cur.execute(
+                """
+                UPDATE tb_colaborador
+                SET tipo_contrato = %s, data_inicio_ferias = %s, data_fim_ferias = %s
+                WHERE id_colaborador = %s;
+                """,
+                (tc_create, d_f_ini, d_f_fim, id_tec),
+            )
+            if d_f_ini and d_f_fim and d_f_ini <= d_f_fim:
+                actor_c = current_user.get("matricula") or None
+                cur.execute(
+                    """
+                    INSERT INTO tb_colaborador_ferias (id_colaborador, data_inicio, data_fim, observacao, criado_por, ativo)
+                    VALUES (%s, %s, %s, %s, %s, TRUE);
+                    """,
+                    (id_tec, d_f_ini, d_f_fim, "Cadastro inicial de colaborador", actor_c),
+                )
+
             return {"idTecnico": id_tec, "message": "Colaborador cadastrado com sucesso."}
     except HTTPException:
         raise
@@ -530,21 +609,11 @@ def _sync_usuario_perfil(
 
 @router.put("/tecnicos/{id_tecnico}")
 def update_tecnico(id_tecnico: int, request: TecnicoUpdateRequest, current_user: Dict[str, Any] = Depends(get_current_user)):
-    user_role = current_user.get("role", "").upper()
-    is_mod_actor = _is_moderator_role(user_role)
-
     try:
         with get_db_cursor(commit=True) as cur:
-            is_sup, sup_id, _sup_bases = obter_contexto_supervisor(cur, current_user)
-            if user_role in ("PADRAO", "ROLE_PADRAO") or (not is_mod_actor and is_sup and not sup_id):
-                raise HTTPException(
-                    status_code=403,
-                    detail="Acesso não autorizado para alterar colaboradores."
-                )
-
             cur.execute("""
                 SELECT t.id_tecnico, t.matricula, t.role, t.nome_completo, t.primeiro_nome, t.sobrenome,
-                       t.email, t.ativo, t.status_colaborador, t.id_usuario, t.cargo
+                       t.email, t.ativo, t.status_colaborador, t.id_usuario, t.cargo, t.codigo_base_atp
                 FROM tb_tecnico t
                 WHERE t.id_tecnico = %s;
             """, (id_tecnico,))
@@ -554,29 +623,11 @@ def update_tecnico(id_tecnico: int, request: TecnicoUpdateRequest, current_user:
 
             curr_mat = str(tec_rec.get("matricula") or "").strip()
             curr_role = str(tec_rec.get("role") or "PADRAO").strip().upper()
+            is_sup, _sup_id, sup_bases, is_mod_actor = _validar_escopo_supervisor_tecnico(
+                cur, current_user, id_tecnico, curr_role
+            )
             actor_mat = str(current_user.get("sub") or "").strip().upper()
             is_self = bool(actor_mat and curr_mat.upper() == actor_mat)
-
-            if is_sup and not is_mod_actor:
-                # Validação estrita de titularidade: o técnico pertence à supervisão deste supervisor?
-                cur.execute("""
-                    SELECT id_tecnico
-                    FROM tb_tecnico
-                    WHERE id_tecnico = %s AND (
-                        id_supervisor = %s
-                        OR id_supervisor_emprestimo = %s
-                    );
-                """, (id_tecnico, sup_id, sup_id))
-                if not cur.fetchone():
-                    raise HTTPException(
-                        status_code=403,
-                        detail="Acesso não autorizado: Este colaborador não pertence à sua supervisão."
-                    )
-                if curr_role in ("MODERADOR", "ADMINISTRADOR", "ADMIN"):
-                    raise HTTPException(
-                        status_code=403,
-                        detail="Operação não permitida: Supervisores não podem alterar contas com perfil de Moderador ou Administrador."
-                    )
 
             # Proteção contra auto-bloqueio ou remoção do último moderador ativo
             inativando = (request.statusColaborador in ("Inativo", "Afastado")) or (request.ativo is False)
@@ -701,10 +752,22 @@ def update_tecnico(id_tecnico: int, request: TecnicoUpdateRequest, current_user:
                 updates.append("centro_custo = %s")
                 params.append(request.centroCusto.strip() if request.centroCusto else None)
 
-            # Apenas Moderadores podem alterar permanentemente a Base ATP de origem
-            if not is_sup and request.codigoBaseAtp is not None:
-                updates.append("codigo_base_atp = %s")
-                params.append(request.codigoBaseAtp.strip() if request.codigoBaseAtp else None)
+            # Moderadores alteram livremente; Supervisores alteram somente para suas bases autorizadas
+            base_atual = (tec_rec.get("codigo_base_atp") or "").strip() or None
+            if request.codigoBaseAtp is not None:
+                nova_base = request.codigoBaseAtp.strip() or None
+                if is_sup and not is_mod_actor:
+                    if nova_base and nova_base != base_atual:
+                        if not sup_bases or nova_base not in sup_bases:
+                            raise HTTPException(
+                                status_code=403,
+                                detail=f"Operação não permitida: Você só pode vincular técnicos às suas próprias bases ATP ({', '.join(sup_bases)})."
+                            )
+                        updates.append("codigo_base_atp = %s")
+                        params.append(nova_base)
+                else:
+                    updates.append("codigo_base_atp = %s")
+                    params.append(nova_base)
 
             if request.email is not None:
                 updates.append("email = %s")
@@ -718,6 +781,46 @@ def update_tecnico(id_tecnico: int, request: TecnicoUpdateRequest, current_user:
                 sql = " ".join(["UPDATE tb_tecnico SET", ", ".join(updates), "WHERE id_tecnico = %s;"])
                 params.append(id_tecnico)
                 cur.execute(sql, tuple(params))
+
+            # Atualiza tipo_contrato e janela de férias diretamente na tabela base tb_colaborador + histórico tb_colaborador_ferias
+            col_updates = []
+            col_params: List[Any] = []
+            if request.tipoContrato is not None and request.tipoContrato.strip():
+                tc_val = request.tipoContrato.strip().lower()
+                if tc_val in ("proprio", "temporario"):
+                    col_updates.append("tipo_contrato = %s")
+                    col_params.append(tc_val)
+
+            d_ferias_ini = None
+            d_ferias_fim = None
+            if request.dataInicioFerias is not None:
+                d_ferias_ini = date.fromisoformat(request.dataInicioFerias.strip()[:10]) if request.dataInicioFerias.strip() else None
+                col_updates.append("data_inicio_ferias = %s")
+                col_params.append(d_ferias_ini)
+            if request.dataFimFerias is not None:
+                d_ferias_fim = date.fromisoformat(request.dataFimFerias.strip()[:10]) if request.dataFimFerias.strip() else None
+                col_updates.append("data_fim_ferias = %s")
+                col_params.append(d_ferias_fim)
+
+            if col_updates:
+                col_params.append(id_tecnico)
+                cur.execute(f"UPDATE tb_colaborador SET {', '.join(col_updates)} WHERE id_colaborador = %s;", tuple(col_params))
+
+            if d_ferias_ini and d_ferias_fim and d_ferias_ini <= d_ferias_fim:
+                cur.execute(
+                    """
+                    UPDATE tb_colaborador_ferias SET ativo = FALSE, updated_at = NOW()
+                    WHERE id_colaborador = %s AND ativo = TRUE AND data_inicio <= %s AND data_fim >= %s;
+                    """,
+                    (id_tecnico, d_ferias_fim, d_ferias_ini),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO tb_colaborador_ferias (id_colaborador, data_inicio, data_fim, observacao, criado_por, ativo)
+                    VALUES (%s, %s, %s, %s, %s, TRUE);
+                    """,
+                    (id_tecnico, d_ferias_ini, d_ferias_fim, "Cadastro via Gestão de Técnicos", actor_mat or None),
+                )
 
             # Sincroniza explicitamente perfil_acesso, nivel_organizacional e matrícula em tb_usuario
             cur.execute("""
@@ -741,14 +844,9 @@ def update_tecnico(id_tecnico: int, request: TecnicoUpdateRequest, current_user:
                 )
 
             # Preserva e sincroniza a base principal de lotação em tb_colaborador_base
-            base_principal = None
-            if not is_sup and request.codigoBaseAtp is not None:
-                base_principal = request.codigoBaseAtp.strip() if request.codigoBaseAtp else None
-            else:
-                cur.execute("SELECT codigo_base_atp FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
-                b_row = cur.fetchone()
-                if b_row and b_row.get("codigo_base_atp"):
-                    base_principal = b_row["codigo_base_atp"]
+            cur.execute("SELECT codigo_base_atp FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
+            b_row = cur.fetchone()
+            base_principal = b_row["codigo_base_atp"].strip() if (b_row and b_row.get("codigo_base_atp")) else None
 
             if request.ctBases is not None:
                 cur.execute("DELETE FROM tb_colaborador_base WHERE id_colaborador = %s;", (id_tecnico,))
@@ -856,36 +954,30 @@ def delete_tecnico(id_tecnico: int, current_user: Dict[str, Any] = Depends(get_c
 
 @router.put("/tecnicos/{id_tecnico}/reset-senha")
 def reset_senha(id_tecnico: int, request: Optional[ResetSenhaRequest] = None, current_user: Dict[str, Any] = Depends(get_current_user)):
-    user_role = current_user.get("role", "").upper()
-    if user_role != "MODERADOR":
-        raise HTTPException(
-            status_code=403,
-            detail="Operação não permitida: Supervisores não possuem permissão para redefinir senhas de colaboradores."
-        )
     with get_db_cursor(commit=True) as cur:
-        cur.execute("SELECT matricula FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
+        cur.execute("SELECT matricula, role, id_usuario FROM tb_tecnico WHERE id_tecnico = %s;", (id_tecnico,))
         t = cur.fetchone()
         if not t:
             raise HTTPException(status_code=404, detail="Técnico não encontrado.")
-        
-        if request and request.novaSenha and request.novaSenha.strip():
-            nova_senha = request.novaSenha.strip()
-            if SENHA_PADRAO_SISTEMA and nova_senha.lower() == SENHA_PADRAO_SISTEMA.lower():
-                nova_senha = SENHA_PADRAO_SISTEMA
-            else:
-                validate_password_complexity(nova_senha)
-            senha_hash = hash_password(nova_senha)
-            msg = "Senha redefinida com sucesso."
-        else:
-            senha_hash = hash_password(SENHA_PADRAO_SISTEMA)
-            msg = "Senha resetada para a senha padrão de primeiro acesso com sucesso."
+
+        target_role = str(t.get("role") or "PADRAO").strip().upper()
+        _validar_escopo_supervisor_tecnico(cur, current_user, id_tecnico, target_role)
+
+        senha_hash, is_custom = _resolve_password_input(request.novaSenha if request else None)
+        msg = "Senha redefinida com sucesso." if is_custom else "Senha resetada para a senha padrão de primeiro acesso com sucesso."
 
         cur.execute("UPDATE tb_tecnico SET senha = %s, is_primeiro_acesso = true WHERE id_tecnico = %s;", (senha_hash, id_tecnico))
-        
+
         # Sincronização automática com tb_usuario e tb_supervisor
-        cur.execute("UPDATE tb_usuario SET senha_hash = %s, is_primeiro_acesso = true WHERE UPPER(matricula) = %s;", (senha_hash, t["matricula"].upper()))
-        cur.execute("UPDATE tb_supervisor SET senha = %s, is_primeiro_acesso = true WHERE UPPER(matricula) = %s;", (senha_hash, t["matricula"].upper()))
-        
+        mat_upper = str(t.get("matricula") or "").strip().upper()
+        id_usr = t.get("id_usuario")
+        if id_usr:
+            cur.execute("UPDATE tb_usuario SET senha_hash = %s, is_primeiro_acesso = true WHERE id_usuario = %s;", (senha_hash, id_usr))
+        elif mat_upper:
+            cur.execute("UPDATE tb_usuario SET senha_hash = %s, is_primeiro_acesso = true WHERE UPPER(TRIM(matricula)) = %s;", (senha_hash, mat_upper))
+        if mat_upper:
+            cur.execute("UPDATE tb_supervisor SET senha = %s, is_primeiro_acesso = true WHERE UPPER(TRIM(matricula)) = %s;", (senha_hash, mat_upper))
+
         return {"message": msg}
 
 @router.get("/supervisores")

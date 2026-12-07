@@ -11,8 +11,14 @@ import ProfileScreen from '../screens/ProfileScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import AdminDashboardScreen from '../screens/AdminDashboardScreen';
 import SupervisorDashboardScreen from '../screens/SupervisorDashboardScreen';
+import ModeratorAccessDashboardScreen from '../screens/ModeratorAccessDashboardScreen';
 import OnboardingScreen from '../screens/OnboardingScreen';
-import { useAuthStore, isSupervisorAdminUser } from '../store/authStore';
+import {
+  useAuthStore,
+  isSupervisorAdminUser,
+  isModeradorUser,
+  getDefaultRouteForUser,
+} from '../store/authStore';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -42,11 +48,7 @@ const ProtectedRoute = ({ children, allowedRoles, allowFirstAccess = false }: Pr
 
   // Se o usuário já concluiu o primeiro acesso e tenta acessar o onboarding diretamente, redireciona ao painel
   if (!user?.primeiroAcesso && allowFirstAccess) {
-    if (isSupervisorAdminUser(user)) {
-      return <Navigate to="/dashboard" replace />;
-    }
-    const isElevated = user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.role === 'SUPERVISOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador' || user?.cargo === 'Supervisor de Campo';
-    return <Navigate to={isElevated ? "/supervisao" : "/dashboard"} replace />;
+    return <Navigate to={getDefaultRouteForUser(user)} replace />;
   }
 
   // Verifica as roles se `allowedRoles` for fornecido
@@ -73,6 +75,9 @@ const ProtectedRoute = ({ children, allowedRoles, allowFirstAccess = false }: Pr
 
 const DashboardEntry = () => {
   const { user } = useAuthStore();
+  if (isModeradorUser(user)) {
+    return <ModeratorAccessDashboardScreen />;
+  }
   if (isSupervisorAdminUser(user)) {
     return <SupervisorDashboardScreen />;
   }
@@ -94,16 +99,7 @@ const RootRedirect = () => {
     return <Navigate to="/onboarding" replace />;
   }
 
-  if (isSupervisorAdminUser(user)) {
-    return <Navigate to="/dashboard" replace />;
-  }
-
-  const isElevated = user?.role === 'MODERADOR' || user?.role === 'ADMINISTRADOR' || user?.role === 'SUPERVISOR' || user?.cargo === 'Administrador' || user?.cargo === 'Super Administrador' || user?.cargo === 'Supervisor de Campo';
-  
-  if (isElevated) {
-    return <Navigate to="/supervisao" replace />;
-  }
-  return <Navigate to="/dashboard" replace />;
+  return <Navigate to={getDefaultRouteForUser(user)} replace />;
 };
 
 export default function AppRoutes() {

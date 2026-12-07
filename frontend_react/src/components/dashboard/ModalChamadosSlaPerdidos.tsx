@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
+import { toTitleCase } from '../../utils/stringFormatters';
 
 export interface ChamadoSlaPerdido {
   chamado: string;
@@ -417,7 +418,7 @@ export const ModalChamadosSlaPerdidos: React.FC<ModalChamadosSlaPerdidosProps> =
                       <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Técnico</span>
                       <span className="text-light-text-main dark:text-text-main font-semibold flex items-center gap-1 mt-0.5">
                         <User size={13} className="text-light-text-muted dark:text-text-muted shrink-0" />
-                        <span className="truncate">{item.tecnicoNome || 'Não informado'}</span>
+                        <span className="truncate">{item.tecnicoNome ? toTitleCase(item.tecnicoNome) : 'Não informado'}</span>
                       </span>
                     </div>
 

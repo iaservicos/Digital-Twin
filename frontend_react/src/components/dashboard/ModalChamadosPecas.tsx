@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
+import { toTitleCase } from '../../utils/stringFormatters';
 
 export interface PecaAplicadaDTO {
   chamado: string;
@@ -284,7 +285,7 @@ export default function ModalChamadosPecas({
                 </span>
                 {tecnicoNome && (
                   <span className="text-[11px] font-semibold text-light-text-muted dark:text-text-muted">
-                    • {tecnicoNome}
+                    • {toTitleCase(tecnicoNome)}
                   </span>
                 )}
               </div>
@@ -543,7 +544,7 @@ export default function ModalChamadosPecas({
                         <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Técnico Executor</span>
                         <span className="text-light-text-main dark:text-text-main font-semibold flex items-center gap-1 mt-0.5">
                           <User size={13} className="text-light-text-muted dark:text-text-muted shrink-0" />
-                          <span className="truncate">{item.tecnicoNome || 'Não informado'}</span>
+                          <span className="truncate">{item.tecnicoNome ? toTitleCase(item.tecnicoNome) : 'Não informado'}</span>
                         </span>
                       </div>
                     </div>

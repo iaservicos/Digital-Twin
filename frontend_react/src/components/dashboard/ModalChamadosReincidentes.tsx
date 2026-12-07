@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
+import { toTitleCase } from '../../utils/stringFormatters';
 
 export interface ChamadoReincidenteDTO {
   chamadoAnterior: string;
@@ -313,7 +314,7 @@ export default function ModalChamadosReincidentes({
                 )}
                 {tecnicoNome && (
                   <span className="text-[11px] font-semibold text-light-text-muted dark:text-text-muted">
-                    • {tecnicoNome}
+                    • {toTitleCase(tecnicoNome)}
                   </span>
                 )}
               </div>
@@ -542,14 +543,14 @@ export default function ModalChamadosReincidentes({
                         <span className="text-light-text-muted dark:text-text-muted font-medium text-[10px] uppercase">Técnico (1º Atendimento)</span>
                         <span className="text-light-text-main dark:text-text-main font-semibold flex items-center gap-1.5 mt-0.5">
                           <User size={13} className="text-light-text-muted dark:text-text-muted shrink-0" />
-                          <span className="truncate">{item.tecnicoNomeAnterior || 'Não informado'}</span>
+                          <span className="truncate">{item.tecnicoNomeAnterior ? toTitleCase(item.tecnicoNomeAnterior) : 'Não informado'}</span>
                         </span>
                       </div>
                       <div className="p-3 flex flex-col justify-center">
                         <span className="text-light-text-muted dark:text-text-muted font-medium text-[10px] uppercase">Técnico (Reincidência)</span>
                         <span className="font-semibold text-light-text-main dark:text-text-main flex items-center gap-1.5 mt-0.5">
                           <UserCheck size={13} className="text-light-text-muted dark:text-text-muted shrink-0" />
-                          <span className="truncate">{item.tecnicoNomeRrc || 'Não informado'}</span>
+                          <span className="truncate">{item.tecnicoNomeRrc ? toTitleCase(item.tecnicoNomeRrc) : 'Não informado'}</span>
                         </span>
                       </div>
                     </div>

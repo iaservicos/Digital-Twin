@@ -17,11 +17,13 @@ import {
   RefreshCw,
   ShieldAlert,
   ArrowRight,
-  FileSpreadsheet
+  FileSpreadsheet,
+  ShieldCheck
 } from 'lucide-react';
 import { toTitleCase } from '../../utils/stringFormatters';
 import { BentoCard } from '../ui/BentoCard';
 import ModalExportacaoRanking from './ModalExportacaoRanking';
+import { ModalValidacaoSupervisao } from './ModalValidacaoSupervisao';
 
 interface AdminRankingTableProps {
   tecnicosVisiveis: any[];
@@ -54,6 +56,7 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
   const [kpiSort, setKpiSort] = useState<'PONTOS' | 'SLA' | 'PECAS' | 'REINCIDENCIA' | 'PERDAS' | 'PROD'>('PONTOS');
   const [elegibilidadeFilter, setElegibilidadeFilter] = useState<'TODOS' | 'ELEGIVEIS' | 'INELEGIVEIS'>('TODOS');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isValidacaoModalOpen, setIsValidacaoModalOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 15;
 
@@ -167,6 +170,15 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
 
         {/* Ações e Busca Rápida na Tabela */}
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full xl:w-auto">
+          <button
+            onClick={() => setIsValidacaoModalOpen(true)}
+            className="px-3.5 py-2 bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-300 border border-amber-500/35 rounded-full text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shadow-xs whitespace-nowrap"
+            title="Validar pareceres da supervisão, férias proporcionais, contratos temporários e desligados"
+          >
+            <ShieldCheck size={15} />
+            <span>Validar Supervisão</span>
+          </button>
+
           <button
             onClick={() => setIsExportModalOpen(true)}
             className="px-3.5 py-2 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 rounded-full text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shadow-xs whitespace-nowrap"
@@ -506,6 +518,14 @@ export const AdminRankingTable: React.FC<AdminRankingTableProps> = ({
         rankingData={rankingOriginal}
         initialSupervisorId={selectedSupervisor !== 'all' ? selectedSupervisor : undefined}
         initialBaseAtp={selectedEquipe !== 'all' ? selectedEquipe : undefined}
+      />
+
+      {/* Modal Direto de Validação da Supervisão & Férias Proporcionais */}
+      <ModalValidacaoSupervisao
+        isOpen={isValidacaoModalOpen}
+        onClose={() => setIsValidacaoModalOpen(false)}
+        supervisorId={selectedSupervisor !== 'all' ? selectedSupervisor : undefined}
+        baseAtp={selectedEquipe !== 'all' ? selectedEquipe : undefined}
       />
     </>
   );

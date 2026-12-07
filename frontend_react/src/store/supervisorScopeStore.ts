@@ -108,7 +108,7 @@ interface SupervisorScopeState {
   isSidebarExpanded: boolean;
   isBaseMenuOpen: boolean;
   menuAnchorRect: AnchorRect | null;
-  fetchContexto: (force?: boolean) => Promise<void>;
+  fetchContexto: (force?: boolean, idSupervisor?: number | null) => Promise<void>;
   setSelectedBase: (ctCodigo: string | null, cidade?: string | null) => void;
   setSelectedCidade: (cidade: string | null) => void;
   setSidebarExpanded: (expanded: boolean) => void;
@@ -140,22 +140,28 @@ export const useSupervisorScopeStore = create<SupervisorScopeState>((set, get) =
   isBaseMenuOpen: false,
   menuAnchorRect: null,
 
-  fetchContexto: async (force = false) => {
+  fetchContexto: async (force = false, idSupervisor = null) => {
     const { contexto, loadingContexto } = get();
+    const targetId = idSupervisor ?? null;
+    const sameTarget = Boolean(contexto) && (contexto?.idSupervisor ?? null) === targetId;
     if (loadingContexto) return;
-    if (contexto && !force) return;
+    if (contexto && !force && sameTarget) return;
 
     set({ loadingContexto: true });
     try {
-      const res = await api.get('/dashboard/supervisao/contexto');
+      const res = await api.get('/dashboard/supervisao/contexto', {
+        params: targetId ? { idSupervisor: targetId } : undefined,
+      });
       const data: SupervisorContextoData = res.data;
-      const currentBase = get().selectedBase;
+      const isChangingScope =
+        Boolean(contexto) && (contexto?.idSupervisor ?? null) !== (data?.idSupervisor ?? null);
+      const currentBase = isChangingScope ? null : get().selectedBase;
       const validBases = new Set((data?.bases || []).map((b) => b.ctCodigo));
       const nextBase = currentBase && validBases.has(currentBase) ? currentBase : null;
       set({
         contexto: data,
         selectedBase: nextBase,
-        selectedCidade: nextBase === currentBase ? get().selectedCidade : null,
+        selectedCidade: nextBase === currentBase && !isChangingScope ? get().selectedCidade : null,
         loadingContexto: false,
       });
     } catch (err) {

@@ -1,6 +1,7 @@
 import logging
 import re
 import calendar
+import unicodedata
 from typing import Optional, List, Dict, Any, Tuple
 from datetime import date, datetime, timedelta, timezone
 
@@ -638,23 +639,25 @@ def aplicar_escopo_reincidentes(
                 where_conds.append("1=0")
             return
 
-        cur.execute("SELECT nome_completo, matricula FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
+        _, aliases_tec = resolver_nomes_exatos_tecnico(cur, id_tecnico)
+        cur.execute("SELECT matricula FROM tb_colaborador WHERE id_colaborador = %s LIMIT 1;", (id_tecnico,))
         t = cur.fetchone()
-        nome_tec = (t["nome_completo"] if t and t.get("nome_completo") else "").strip()
-        mat_tec = (t["matricula"] if t and t.get("matricula") else "").strip()
-        if mat_tec:
-            where_conds.append("(UPPER(TRIM(r.tecnico_nome_anterior)) = UPPER(TRIM(%s)) OR UPPER(TRIM(r.tecnico_nome_anterior)) = UPPER(TRIM(%s)))")
-            params.extend([nome_tec, mat_tec])
+        mat_tec = normalizar_nome_ascii(t["matricula"]) if (t and t.get("matricula")) else ""
+        chaves_ind = list(aliases_tec)
+        if mat_tec and mat_tec not in chaves_ind:
+            chaves_ind.append(mat_tec)
+        if chaves_ind:
+            where_conds.append(f"{sql_norm_nome_expr('r.tecnico_nome_anterior')} = ANY(%s)")
+            params.append(chaves_ind)
         else:
-            where_conds.append("UPPER(TRIM(r.tecnico_nome_anterior)) = UPPER(TRIM(%s))")
-            params.append(nome_tec)
+            where_conds.append("1=0")
         return
 
     if modo == "individual" and (equipe_val or sup_id):
         if equipe_val:
             cts_polo = resolver_cts_equipe(cur, equipe_val)
             cur.execute("""
-                SELECT nome_completo, matricula
+                SELECT id_tecnico, nome_completo, nome_databricks, matricula
                 FROM tb_tecnico
                 WHERE COALESCE(ativo, true) = true
                   AND COALESCE(status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado')
@@ -662,7 +665,7 @@ def aplicar_escopo_reincidentes(
             """, (cts_polo, cts_polo))
         else:
             cur.execute("""
-                SELECT nome_completo, matricula
+                SELECT id_tecnico, nome_completo, nome_databricks, matricula
                 FROM tb_tecnico
                 WHERE COALESCE(ativo, true) = true
                   AND COALESCE(status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado')
@@ -671,12 +674,21 @@ def aplicar_escopo_reincidentes(
         tec_rows = cur.fetchall()
         chaves = []
         for tr in tec_rows:
-            if tr.get("nome_completo") and tr["nome_completo"].strip():
-                chaves.append(tr["nome_completo"].strip().upper())
+            if tr.get("id_tecnico"):
+                _, al_tr = resolver_nomes_exatos_tecnico(cur, int(tr["id_tecnico"]))
+                for a in al_tr:
+                    if a not in chaves:
+                        chaves.append(a)
+            elif tr.get("nome_completo") and tr["nome_completo"].strip():
+                n_a = normalizar_nome_ascii(tr["nome_completo"])
+                if n_a and n_a not in chaves:
+                    chaves.append(n_a)
             if tr.get("matricula") and tr["matricula"].strip():
-                chaves.append(tr["matricula"].strip().upper())
+                m_a = normalizar_nome_ascii(tr["matricula"])
+                if m_a and m_a not in chaves:
+                    chaves.append(m_a)
         if chaves:
-            where_conds.append("UPPER(TRIM(r.tecnico_nome_anterior)) = ANY(%s)")
+            where_conds.append(f"{sql_norm_nome_expr('r.tecnico_nome_anterior')} = ANY(%s)")
             params.append(chaves)
         else:
             where_conds.append("1=0")
@@ -882,6 +894,11 @@ def obter_contexto_supervisor_detalhado(cur, current_user: Dict[str, Any]) -> Di
             "ctCodigos": [],
         }
 
+    return obter_contexto_supervisor_por_id(cur, int(sup_id))
+
+
+def obter_contexto_supervisor_por_id(cur, sup_id: int) -> Dict[str, Any]:
+    """Resolve contexto completo (bases ATP, torres, cidades, flag sandbox) para um id_supervisor específico."""
     cur.execute(
         """
         SELECT
@@ -1254,6 +1271,289 @@ def gerar_dados_sandbox_teste(
         },
         "cidadesDisponiveis": ["CURITIBA", "PONTA GROSSA"],
     }
+
+
+# ---------------------------------------------------------------------------
+# Helpers de Validação da Supervisão, Férias Proporcionais & Premiação
+# ---------------------------------------------------------------------------
+
+PARECER_VALIDACAO_LABELS = {
+    "OK_DE_ACORDO": "OK - De acordo",
+    "INELEGIVEL_TEMPORARIO": "Inelegível - Temporário",
+    "INELEGIVEL_DESLIGADO": "Inelegível - Desligado",
+    "INELEGIVEL_ADVERTENCIA": "Inelegível - Advertência",
+    "FERIAS_PROPORCIONAL": "Férias - Proporcional",
+}
+
+
+def _fmt_brl_helper(valor: float) -> str:
+    return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def calcular_faixa_premio_por_pontos(pontos_total: float, elegivel_pontos: bool) -> Tuple[float, str]:
+    """Retorna (premio_integral, faixa_label) exclusivamente pela pontuação atingida."""
+    if not elegivel_pontos or pontos_total < 70.0:
+        return 0.0, "Inelegível"
+    if pontos_total >= 90.0:
+        return 300.0, "1º Prêmio (R$ 300)"
+    if pontos_total >= 80.0:
+        return 200.0, "2º Prêmio (R$ 200)"
+    return 100.0, "3º Prêmio (R$ 100)"
+
+
+def carregar_mapas_validacao_e_ferias(
+    cur,
+    data_ref: Optional[date],
+) -> Tuple[Dict[int, Dict[str, Any]], Dict[int, Tuple[date, date]]]:
+    """Carrega pareceres salvos em tb_validacao_supervisao e janelas ativas de tb_colaborador_ferias."""
+    validacoes_map: Dict[int, Dict[str, Any]] = {}
+    ferias_map: Dict[int, Tuple[date, date]] = {}
+    if not data_ref:
+        return validacoes_map, ferias_map
+
+    mes_ini = date(data_ref.year, data_ref.month, 1)
+    _, last_day = calendar.monthrange(data_ref.year, data_ref.month)
+    mes_fim = date(data_ref.year, data_ref.month, last_day)
+
+    cur.execute(
+        """
+        SELECT * FROM public.tb_validacao_supervisao
+        WHERE mes_ano BETWEEN %s AND %s;
+        """,
+        (mes_ini, mes_fim),
+    )
+    for row in cur.fetchall():
+        validacoes_map[int(row["id_tecnico"])] = row
+
+    cur.execute(
+        """
+        SELECT id_colaborador, data_inicio, data_fim
+        FROM public.tb_colaborador_ferias
+        WHERE ativo = TRUE AND data_inicio <= %s AND data_fim >= %s
+        ORDER BY updated_at DESC, id_ferias DESC;
+        """,
+        (mes_fim, mes_ini),
+    )
+    for rf in cur.fetchall():
+        cid = int(rf["id_colaborador"])
+        if cid not in ferias_map:
+            ferias_map[cid] = (rf["data_inicio"], rf["data_fim"])
+
+    return validacoes_map, ferias_map
+
+
+def resolver_validacao_supervisao_premio(
+    data_ref: Optional[date],
+    pontos_total: float,
+    total_chamados: int,
+    status_elegibilidade_base: bool,
+    motivo_base: Optional[str],
+    status_colaborador: Optional[str],
+    ativo: bool = True,
+    tipo_contrato: Optional[str] = "proprio",
+    data_demissao: Optional[date] = None,
+    ferias_win: Optional[Tuple[Optional[date], Optional[date]]] = None,
+    validacao_salva: Optional[Dict[str, Any]] = None,
+    apuracao_row: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Resolve parecer da supervisão, fator proporcional CLT (dias corridos), valor e justificativa."""
+    ref = data_ref or agora_brasilia().date()
+    _, dias_mes = calendar.monthrange(ref.year, ref.month)
+    mes_ini = date(ref.year, ref.month, 1)
+    mes_fim = date(ref.year, ref.month, dias_mes)
+
+    elegivel_score = bool(status_elegibilidade_base and total_chamados > 0 and pontos_total >= 70.0)
+    # Permite exibir a faixa atingida por nota mesmo quando bloqueado por contrato/desligamento/advertência (como no modelo BI)
+    atingiu_nota_corte = bool(total_chamados > 0 and pontos_total >= 70.0)
+    premio_integral, faixa_premio = calcular_faixa_premio_por_pontos(pontos_total, atingiu_nota_corte)
+
+    status_up = (status_colaborador or "Ativo").strip().lower()
+    contrato_low = (tipo_contrato or "proprio").strip().lower()
+
+    # Janela efetiva de férias (prioriza validação explícita -> tabela tb_colaborador_ferias / colunas colaborador)
+    f_ini = None
+    f_fim = None
+    if validacao_salva and validacao_salva.get("ferias_inicio") and validacao_salva.get("ferias_fim"):
+        f_ini = validacao_salva["ferias_inicio"]
+        f_fim = validacao_salva["ferias_fim"]
+    elif ferias_win and ferias_win[0] and ferias_win[1]:
+        f_ini, f_fim = ferias_win[0], ferias_win[1]
+
+    if validacao_salva:
+        parecer = (validacao_salva.get("parecer") or "OK_DE_ACORDO").strip().upper()
+        pagavel = bool(validacao_salva.get("pagavel", parecer in ("OK_DE_ACORDO", "FERIAS_PROPORCIONAL")))
+    else:
+        tem_janela_ferias = bool(f_ini and f_fim and f_ini <= mes_fim and f_fim >= mes_ini)
+        em_ferias_status = status_up in ("férias", "ferias")
+        if contrato_low == "temporario":
+            parecer = "INELEGIVEL_TEMPORARIO"
+            pagavel = False
+        elif (
+            status_up in ("inativo", "desligado")
+            or (data_demissao is not None)
+            or ((not ativo) and not em_ferias_status and not tem_janela_ferias and status_up != "emprestado")
+        ):
+            parecer = "INELEGIVEL_DESLIGADO"
+            pagavel = False
+        elif tem_janela_ferias or em_ferias_status:
+            parecer = "FERIAS_PROPORCIONAL"
+            pagavel = bool(elegivel_score)
+        else:
+            parecer = "OK_DE_ACORDO"
+            pagavel = bool(elegivel_score)
+
+    dias_trabalhados = dias_mes
+    fator_prop = 1.0
+    premio_final = premio_integral if (atingiu_nota_corte and pagavel) else 0.0
+    justificativa = (
+        (validacao_salva.get("justificativa") if validacao_salva else None)
+        or (apuracao_row.get("justificativa_premio") if apuracao_row else None)
+    )
+
+    if parecer == "FERIAS_PROPORCIONAL":
+        if f_ini and f_fim:
+            ini_ov = max(f_ini, mes_ini)
+            fim_ov = min(f_fim, mes_fim)
+            if ini_ov <= fim_ov:
+                dias_ferias = (fim_ov - ini_ov).days + 1
+                dias_trabalhados = max(0, dias_mes - dias_ferias)
+                fator_prop = round(dias_trabalhados / float(dias_mes), 4)
+                validacao_label = f"Férias - {ini_ov.strftime('%d/%m')} a {fim_ov.strftime('%d/%m')} - Proporcional"
+                if atingiu_nota_corte and pagavel and dias_trabalhados > 0:
+                    premio_final = round(premio_integral * dias_trabalhados / float(dias_mes), 2)
+                    pct_trab = (dias_trabalhados / float(dias_mes)) * 100.0
+                    justificativa = (
+                        f"Férias {ini_ov.strftime('%d/%m/%Y')} a {fim_ov.strftime('%d/%m/%Y')} ({dias_ferias} dias corridos): "
+                        f"{dias_trabalhados}/{dias_mes} dias trabalhados ({pct_trab:.1f}%) sobre {faixa_premio} = {_fmt_brl_helper(premio_final)}"
+                    )
+                else:
+                    premio_final = 0.0
+                    justificativa = (
+                        f"Férias {ini_ov.strftime('%d/%m/%Y')} a {fim_ov.strftime('%d/%m/%Y')} ({dias_ferias}d; "
+                        f"{dias_trabalhados}/{dias_mes} dias trabalhados). "
+                        f"{'Sem pontuação para premiação' if not atingiu_nota_corte else 'Sem saldo pagável'}."
+                    )
+            else:
+                validacao_label = f"Férias - {f_ini.strftime('%d/%m')} a {f_fim.strftime('%d/%m')} - Proporcional"
+        else:
+            validacao_label = "Férias - Proporcional"
+    else:
+        validacao_label = PARECER_VALIDACAO_LABELS.get(parecer, parecer)
+        if not pagavel:
+            premio_final = 0.0
+            if not justificativa:
+                if parecer == "INELEGIVEL_TEMPORARIO":
+                    justificativa = "Inelegível por vínculo de contrato temporário."
+                elif parecer == "INELEGIVEL_DESLIGADO":
+                    justificativa = "Inelegível por desligamento/inativação."
+                elif parecer == "INELEGIVEL_ADVERTENCIA":
+                    justificativa = "Inelegível por advertência registrada no ciclo."
+                else:
+                    justificativa = motivo_base or "Pontuação ou critérios abaixo da meta."
+        elif atingiu_nota_corte and not justificativa:
+            if status_up == "emprestado":
+                justificativa = "Técnico emprestado com KPIs individuais completos e KPI equipe na base de atendimento."
+            else:
+                justificativa = f"Atingiu {faixa_premio} integral ({dias_mes}/{dias_mes} dias ativos no ciclo)."
+
+    elegivel_financeiro = bool(atingiu_nota_corte and pagavel and premio_final > 0)
+    motivo_final = motivo_base or ""
+    if not elegivel_financeiro and not motivo_final:
+        motivo_final = justificativa or validacao_label
+
+    return {
+        "faixaPremio": faixa_premio,
+        "premioIntegral": premio_integral,
+        "premio": premio_final,
+        "fatorProporcional": fator_prop,
+        "validacaoParecer": parecer,
+        "validacaoLabel": validacao_label,
+        "validacaoManual": bool(validacao_salva),
+        "pagavel": pagavel,
+        "feriasInicio": f_ini.isoformat() if f_ini else None,
+        "feriasFim": f_fim.isoformat() if f_fim else None,
+        "diasTrabalhados": dias_trabalhados,
+        "diasTotaisCiclo": dias_mes,
+        "justificativaPremio": justificativa,
+        "observacaoValidacao": validacao_salva.get("observacao") if validacao_salva else None,
+        "validadoPorNome": validacao_salva.get("validado_por_nome") if validacao_salva else None,
+        "elegivelFinanceiro": elegivel_financeiro,
+        "motivoFinal": motivo_final,
+    }
+
+
+def normalizar_nome_ascii(s: Optional[str]) -> str:
+    """Normaliza string inteira para comparação exata sem acentos nem espaços múltiplos."""
+    if not s:
+        return ""
+    limpo = " ".join(str(s).strip().upper().split())
+    return "".join(c for c in unicodedata.normalize("NFD", limpo) if unicodedata.category(c) != "Mn")
+
+
+def formatar_nome_title_case(s: Optional[str]) -> str:
+    """Formata nome no padrão brasileiro Title Case (ex.: 'Marcio da Silva Eduardo')."""
+    if not s:
+        return ""
+    preps = {"da", "de", "do", "das", "dos", "e"}
+    parts = " ".join(str(s).strip().split()).lower().split(" ")
+    return " ".join(p if (i > 0 and p in preps) else (p[:1].upper() + p[1:]) for i, p in enumerate(parts) if p)
+
+
+def sql_norm_nome_expr(col_expr: str) -> str:
+    """Expressão SQL determinística para igualdade exata sem acentos (sem busca parcial)."""
+    return f"TRANSLATE(UPPER(TRIM(COALESCE({col_expr}, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU')"
+
+
+def resolver_nomes_exatos_tecnico(cur, id_tecnico: int) -> Tuple[Optional[str], List[str]]:
+    """
+    Retorna (nome_principal, lista_nomes_exatos_ascii) do colaborador.
+    Inclui `nome_databricks` apenas quando explícito e sem colisão com outros colaboradores,
+    evitando confusão entre técnicos com nomes parecidos.
+    """
+    if not id_tecnico or id_tecnico <= 0:
+        return None, []
+    cur.execute(
+        """
+        SELECT nome_completo, nome_databricks
+        FROM tb_colaborador
+        WHERE id_colaborador = %s
+        LIMIT 1;
+        """,
+        (id_tecnico,),
+    )
+    row = cur.fetchone()
+    if not row:
+        return None, []
+
+    nome_principal = (row.get("nome_completo") or "").strip() or None
+    aliases: List[str] = []
+    if nome_principal:
+        n_norm = normalizar_nome_ascii(nome_principal)
+        if n_norm:
+            aliases.append(n_norm)
+
+    nome_db = (row.get("nome_databricks") or "").strip()
+    if nome_db:
+        db_norm = normalizar_nome_ascii(nome_db)
+        if db_norm and db_norm not in aliases:
+            cur.execute(
+                """
+                SELECT 1
+                FROM tb_colaborador
+                WHERE id_colaborador != %s
+                  AND (
+                      TRANSLATE(UPPER(TRIM(COALESCE(nome_completo, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU') = %s
+                      OR TRANSLATE(UPPER(TRIM(COALESCE(nome_databricks, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU') = %s
+                  )
+                LIMIT 1;
+                """,
+                (id_tecnico, db_norm, db_norm),
+            )
+            if not cur.fetchone():
+                aliases.append(db_norm)
+
+    return nome_principal, aliases
+
 
 
 

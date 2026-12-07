@@ -14,6 +14,8 @@ WHITE = "FFFFFF"
 BORDER_GRAY = "CBD5E1"
 GREEN_TEXT = "065F46"
 GREEN_BG = "D1FAE5"
+AMBER_TEXT = "92400E"
+AMBER_BG = "FEF3C7"
 EMERALD_BG = "ECFDF5"
 EMERALD_ACCENT = "10B981"
 ROSE_TEXT = "991B1B"
@@ -222,14 +224,14 @@ def _preencher_aba_dados(
     ws.views.sheetView[0].showGridLines = True
     ws.freeze_panes = 'C7'
 
-    last_col_letter = 'T' if is_aba_elegiveis else 'U'
-    last_col_idx = 20 if is_aba_elegiveis else 21
+    last_col_letter = 'V' if is_aba_elegiveis else 'X'
+    last_col_idx = 22 if is_aba_elegiveis else 24
 
     total_rec = len(dados_aba)
     eleg_list = [t for t in dados_aba if t.get("elegivel")]
     total_eleg = len(eleg_list)
     pct_eleg = (total_eleg / total_rec * 100.0) if total_rec > 0 else 0.0
-    total_premio = sum(float(t.get("premio") or 0.0) for t in eleg_list)
+    total_premio = sum(float(t.get("premio") or 0.0) for t in dados_aba if t.get("elegivel"))
     media_pts = (sum(float(t.get("pontosTotal") or 0.0) for t in eleg_list) / total_eleg) if total_eleg > 0 else 0.0
 
     # Linha 1: Banner exclusivo com Logo Oficial Programa Brilha+
@@ -285,14 +287,17 @@ def _preencher_aba_dados(
             "Posição", "Matrícula", "Nome do Técnico", "Região", "Base ATP", "Supervisor",
             "SLA Eq (%)", "Pts SLA (35.0)", "Reinc Eq (%)", "Pts Reinc Eq (15.0)",
             "Reinc Ind (%)", "Pts Reinc Ind (15.0)", "Perdas (%)", "Pts Perdas (20.0)",
-            "Peças (%)", "Pts Peças (15.0)", "Chamados", "Pontuação Total", "Premiação Estimada", "Faixa de Premiação"
+            "Peças (%)", "Pts Peças (15.0)", "Chamados", "Pontuação Total", "Premiação Estimada",
+            "Faixa de Premiação", "Validação da Supervisão", "Justificativa / Memória"
         ]
     else:
         colunas = [
             "Posição", "Matrícula", "Nome do Técnico", "Região", "Base ATP", "Supervisor",
             "SLA Eq (%)", "Pts SLA (35.0)", "Reinc Eq (%)", "Pts Reinc Eq (15.0)",
             "Reinc Ind (%)", "Pts Reinc Ind (15.0)", "Perdas (%)", "Pts Perdas (20.0)",
-            "Peças (%)", "Pts Peças (15.0)", "Chamados", "Pontuação Total", "Status", "Premiação Estimada", "Motivo de Inelegibilidade"
+            "Peças (%)", "Pts Peças (15.0)", "Chamados", "Pontuação Total", "Status",
+            "Premiação Estimada", "Faixa de Premiação", "Validação da Supervisão",
+            "Justificativa / Memória", "Motivo de Inelegibilidade"
         ]
 
     ws.row_dimensions[6].height = 28
@@ -341,15 +346,32 @@ def _preencher_aba_dados(
         c_total.font = Font(name='Calibri', size=10, bold=True)
         c_total.alignment = Alignment(horizontal='right', vertical='center')
 
+        val_label = item.get("validacaoSupervisao") or ("OK - De acordo" if item.get("elegivel") else "Inelegível")
+        val_lower = val_label.lower()
+        if "férias" in val_lower or "ferias" in val_lower or "proporcional" in val_lower:
+            val_fg, val_bg = AMBER_TEXT, AMBER_BG
+        elif val_lower.startswith("ok"):
+            val_fg, val_bg = GREEN_TEXT, GREEN_BG
+        else:
+            val_fg, val_bg = ROSE_TEXT, ROSE_BG
+
         if is_aba_elegiveis:
             c_premio = ws.cell(row=row_idx, column=19, value=item["premio"])
             c_premio.number_format = '[$R$-pt-BR] #,##0.00'
-            c_premio.font = Font(name='Calibri', size=10, bold=True, color="047857")
+            c_premio.font = Font(name='Calibri', size=10, bold=True, color="047857" if item["premio"] > 0 else "64748B")
             c_premio.alignment = Alignment(horizontal='right', vertical='center')
 
             c_faixa = ws.cell(row=row_idx, column=20, value=item["faixaPremio"])
             c_faixa.font = Font(name='Calibri', size=9.5, bold=True)
             c_faixa.alignment = Alignment(horizontal='center', vertical='center')
+
+            c_val = ws.cell(row=row_idx, column=21, value=val_label)
+            c_val.font = Font(name='Calibri', size=9.5, bold=True, color=val_fg)
+            c_val.fill = PatternFill(start_color=val_bg, end_color=val_bg, fill_type='solid')
+            c_val.alignment = Alignment(horizontal='center', vertical='center')
+
+            c_just = ws.cell(row=row_idx, column=22, value=item.get("justificativaPremio") or "")
+            c_just.alignment = Alignment(horizontal='left', vertical='center')
         else:
             c_status = ws.cell(row=row_idx, column=19, value=item["status"])
             c_status.font = Font(name='Calibri', size=9.5, bold=True, color=GREEN_TEXT if item["elegivel"] else ROSE_TEXT)
@@ -361,13 +383,26 @@ def _preencher_aba_dados(
             c_premio.font = Font(name='Calibri', size=10, bold=bool(item["premio"] > 0), color="047857" if item["premio"] > 0 else "64748B")
             c_premio.alignment = Alignment(horizontal='right', vertical='center')
 
-            c_motivo = ws.cell(row=row_idx, column=21, value=item["motivo"])
+            c_faixa = ws.cell(row=row_idx, column=21, value=item.get("faixaPremio") or "Inelegível")
+            c_faixa.font = Font(name='Calibri', size=9.5, bold=True)
+            c_faixa.alignment = Alignment(horizontal='center', vertical='center')
+
+            c_val = ws.cell(row=row_idx, column=22, value=val_label)
+            c_val.font = Font(name='Calibri', size=9.5, bold=True, color=val_fg)
+            c_val.fill = PatternFill(start_color=val_bg, end_color=val_bg, fill_type='solid')
+            c_val.alignment = Alignment(horizontal='center', vertical='center')
+
+            c_just = ws.cell(row=row_idx, column=23, value=item.get("justificativaPremio") or "")
+            c_just.alignment = Alignment(horizontal='left', vertical='center')
+
+            c_motivo = ws.cell(row=row_idx, column=24, value=item["motivo"])
             c_motivo.alignment = Alignment(horizontal='left', vertical='center')
 
+        skip_fill_cols = {21} if is_aba_elegiveis else {19, 22}
         for c_idx in range(1, last_col_idx + 1):
             cell = ws.cell(row=row_idx, column=c_idx)
             cell.border = thin_border
-            if not (not is_aba_elegiveis and c_idx == 19):
+            if c_idx not in skip_fill_cols:
                 cell.fill = row_fill
 
         row_idx += 1
@@ -376,7 +411,7 @@ def _preencher_aba_dados(
     if last_data_row >= 7:
         ws.auto_filter.ref = f"A6:{last_col_letter}{last_data_row}"
 
-    min_widths = {19: 16, 20: 18} if is_aba_elegiveis else {19: 14, 20: 18}
+    min_widths = {19: 16, 20: 19, 21: 28, 22: 34} if is_aba_elegiveis else {19: 14, 20: 18, 21: 19, 22: 28, 23: 34, 24: 28}
     for col in ws.columns:
         col_idx = col[0].column
         col_letter = get_column_letter(col_idx)
@@ -397,6 +432,7 @@ def _preencher_aba_dados(
 def _construir_aba_resumo(
     ws,
     coord_tabs_meta: List[Tuple[str, str, int]],
+    ranking_last_row: int,
     periodo_label: str,
     data_emissao_str: str,
     label_gestao: str,
@@ -558,7 +594,7 @@ def _construir_aba_resumo(
             c_av.number_format = "#,##0"
             c_av.alignment = Alignment(horizontal="center", vertical="center")
 
-            c_gan = ws.cell(r, 5, value=f'=COUNTIF(\'{aba_nome}\'!S7:S{last_r},"ELEGÍVEL")')
+            c_gan = ws.cell(r, 5, value=f'=COUNTIFS(\'{aba_nome}\'!S7:S{last_r},"ELEGÍVEL",\'{aba_nome}\'!T7:T{last_r},">0")')
             c_gan.number_format = "#,##0"
             c_gan.font = Font(name="Calibri", size=10, bold=True, color=GREEN_TEXT)
             c_gan.alignment = Alignment(horizontal="center", vertical="center")
@@ -567,9 +603,9 @@ def _construir_aba_resumo(
             c_pct.number_format = "0.0%"
             c_pct.alignment = Alignment(horizontal="center", vertical="center")
 
-            c_p1 = ws.cell(r, 7, value=f'=COUNTIFS(\'{aba_nome}\'!S7:S{last_r},"ELEGÍVEL",\'{aba_nome}\'!T7:T{last_r},300)')
-            c_p2 = ws.cell(r, 8, value=f'=COUNTIFS(\'{aba_nome}\'!S7:S{last_r},"ELEGÍVEL",\'{aba_nome}\'!T7:T{last_r},200)')
-            c_p3 = ws.cell(r, 9, value=f'=COUNTIFS(\'{aba_nome}\'!S7:S{last_r},"ELEGÍVEL",\'{aba_nome}\'!T7:T{last_r},100)')
+            c_p1 = ws.cell(r, 7, value=f'=COUNTIFS(\'{aba_nome}\'!S7:S{last_r},"ELEGÍVEL",\'{aba_nome}\'!T7:T{last_r},">0",\'{aba_nome}\'!U7:U{last_r},"1º Prêmio (R$ 300)")')
+            c_p2 = ws.cell(r, 8, value=f'=COUNTIFS(\'{aba_nome}\'!S7:S{last_r},"ELEGÍVEL",\'{aba_nome}\'!T7:T{last_r},">0",\'{aba_nome}\'!U7:U{last_r},"2º Prêmio (R$ 200)")')
+            c_p3 = ws.cell(r, 9, value=f'=COUNTIFS(\'{aba_nome}\'!S7:S{last_r},"ELEGÍVEL",\'{aba_nome}\'!T7:T{last_r},">0",\'{aba_nome}\'!U7:U{last_r},"3º Prêmio (R$ 100)")')
             for cp in (c_p1, c_p2, c_p3):
                 cp.number_format = "#,##0"
                 cp.alignment = Alignment(horizontal="center", vertical="center")
@@ -656,11 +692,11 @@ def _construir_aba_resumo(
         cell.alignment = Alignment(horizontal="center" if col_i >= 4 else "left", vertical="center", indent=1 if col_i == 2 else 0)
 
     faixas = [
-        ("1º Prêmio (Ouro)", ">= 90,0 pts", 300, f"=G{total_row}", r_f1),
-        ("2º Prêmio (Prata)", "80,0 a 89,9 pts", 200, f"=H{total_row}", r_f2),
-        ("3º Prêmio (Bronze)", "70,0 a 79,9 pts", 100, f"=I{total_row}", r_f3),
+        ("1º Prêmio (Ouro)", ">= 90,0 pts", 300, f"=G{total_row}", r_f1, "1º Prêmio (R$ 300)"),
+        ("2º Prêmio (Prata)", "80,0 a 89,9 pts", 200, f"=H{total_row}", r_f2, "2º Prêmio (R$ 200)"),
+        ("3º Prêmio (Bronze)", "70,0 a 79,9 pts", 100, f"=I{total_row}", r_f3, "3º Prêmio (R$ 100)"),
     ]
-    for label, crit, unit_val, qtd_formula, r in faixas:
+    for label, crit, unit_val, qtd_formula, r, faixa_key in faixas:
         ws.row_dimensions[r].height = 22
         bg = WHITE if (r - r_f1) % 2 == 0 else ZEBRA_ALT
         fill = PatternFill("solid", fgColor=bg)
@@ -681,7 +717,11 @@ def _construir_aba_resumo(
         ws[f"G{r}"] = f"=IFERROR(F{r}/$F${r_ftot},0)"
         ws[f"G{r}"].number_format = "0.0%"
         ws[f"G{r}"].alignment = Alignment(horizontal="center", vertical="center")
-        ws[f"H{r}"] = f"=E{r}*F{r}"
+        ws[f"H{r}"] = (
+            f'=SUMIFS(\'Ranking Completo\'!T7:T{ranking_last_row},\'Ranking Completo\'!S7:S{ranking_last_row},"ELEGÍVEL",\'Ranking Completo\'!U7:U{ranking_last_row},"{faixa_key}")'
+            if n_coords > 0 and ranking_last_row >= 7
+            else 0
+        )
         ws[f"H{r}"].number_format = "R$ #,##0.00"
         ws[f"H{r}"].alignment = Alignment(horizontal="right", vertical="center")
 
@@ -764,7 +804,7 @@ def gerar_workbook_ranking_xlsx(
 
     # Aba 2: Ranking Completo
     ws_ranking = wb.create_sheet(title="Ranking Completo")
-    _preencher_aba_dados(
+    ranking_last_row = _preencher_aba_dados(
         ws_ranking,
         recorte,
         is_aba_elegiveis=False,
@@ -812,6 +852,7 @@ def gerar_workbook_ranking_xlsx(
     _construir_aba_resumo(
         ws_resumo,
         coord_tabs_meta=coord_tabs_meta,
+        ranking_last_row=ranking_last_row,
         periodo_label=periodo_label,
         data_emissao_str=data_emissao_str,
         label_gestao=label_gestao,

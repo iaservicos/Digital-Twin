@@ -285,7 +285,35 @@ class ETLService:
                 LEFT(NULLIF(TRIM(c.detentor_uf), ''), 20),
                 LEFT(NULLIF(TRIM(c.detentor_bairro), ''), 255)
             FROM chamados c
-            LEFT JOIN tb_tecnico t ON UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(t.nome_completo))
+            LEFT JOIN LATERAL (
+                SELECT t.id_colaborador AS id_tecnico, t.nome_completo
+                FROM tb_colaborador t
+                WHERE (
+                    TRANSLATE(UPPER(TRIM(COALESCE(t.nome_completo, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU') =
+                    TRANSLATE(UPPER(TRIM(COALESCE(c.tecnico_nome, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU')
+                    OR (
+                        t.nome_databricks IS NOT NULL
+                        AND TRIM(t.nome_databricks) != ''
+                        AND TRANSLATE(UPPER(TRIM(t.nome_databricks)), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU') =
+                            TRANSLATE(UPPER(TRIM(COALESCE(c.tecnico_nome, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU')
+                        AND NOT EXISTS (
+                            SELECT 1 FROM tb_colaborador t2
+                            WHERE t2.id_colaborador != t.id_colaborador
+                              AND TRANSLATE(UPPER(TRIM(COALESCE(t2.nome_completo, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU') =
+                                  TRANSLATE(UPPER(TRIM(t.nome_databricks)), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU')
+                        )
+                    )
+                )
+                ORDER BY
+                    CASE
+                        WHEN TRANSLATE(UPPER(TRIM(COALESCE(t.nome_completo, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU') =
+                             TRANSLATE(UPPER(TRIM(COALESCE(c.tecnico_nome, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU') THEN 0
+                        ELSE 1
+                    END,
+                    CASE WHEN COALESCE(t.status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado', 'Férias') THEN 0 ELSE 1 END,
+                    t.id_colaborador ASC
+                LIMIT 1
+            ) t ON TRUE
             LEFT JOIN pecas_solic ps ON c.chamado::text = ps.ch
             WHERE c.chamado ~ '^[0-9]+$'
               AND UPPER(COALESCE(c.tipo, '')) = 'ATENDIMENTO ON SITE'

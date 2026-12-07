@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuthStore, isSupervisorAdminUser } from '../store/authStore';
+import { useAuthStore, getDefaultRouteForUser } from '../store/authStore';
 import { useSupervisorScopeStore } from '../store/supervisorScopeStore';
 import { api } from '../services/api';
 import { jwtDecode } from 'jwt-decode';
@@ -17,15 +17,7 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
 
   const redirecionarPorPerfil = (role?: string, cargo?: string) => {
-    if (isSupervisorAdminUser({ matricula: '', role, cargo })) {
-      navigate('/dashboard', { replace: true });
-      return;
-    }
-    if (role === 'MODERADOR' || role === 'ADMINISTRADOR' || role === 'SUPERVISOR' || cargo === 'Administrador' || cargo === 'Super Administrador' || cargo === 'Supervisor de Campo') {
-      navigate('/supervisao', { replace: true });
-    } else {
-      navigate('/dashboard', { replace: true });
-    }
+    navigate(getDefaultRouteForUser({ matricula: '', role, cargo }), { replace: true });
   };
 
   // Se o usuário já estiver com sessão ativa ao carregar a página de login

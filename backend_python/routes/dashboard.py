@@ -1,10 +1,12 @@
 import logging
 import re
 import io
+import calendar
 from typing import Optional, List, Dict, Any, Tuple
 from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Query, HTTPException, Request, Depends
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 try:
     from core.database import get_db_cursor
     from core.security import decode_access_token, get_current_user
@@ -15,8 +17,10 @@ try:
         resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
         agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
         sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia,
-        obter_contexto_supervisor_detalhado, construir_filtro_escopo_supervisor_chamado,
-        sql_norm_expr, sql_expr_localidade_bi, gerar_dados_sandbox_teste, montar_serie_acumulada_mes
+        obter_contexto_supervisor_detalhado, obter_contexto_supervisor_por_id, construir_filtro_escopo_supervisor_chamado,
+        sql_norm_expr, sql_expr_localidade_bi, gerar_dados_sandbox_teste, montar_serie_acumulada_mes,
+        carregar_mapas_validacao_e_ferias, resolver_validacao_supervisao_premio, PARECER_VALIDACAO_LABELS,
+        resolver_nomes_exatos_tecnico, sql_norm_nome_expr
     )
     from routes.export_ranking_helper import gerar_workbook_ranking_xlsx
 except ImportError:
@@ -30,8 +34,9 @@ except ImportError:
             resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
             agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
             sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia,
-            obter_contexto_supervisor_detalhado, construir_filtro_escopo_supervisor_chamado,
-            sql_norm_expr, sql_expr_localidade_bi, gerar_dados_sandbox_teste, montar_serie_acumulada_mes
+            obter_contexto_supervisor_detalhado, obter_contexto_supervisor_por_id, construir_filtro_escopo_supervisor_chamado,
+            sql_norm_expr, sql_expr_localidade_bi, gerar_dados_sandbox_teste, montar_serie_acumulada_mes,
+            carregar_mapas_validacao_e_ferias, resolver_validacao_supervisao_premio, PARECER_VALIDACAO_LABELS
         )
         from backend_python.routes.export_ranking_helper import gerar_workbook_ranking_xlsx
     except ImportError:
@@ -44,8 +49,9 @@ except ImportError:
             resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
             agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
             sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia,
-            obter_contexto_supervisor_detalhado, construir_filtro_escopo_supervisor_chamado,
-            sql_norm_expr, sql_expr_localidade_bi, gerar_dados_sandbox_teste, montar_serie_acumulada_mes
+            obter_contexto_supervisor_detalhado, obter_contexto_supervisor_por_id, construir_filtro_escopo_supervisor_chamado,
+            sql_norm_expr, sql_expr_localidade_bi, gerar_dados_sandbox_teste, montar_serie_acumulada_mes,
+            carregar_mapas_validacao_e_ferias, resolver_validacao_supervisao_premio, PARECER_VALIDACAO_LABELS
         )
         from api.routes.export_ranking_helper import gerar_workbook_ranking_xlsx
 
@@ -91,11 +97,63 @@ def get_version():
         "timestamp": datetime.now().isoformat()
     }
 
+def _resolver_contexto_auditoria_supervisor(cur, current_user: Dict[str, Any], id_supervisor: Optional[int]) -> Dict[str, Any]:
+    """Resolve contexto do supervisor logado ou, para Moderador/Coordenador, do supervisor auditado (ou global se None)."""
+    ctx = obter_contexto_supervisor_detalhado(cur, current_user)
+    if id_supervisor is None:
+        if ctx.get("isModerador") or ctx.get("isCoordenador"):
+            cur.execute("""
+                SELECT ct_codigo, nome_atp AS nome_base, COALESCE(tipo_atp, 'COMPLETA') AS tipo_atp,
+                       cidade, uf
+                FROM public.tb_base_atp
+                WHERE COALESCE(ativa, TRUE) = TRUE
+                  AND ct_codigo IS NOT NULL
+                  AND COALESCE(ct_codigo, '') <> 'TESTE-SUP17'
+                ORDER BY uf ASC NULLS LAST, cidade ASC NULLS LAST, ct_codigo ASC;
+            """)
+            bases_all = []
+            seen_ct = set()
+            for b in (cur.fetchall() or []):
+                ct = str(b.get("ct_codigo") or "").strip()
+                if not ct or ct in seen_ct:
+                    continue
+                seen_ct.add(ct)
+                nome_base = (b.get("nome_base") or ct).strip()
+                cid = (b.get("cidade") or "").strip().upper() or None
+                uf = (b.get("uf") or "").strip().upper() or None
+                bases_all.append({
+                    "ctCodigo": ct,
+                    "nomeBase": nome_base,
+                    "torreLabel": None,
+                    "tipoAtp": b.get("tipo_atp") or "COMPLETA",
+                    "isTeste": False,
+                    "cidade": cid,
+                    "uf": uf,
+                    "cidades": [cid] if cid else [],
+                    "label": f"{ct} — {nome_base}",
+                })
+            return {**ctx, "bases": bases_all}
+        return ctx
+    if ctx.get("isModerador") or ctx.get("isCoordenador"):
+        ctx_alvo = obter_contexto_supervisor_por_id(cur, int(id_supervisor))
+        return {
+            **ctx_alvo,
+            "isModerador": bool(ctx.get("isModerador")),
+            "isCoordenador": bool(ctx.get("isCoordenador")),
+        }
+    if ctx.get("isSupervisor") and ctx.get("idSupervisor") != int(id_supervisor):
+        raise HTTPException(status_code=403, detail="Supervisores não podem visualizar o painel de outro supervisor.")
+    return ctx
+
+
 @router.get("/dashboard/supervisao/contexto")
-def get_supervisao_contexto(current_user: Dict[str, Any] = Depends(get_current_user)):
-    """Retorna o contexto de Bases ATP / Torres vinculadas ao supervisor logado."""
+def get_supervisao_contexto(
+    idSupervisor: Optional[int] = Query(None, description="Supervisor opcional (uso exclusivo Moderador/Coord)"),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    """Retorna o contexto de Bases ATP / Torres vinculadas ao supervisor logado ou selecionado para auditoria."""
     with get_db_cursor() as cur:
-        ctx = obter_contexto_supervisor_detalhado(cur, current_user)
+        ctx = _resolver_contexto_auditoria_supervisor(cur, current_user, idSupervisor)
         return {
             "isSupervisor": bool(ctx.get("isSupervisor")),
             "isModerador": bool(ctx.get("isModerador")),
@@ -118,7 +176,7 @@ def get_supervisao_operacao(
 ):
     """Visão operacional estilo BI (Matriz SLA, Acumulado Diário e Perdas por Localidade) para Supervisores."""
     with get_db_cursor() as cur:
-        ctx = obter_contexto_supervisor_detalhado(cur, current_user)
+        ctx = _resolver_contexto_auditoria_supervisor(cur, current_user, idSupervisor)
         if not ctx.get("isSupervisor") and not ctx.get("isModerador") and not ctx.get("isCoordenador"):
             raise HTTPException(status_code=403, detail="Acesso restrito a perfis de supervisão ou gestão.")
 
@@ -508,11 +566,13 @@ def get_ranking(
                 row = cur.fetchone()
                 data_ref = row["max_mes"] if row and row.get("max_mes") else date.today().replace(day=1)
 
-        # 2. Busca apuração do mês de referência (estritamente técnicos ativos e emprestados, sem supervisores/gestores)
+        # 2. Busca apuração do mês de referência (inclui Ativo, Emprestado, Férias com atuação ou já validado no ciclo)
         cur.execute("""
             SELECT a.*, 
                    c.id_colaborador AS id_tecnico, c.nome_completo, c.matricula, c.cargo, c.role, c.ct_codigo_base, c.ct_codigo_emprestimo,
-                   c.status_colaborador, c.regiao AS colab_regiao,
+                   c.status_colaborador, c.ativo, COALESCE(c.tipo_contrato, 'proprio') AS tipo_contrato,
+                   c.data_demissao, c.data_inicio_ferias, c.data_fim_ferias,
+                   c.regiao AS colab_regiao,
                    COALESCE(ge.id_colaborador, g.id_colaborador) AS id_gestor,
                    COALESCE(ge.nome_completo, g.nome_completo) AS nome_gestor,
                    COALESCE(s_emp.id_supervisor, s_dir.id_supervisor) AS id_supervisor_gestor,
@@ -521,8 +581,14 @@ def get_ranking(
                    (SELECT fp.foto_base64 FROM tb_foto_perfil fp WHERE fp.id_tecnico = c.id_colaborador LIMIT 1) AS foto_perfil
             FROM tb_apuracao_mensal a
             JOIN tb_colaborador c ON c.id_colaborador = a.id_tecnico 
-                 AND c.status_colaborador IN ('Ativo', 'Emprestado')
-                 AND c.ativo = true
+                 AND (
+                     (c.status_colaborador IN ('Ativo', 'Emprestado', 'Férias') AND COALESCE(c.ativo, true) = true)
+                     OR c.status_colaborador = 'Férias'
+                     OR EXISTS (
+                         SELECT 1 FROM public.tb_validacao_supervisao vs
+                         WHERE vs.id_tecnico = c.id_colaborador AND vs.mes_ano = a.mes_ano
+                     )
+                 )
                  AND NOT EXISTS (
                      SELECT 1 FROM tb_supervisor s 
                      WHERE UPPER(TRIM(s.matricula)) = UPPER(TRIM(c.matricula))
@@ -539,7 +605,7 @@ def get_ranking(
             LEFT JOIN tb_colaborador ge ON ge.id_colaborador = c.id_gestor_emprestimo
             LEFT JOIN tb_supervisor s_dir ON UPPER(TRIM(s_dir.matricula)) = UPPER(TRIM(g.matricula))
             LEFT JOIN tb_supervisor s_emp ON UPPER(TRIM(s_emp.matricula)) = UPPER(TRIM(ge.matricula))
-            LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(c.ct_codigo_emprestimo, c.ct_codigo_base)
+            LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(NULLIF(TRIM(c.ct_codigo_emprestimo), ''), c.ct_codigo_base)
             WHERE a.mes_ano = %s
             ORDER BY a.pontuacao_total DESC;
         """, (data_ref,))
@@ -559,7 +625,7 @@ def get_ranking(
                             "matricula": user_payload.get("sub"),
                             "nome": user_payload.get("nome"),
                         }
-                        if obter_contexto_supervisor_detalhado(cur, token_user).get("isTeste"):
+                        if _resolver_contexto_auditoria_supervisor(cur, token_user, idSupervisor).get("isTeste"):
                             return _gerar_ranking_sandbox_teste(equipe=equipe)
                     except Exception:
                         pass
@@ -586,14 +652,25 @@ def get_ranking(
             tid = h["id_tecnico"]
             historico_map[tid].append(h)
 
-        # 4. Lookup de bases
+        # 4. Lookup de bases, validações e janelas de férias
         cidade_por_ct = carregar_lookup_bases()
+        validacoes_map, ferias_map = carregar_mapas_validacao_e_ferias(cur, data_ref)
+        cur.execute("SELECT * FROM public.tb_validacao_supervisao WHERE id_tecnico = ANY(%s);", (tecnico_ids,))
+        val_hist_map: Dict[Tuple[int, date], Dict[str, Any]] = {}
+        for vh in cur.fetchall():
+            if vh.get("mes_ano"):
+                val_hist_map[(int(vh["id_tecnico"]), vh["mes_ano"].replace(day=1))] = vh
+        cur.execute("SELECT id_colaborador, data_inicio, data_fim FROM public.tb_colaborador_ferias WHERE id_colaborador = ANY(%s) AND ativo = TRUE ORDER BY updated_at DESC;", (tecnico_ids,))
+        ferias_hist_rows: Dict[int, List[Tuple[date, date]]] = {}
+        for fh in cur.fetchall():
+            ferias_hist_rows.setdefault(int(fh["id_colaborador"]), []).append((fh["data_inicio"], fh["data_fim"]))
 
-        # 5. Monta DTOs idênticos ao Java
+        # 5. Monta DTOs idênticos ao Java + memória financeira & validação
         ranking_list = []
         posicao = 1
 
         for a in apuracoes:
+            tid_curr = int(a["id_tecnico"])
             sem_chamados = not a.get("total_chamados") or a["total_chamados"] == 0
             historico_tecnico = historico_map.get(a["id_tecnico"], [])
 
@@ -603,6 +680,32 @@ def get_ranking(
                 if campanha and campanha.get("data_inicio") and campanha.get("data_fim") and h_mes_ano:
                     if not (campanha["data_inicio"] <= h_mes_ano <= campanha["data_fim"]):
                         continue
+                h_sem_ch = not h.get("total_chamados") or h["total_chamados"] == 0
+                h_pts = 0.0 if h_sem_ch else val_to_double(h.get("pontuacao_total"))
+                h_val_salva = val_hist_map.get((tid_curr, h_mes_ano.replace(day=1))) if h_mes_ano else None
+                h_f_win = None
+                if h_mes_ano:
+                    for fi, ff in ferias_hist_rows.get(tid_curr, []):
+                        if fi <= date(h_mes_ano.year, h_mes_ano.month, 28) and ff >= date(h_mes_ano.year, h_mes_ano.month, 1):
+                            h_f_win = (fi, ff)
+                            break
+                if not h_f_win and a.get("data_inicio_ferias") and a.get("data_fim_ferias"):
+                    h_f_win = (a["data_inicio_ferias"], a["data_fim_ferias"])
+
+                h_res_val = resolver_validacao_supervisao_premio(
+                    data_ref=h_mes_ano or data_ref,
+                    pontos_total=h_pts,
+                    total_chamados=int(h.get("total_chamados") or 0),
+                    status_elegibilidade_base=False if h_sem_ch else bool(h.get("status_elegibilidade")),
+                    motivo_base=h.get("motivo_inelegibilidade"),
+                    status_colaborador=a.get("status_colaborador"),
+                    ativo=bool(a.get("ativo", True)),
+                    tipo_contrato=a.get("tipo_contrato"),
+                    data_demissao=a.get("data_demissao"),
+                    ferias_win=h_f_win,
+                    validacao_salva=h_val_salva,
+                    apuracao_row=h,
+                )
                 historico_dto_list.append({
                     "mes": formatar_label_mes(h.get("mes_ano")),
                     "mesReferencia": h["mes_ano"].isoformat() if h.get("mes_ano") else None,
@@ -617,11 +720,19 @@ def get_ranking(
                     "percentualPerdidos": val_to_pct(h.get("atingimento_perdidos")),
                     "pontosPerdidos": val_to_double(h.get("pontos_perdidos")),
                     "pontosTotal": val_to_double(h.get("pontuacao_total")),
-                    "elegivel": bool(h.get("status_elegibilidade")),
-                    "motivoInelegibilidade": h.get("motivo_inelegibilidade"),
+                    "elegivel": h_res_val["elegivelFinanceiro"],
+                    "motivoInelegibilidade": h.get("motivo_inelegibilidade") or (None if h_res_val["elegivelFinanceiro"] else h_res_val["motivoFinal"]),
                     "fonteRrcDenominador": h.get("fonte_rrc_denominador"),
                     "fonteReincidencia": h.get("fonte_reincidencia"),
-                    "fontePecas": h.get("fonte_pecas")
+                    "fontePecas": h.get("fonte_pecas"),
+                    "premioIntegral": h_res_val["premioIntegral"],
+                    "premioCalculado": h_res_val["premio"],
+                    "fatorProporcional": h_res_val["fatorProporcional"],
+                    "faixaPremio": h_res_val["faixaPremio"],
+                    "validacaoSupervisao": h_res_val["validacaoLabel"],
+                    "justificativaPremio": h_res_val["justificativaPremio"],
+                    "feriasInicio": h_res_val["feriasInicio"],
+                    "feriasFim": h_res_val["feriasFim"],
                 })
 
             # Resolução da Base ATP oficial e única do técnico
@@ -639,6 +750,24 @@ def get_ranking(
             macro_regiao = resolver_macro_regiao(a.get("base_regiao"), a.get("base_uf"), a.get("colab_regiao"))
             gestor_label = a.get("nome_gestor") or "Supervisão Geral"
 
+            f_win_main = ferias_map.get(tid_curr)
+            if not f_win_main and a.get("data_inicio_ferias") and a.get("data_fim_ferias"):
+                f_win_main = (a["data_inicio_ferias"], a["data_fim_ferias"])
+            res_val = resolver_validacao_supervisao_premio(
+                data_ref=data_ref,
+                pontos_total=0.0 if sem_chamados else val_to_double(a.get("pontuacao_total")),
+                total_chamados=int(a.get("total_chamados") or 0),
+                status_elegibilidade_base=False if sem_chamados else bool(a.get("status_elegibilidade")),
+                motivo_base="Sem chamados atendidos no período" if sem_chamados else a.get("motivo_inelegibilidade"),
+                status_colaborador=a.get("status_colaborador"),
+                ativo=bool(a.get("ativo", True)),
+                tipo_contrato=a.get("tipo_contrato"),
+                data_demissao=a.get("data_demissao"),
+                ferias_win=f_win_main,
+                validacao_salva=validacoes_map.get(tid_curr),
+                apuracao_row=a,
+            )
+
             ranking_dto = {
                 "posicaoRanking": posicao,
                 "idTecnico": a["id_tecnico"],
@@ -650,6 +779,7 @@ def get_ranking(
                 "ctBases": a.get("ct_bases") or [],
                 "fotoPerfil": a.get("foto_perfil"),
                 "statusColaborador": a.get("status_colaborador") or "Ativo",
+                "tipoContrato": a.get("tipo_contrato") or "proprio",
                 "idGestor": a.get("id_gestor"),
                 "idSupervisor": a.get("id_supervisor_gestor"),
                 "nomeGestor": gestor_label,
@@ -679,8 +809,25 @@ def get_ranking(
                 "fonteRrcDenominador": a.get("fonte_rrc_denominador"),
                 "fonteReincidencia": a.get("fonte_reincidencia"),
                 "fontePecas": a.get("fonte_pecas"),
-                "elegivel": False if sem_chamados else bool(a.get("status_elegibilidade")),
-                "motivoInelegibilidade": "Sem chamados atendidos no período" if sem_chamados else a.get("motivo_inelegibilidade"),
+                "elegivel": res_val["elegivelFinanceiro"],
+                "atingiuNotaCorte": (not sem_chamados) and (val_to_double(a.get("pontuacao_total")) >= 70.0),
+                "motivoInelegibilidade": None if res_val["elegivelFinanceiro"] else res_val["motivoFinal"],
+                "faixaPremio": res_val["faixaPremio"],
+                "premioIntegral": res_val["premioIntegral"],
+                "premio": res_val["premio"],
+                "premioCalculado": res_val["premio"],
+                "fatorProporcional": res_val["fatorProporcional"],
+                "validacaoParecer": res_val["validacaoParecer"],
+                "validacaoSupervisao": res_val["validacaoLabel"],
+                "validacaoManual": res_val["validacaoManual"],
+                "pagavel": res_val["pagavel"],
+                "feriasInicio": res_val["feriasInicio"],
+                "feriasFim": res_val["feriasFim"],
+                "diasTrabalhados": res_val["diasTrabalhados"],
+                "diasTotaisCiclo": res_val["diasTotaisCiclo"],
+                "justificativaPremio": res_val["justificativaPremio"],
+                "observacaoValidacao": res_val["observacaoValidacao"],
+                "validadoPorNome": res_val["validadoPorNome"],
                 "mesReferencia": a["mes_ano"].isoformat() if a.get("mes_ano") else None,
                 "historico": historico_dto_list
             }
@@ -691,6 +838,7 @@ def get_ranking(
         # Blindagem de segurança: Se a requisição vier de um técnico autenticado,
         # filtra a lista retornando apenas os indicadores do próprio técnico para
         # alimentar seu dashboard pessoal sem expor o ranking competitivo dos demais.
+        ctx_sup: Dict[str, Any] = {}
         if request:
             auth_header = request.headers.get("Authorization") or request.headers.get("authorization")
             if auth_header and auth_header.startswith("Bearer "):
@@ -721,7 +869,7 @@ def get_ranking(
                             "matricula": user_payload.get("sub"),
                             "nome": user_payload.get("nome"),
                         }
-                        ctx_sup = obter_contexto_supervisor_detalhado(cur, token_user)
+                        ctx_sup = _resolver_contexto_auditoria_supervisor(cur, token_user, idSupervisor)
                         if ctx_sup.get("isTeste"):
                             return _gerar_ranking_sandbox_teste(equipe=equipe)
 
@@ -751,14 +899,14 @@ def get_ranking(
                 except Exception:
                     pass
 
-        if equipe and equipe.strip() and not escopoSupervisor:
+        if equipe and equipe.strip() and (not escopoSupervisor or not ctx_sup.get("isSupervisor")):
             eq = equipe.strip()
             ranking_list = [
                 r for r in ranking_list
                 if r.get("ctCodigoBase") == eq or eq in (r.get("ctBases") or [])
             ]
 
-        if idSupervisor is not None and not escopoSupervisor:
+        if idSupervisor is not None and (not escopoSupervisor or not ctx_sup.get("isSupervisor")):
             ranking_list = [r for r in ranking_list if r.get("idSupervisor") == idSupervisor]
 
         if cidade and cidade.strip():
@@ -854,11 +1002,12 @@ def export_ranking_xlsx(
                 row = cur.fetchone()
                 data_ref = row["max_mes"] if row and row.get("max_mes") else date.today().replace(day=1)
 
-        # 2. Busca apurações com dados cadastrais e de gestão (estritamente técnicos ativos e emprestados)
+        # 2. Busca apurações com dados cadastrais, contrato e histórico de férias/validação
         cur.execute("""
             SELECT a.*, 
                    c.id_colaborador AS id_tecnico, c.nome_completo, c.matricula, c.cargo, c.role, c.ct_codigo_base, c.ct_codigo_emprestimo, c.regiao as colab_regiao,
-                   c.status_colaborador,
+                   c.status_colaborador, c.ativo, COALESCE(c.tipo_contrato, 'proprio') AS tipo_contrato,
+                   c.data_demissao, c.data_inicio_ferias, c.data_fim_ferias,
                    COALESCE(ge.id_colaborador, g.id_colaborador) AS id_gestor,
                    COALESCE(ge.nome_completo, g.nome_completo) AS nome_gestor,
                    COALESCE(s_emp.id_supervisor, s_dir.id_supervisor) AS id_supervisor_gestor,
@@ -866,8 +1015,14 @@ def export_ranking_xlsx(
                    COALESCE((SELECT ARRAY_AGG(cb.ct_codigo) FROM tb_colaborador_base cb WHERE cb.id_colaborador = c.id_colaborador), '{}') AS ct_bases
             FROM tb_apuracao_mensal a
             JOIN tb_colaborador c ON c.id_colaborador = a.id_tecnico 
-                 AND c.status_colaborador IN ('Ativo', 'Emprestado')
-                 AND c.ativo = true
+                 AND (
+                     c.status_colaborador IN ('Ativo', 'Emprestado', 'Férias')
+                     OR a.total_chamados > 0
+                     OR EXISTS (
+                         SELECT 1 FROM public.tb_validacao_supervisao vs
+                         WHERE vs.id_tecnico = c.id_colaborador AND vs.mes_ano = a.mes_ano
+                     )
+                 )
                  AND NOT EXISTS (
                      SELECT 1 FROM tb_supervisor s 
                      WHERE UPPER(TRIM(s.matricula)) = UPPER(TRIM(c.matricula))
@@ -884,7 +1039,7 @@ def export_ranking_xlsx(
             LEFT JOIN tb_colaborador ge ON ge.id_colaborador = c.id_gestor_emprestimo
             LEFT JOIN tb_supervisor s_dir ON UPPER(TRIM(s_dir.matricula)) = UPPER(TRIM(g.matricula))
             LEFT JOIN tb_supervisor s_emp ON UPPER(TRIM(s_emp.matricula)) = UPPER(TRIM(ge.matricula))
-            LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(c.ct_codigo_emprestimo, c.ct_codigo_base)
+            LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(NULLIF(TRIM(c.ct_codigo_emprestimo), ''), c.ct_codigo_base)
             WHERE a.mes_ano = %s
             ORDER BY a.pontuacao_total DESC;
         """, (data_ref,))
@@ -894,11 +1049,13 @@ def export_ranking_xlsx(
             raise HTTPException(status_code=404, detail="Nenhum dado de apuração encontrado para o período informado.")
 
         lookup_cidade = carregar_lookup_bases()
+        validacoes_map, ferias_map = carregar_mapas_validacao_e_ferias(cur, data_ref)
 
         # 3. Processamento e Normalização dos Dados
         todos_tecnicos = []
         posicao = 1
         for r in rows:
+            tid_r = int(r["id_tecnico"])
             sem_chamados = not r.get("total_chamados") or r["total_chamados"] == 0
             macro_regiao = resolver_macro_regiao(r.get("base_regiao"), r.get("base_uf"), r.get("colab_regiao"))
             
@@ -914,28 +1071,28 @@ def export_ranking_xlsx(
             gestor_label = r.get("nome_gestor") or "Supervisão Geral"
             
             total_pts = 0.0 if sem_chamados else val_to_double(r.get("pontuacao_total"))
-            elegivel = False if sem_chamados else bool(r.get("status_elegibilidade"))
-            
-            premio = 0.0
-            faixa_premio = "Inelegível"
-            if elegivel:
-                if total_pts >= 90.0:
-                    premio = 300.0
-                    faixa_premio = "1º Prêmio (R$ 300)"
-                elif total_pts >= 80.0:
-                    premio = 200.0
-                    faixa_premio = "2º Prêmio (R$ 200)"
-                elif total_pts >= 70.0:
-                    premio = 100.0
-                    faixa_premio = "3º Prêmio (R$ 100)"
-            
-            motivo = ""
-            if sem_chamados:
-                motivo = "Sem chamados atendidos no período"
-            elif not elegivel:
-                motivo = r.get("motivo_inelegibilidade") or ("Pontuação < 70,0 pts" if total_pts < 70.0 else "Requisito de KPI não atingido")
-            else:
-                motivo = "Atingiu todos os requisitos da campanha"
+            elegivel_base = False if sem_chamados else bool(r.get("status_elegibilidade"))
+            motivo_base = "Sem chamados atendidos no período" if sem_chamados else r.get("motivo_inelegibilidade")
+
+            f_win = ferias_map.get(tid_r)
+            if not f_win and r.get("data_inicio_ferias") and r.get("data_fim_ferias"):
+                f_win = (r["data_inicio_ferias"], r["data_fim_ferias"])
+
+            res_val = resolver_validacao_supervisao_premio(
+                data_ref=data_ref,
+                pontos_total=total_pts,
+                total_chamados=int(r.get("total_chamados") or 0),
+                status_elegibilidade_base=elegivel_base,
+                motivo_base=motivo_base,
+                status_colaborador=r.get("status_colaborador"),
+                ativo=bool(r.get("ativo", True)),
+                tipo_contrato=r.get("tipo_contrato"),
+                data_demissao=r.get("data_demissao"),
+                ferias_win=f_win,
+                validacao_salva=validacoes_map.get(tid_r),
+                apuracao_row=r,
+            )
+            atingiu_nota = (not sem_chamados) and (total_pts >= 70.0)
 
             item = {
                 "posicao": posicao,
@@ -961,11 +1118,14 @@ def export_ranking_xlsx(
                 "pecasPts": 0.0 if sem_chamados else val_to_double(r.get("pontos_pecas")),
                 "chamados": r.get("total_chamados") or 0,
                 "pontosTotal": total_pts,
-                "elegivel": elegivel,
-                "status": "ELEGÍVEL" if elegivel else "INELEGÍVEL",
-                "premio": premio,
-                "faixaPremio": faixa_premio,
-                "motivo": motivo
+                "elegivel": res_val["elegivelFinanceiro"],
+                "atingiuNotaCorte": atingiu_nota,
+                "status": "ELEGÍVEL" if res_val["elegivelFinanceiro"] else "INELEGÍVEL",
+                "premio": res_val["premio"],
+                "faixaPremio": res_val["faixaPremio"],
+                "validacaoSupervisao": res_val["validacaoLabel"],
+                "justificativaPremio": res_val["justificativaPremio"],
+                "motivo": res_val["motivoFinal"] if not res_val["elegivelFinanceiro"] else "Atingiu todos os requisitos da campanha"
             }
             todos_tecnicos.append(item)
             posicao += 1
@@ -1011,8 +1171,9 @@ def export_ranking_xlsx(
             recorte = [t for t in recorte if not t["elegivel"]]
             label_elegibilidade = "Apenas Técnicos Inelegíveis"
 
-        # Lista de elegíveis do recorte para a Aba 'Elegíveis & Premiação'
-        elegiveis_recorte = [t for t in recorte if t["elegivel"]]
+        # Lista de elegíveis/avaliados por faixa >= 70 pts do recorte para a Aba 'Elegíveis & Premiação'
+        # (inclui casos auditados como Temporário/Desligado/Advertência/Férias para transparência com o Financeiro)
+        elegiveis_recorte = [t for t in recorte if t.get("atingiuNotaCorte") or t["elegivel"]]
 
         periodo_label = formatar_label_mes(data_ref)
         data_emissao_str = agora_brasilia().strftime("%d/%m/%Y às %H:%M")
@@ -1053,6 +1214,504 @@ def export_ranking_xlsx(
             headers={"Content-Disposition": f'attachment; filename="{filename}"'}
         )
 
+
+class ValidacaoSupervisaoItemRequest(BaseModel):
+    idTecnico: int
+    parecer: str
+    pagavel: Optional[bool] = None
+    feriasInicio: Optional[str] = None
+    feriasFim: Optional[str] = None
+    observacao: Optional[str] = None
+
+
+class ValidacaoSupervisaoBatchRequest(BaseModel):
+    campanhaId: Optional[int] = None
+    mesAno: Optional[str] = None
+    itens: List[ValidacaoSupervisaoItemRequest]
+
+
+def _resolver_data_ref_ranking(cur, campanhaId: Optional[int], mesAno: Optional[str]) -> Tuple[Optional[int], date]:
+    campanha_id = safe_int(campanhaId)
+    campanha = None
+    if campanha_id:
+        cur.execute("SELECT * FROM tb_campanha WHERE id_campanha = %s;", (campanha_id,))
+        campanha = cur.fetchone()
+    else:
+        cur.execute("SELECT * FROM tb_campanha WHERE ativa = true ORDER BY id_campanha DESC LIMIT 1;")
+        campanha = cur.fetchone()
+
+    data_ref: Optional[date] = None
+    if mesAno and not campanha_id:
+        try:
+            data_ref = date.fromisoformat(mesAno.strip()[:10])
+        except Exception:
+            data_ref = None
+
+    if not data_ref:
+        if campanha and campanha.get("data_fim"):
+            cur.execute(
+                """
+                SELECT MAX(mes_ano) AS max_mes
+                FROM tb_apuracao_mensal
+                WHERE mes_ano BETWEEN %s AND %s AND total_chamados > 0;
+                """,
+                (campanha["data_inicio"], campanha["data_fim"]),
+            )
+            row = cur.fetchone()
+            if row and row.get("max_mes"):
+                data_ref = row["max_mes"]
+
+        if not data_ref and mesAno:
+            try:
+                data_ref = date.fromisoformat(mesAno.strip()[:10])
+            except Exception:
+                data_ref = None
+
+        if not data_ref:
+            cur.execute("SELECT MAX(mes_ano) AS max_mes FROM tb_apuracao_mensal WHERE total_chamados > 0;")
+            row = cur.fetchone()
+            data_ref = row["max_mes"] if row and row.get("max_mes") else date.today().replace(day=1)
+
+    return (campanha["id_campanha"] if campanha else campanha_id), data_ref
+
+
+def _tecnico_no_escopo_supervisor(
+    row: Dict[str, Any],
+    sup_id: Optional[int],
+    ct_codigos_sup: List[str],
+) -> bool:
+    if not sup_id:
+        return False
+    if row.get("id_supervisor_gestor") == sup_id or row.get("id_supervisor_dir") == sup_id or row.get("id_supervisor_base") == sup_id:
+        return True
+    ct_of = str(row.get("ct_codigo_emprestimo") or row.get("ct_codigo_base") or "").strip().upper()
+    if ct_of and ct_of in {str(c).strip().upper() for c in (ct_codigos_sup or [])}:
+        return True
+    return False
+
+
+@router.get("/dashboard/ranking/validacao")
+def get_validacao_supervisao_ranking(
+    campanhaId: Optional[int] = Query(None),
+    mesAno: Optional[str] = Query(None),
+    supervisorId: Optional[int] = Query(None),
+    regiao: Optional[str] = Query(None),
+    baseAtp: Optional[str] = Query(None),
+    apenasAcimaCorte: bool = Query(False),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    """Lista os técnicos da apuração mensal com parecer da supervisão e cálculo proporcional CLT."""
+    with get_db_cursor() as cur:
+        ctx = obter_contexto_supervisor_detalhado(cur, current_user)
+        is_sup = bool(ctx.get("isSupervisor"))
+        is_mod = bool(ctx.get("isModerador") or ctx.get("isCoordenador"))
+        if not is_sup and not is_mod:
+            raise HTTPException(
+                status_code=403,
+                detail="Apenas Supervisores ou Moderadores podem acessar a validação da campanha.",
+            )
+
+        effective_sup_id = ctx.get("idSupervisor") if (is_sup and not is_mod) else safe_int(supervisorId)
+        ct_codigos_sup = list(ctx.get("ctCodigos") or []) if (is_sup and not is_mod) else []
+
+        resolved_camp_id, data_ref = _resolver_data_ref_ranking(cur, campanhaId, mesAno)
+        _, dias_mes = calendar.monthrange(data_ref.year, data_ref.month)
+
+        cur.execute(
+            """
+            SELECT a.*,
+                   c.id_colaborador AS id_tecnico, c.nome_completo, c.matricula, c.cargo, c.role,
+                   c.ct_codigo_base, c.ct_codigo_emprestimo, c.regiao AS colab_regiao,
+                   c.status_colaborador, c.ativo, COALESCE(c.tipo_contrato, 'proprio') AS tipo_contrato,
+                   c.data_demissao, c.data_inicio_ferias, c.data_fim_ferias,
+                   COALESCE(ge.id_colaborador, g.id_colaborador) AS id_gestor,
+                   COALESCE(ge.nome_completo, g.nome_completo) AS nome_gestor,
+                   s_dir.id_supervisor AS id_supervisor_dir,
+                   COALESCE(s_emp.id_supervisor, s_dir.id_supervisor) AS id_supervisor_gestor,
+                   b.id_supervisor AS id_supervisor_base,
+                   b.nome_atp, b.cidade AS base_cidade, b.uf AS base_uf, b.regiao AS base_regiao
+            FROM tb_apuracao_mensal a
+            JOIN tb_colaborador c ON c.id_colaborador = a.id_tecnico
+                 AND (
+                     c.status_colaborador IN ('Ativo', 'Emprestado', 'Férias')
+                     OR a.total_chamados > 0
+                     OR EXISTS (
+                         SELECT 1 FROM public.tb_validacao_supervisao vs
+                         WHERE vs.id_tecnico = c.id_colaborador AND vs.mes_ano = a.mes_ano
+                     )
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM tb_supervisor s
+                     WHERE UPPER(TRIM(s.matricula)) = UPPER(TRIM(c.matricula))
+                 )
+                 AND (c.role IS NULL OR c.role NOT IN ('SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR'))
+                 AND (c.cargo IS NULL OR (
+                     UPPER(c.cargo) NOT LIKE '%%SUPERVISOR%%'
+                     AND UPPER(c.cargo) NOT LIKE '%%COORDENADOR%%'
+                     AND UPPER(c.cargo) NOT LIKE '%%GERENTE%%'
+                     AND UPPER(c.cargo) NOT LIKE '%%LIDER%%'
+                 ))
+                 AND UPPER(c.matricula) NOT IN ('ADMIN', 'JOSE.EDUARDO', 'LEONARDO.SUP', 'SANTANNA-SUP', '72916', '72916-SUP', '72916-TEC')
+            LEFT JOIN tb_colaborador g ON g.id_colaborador = c.id_gestor
+            LEFT JOIN tb_colaborador ge ON ge.id_colaborador = c.id_gestor_emprestimo
+            LEFT JOIN tb_supervisor s_dir ON UPPER(TRIM(s_dir.matricula)) = UPPER(TRIM(g.matricula))
+            LEFT JOIN tb_supervisor s_emp ON UPPER(TRIM(s_emp.matricula)) = UPPER(TRIM(ge.matricula))
+            LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(NULLIF(TRIM(c.ct_codigo_emprestimo), ''), c.ct_codigo_base)
+            WHERE a.mes_ano = %s
+            ORDER BY a.pontuacao_total DESC, c.nome_completo ASC;
+            """,
+            (data_ref,),
+        )
+        rows = cur.fetchall()
+
+        validacoes_map, ferias_map = carregar_mapas_validacao_e_ferias(cur, data_ref)
+        lookup_cidade = carregar_lookup_bases()
+
+        reg_up = regiao.strip().upper() if (regiao and regiao.strip().upper() not in ("TODAS", "TODOS", "ALL")) else None
+        base_up = baseAtp.strip().upper() if (baseAtp and baseAtp.strip().upper() not in ("TODAS", "TODOS", "ALL")) else None
+
+        itens = []
+        for idx, r in enumerate(rows, start=1):
+            if is_sup and not is_mod:
+                if not _tecnico_no_escopo_supervisor(r, effective_sup_id, ct_codigos_sup):
+                    continue
+            elif effective_sup_id and effective_sup_id > 0:
+                if not _tecnico_no_escopo_supervisor(r, effective_sup_id, []):
+                    continue
+
+            ct_oficial = r.get("ct_codigo_emprestimo") or r.get("ct_codigo_base")
+            if r.get("base_cidade") and r.get("base_uf"):
+                base_label = f"{r.get('base_cidade')} - {r.get('base_uf')}".title()
+            elif ct_oficial and ct_oficial in lookup_cidade:
+                base_label = lookup_cidade[ct_oficial]
+            elif r.get("nome_atp"):
+                base_label = r.get("nome_atp")
+            else:
+                base_label = "Base Operacional"
+
+            macro_regiao = (r.get("base_regiao") or r.get("colab_regiao") or "").strip().upper()
+            if not macro_regiao and r.get("base_uf"):
+                uf = str(r.get("base_uf")).strip().upper()
+                if uf in ("PR", "SC", "RS"):
+                    macro_regiao = "SUL"
+                elif uf in ("SP", "RJ", "MG", "ES"):
+                    macro_regiao = "SUDESTE"
+                elif uf in ("DF", "GO", "MT", "MS"):
+                    macro_regiao = "CENTRO-OESTE"
+                elif uf in ("BA", "PE", "CE", "RN", "PB", "AL", "SE", "PI", "MA"):
+                    macro_regiao = "NORDESTE"
+                elif uf in ("AM", "PA", "TO", "RO", "AC", "RR", "AP"):
+                    macro_regiao = "NORTE"
+
+            if reg_up and macro_regiao != reg_up and reg_up not in macro_regiao:
+                continue
+            if base_up and not (
+                (ct_oficial and str(ct_oficial).strip().upper() == base_up)
+                or (base_up in base_label.upper())
+            ):
+                continue
+
+            tid_r = int(r["id_tecnico"])
+            sem_chamados = not r.get("total_chamados") or r["total_chamados"] == 0
+            total_pts = 0.0 if sem_chamados else val_to_double(r.get("pontuacao_total"))
+            atingiu_nota = (not sem_chamados) and (total_pts >= 70.0)
+            if apenasAcimaCorte and not atingiu_nota:
+                continue
+
+            f_win = ferias_map.get(tid_r)
+            if not f_win and r.get("data_inicio_ferias") and r.get("data_fim_ferias"):
+                f_win = (r["data_inicio_ferias"], r["data_fim_ferias"])
+
+            res_val = resolver_validacao_supervisao_premio(
+                data_ref=data_ref,
+                pontos_total=total_pts,
+                total_chamados=int(r.get("total_chamados") or 0),
+                status_elegibilidade_base=False if sem_chamados else bool(r.get("status_elegibilidade")),
+                motivo_base="Sem chamados atendidos no período" if sem_chamados else r.get("motivo_inelegibilidade"),
+                status_colaborador=r.get("status_colaborador"),
+                ativo=bool(r.get("ativo", True)),
+                tipo_contrato=r.get("tipo_contrato"),
+                data_demissao=r.get("data_demissao"),
+                ferias_win=f_win,
+                validacao_salva=validacoes_map.get(tid_r),
+                apuracao_row=r,
+            )
+
+            itens.append({
+                "posicao": idx,
+                "idTecnico": tid_r,
+                "matricula": r.get("matricula") or "-",
+                "tecnico": r.get("nome_completo") or "Técnico",
+                "supervisor": r.get("nome_gestor") or "Supervisão Geral",
+                "idSupervisor": r.get("id_supervisor_gestor"),
+                "idGestor": r.get("id_gestor"),
+                "regiao": macro_regiao or "NACIONAL",
+                "base": base_label,
+                "ctCodigoBase": ct_oficial,
+                "statusColaborador": r.get("status_colaborador") or "Ativo",
+                "tipoContrato": r.get("tipo_contrato") or "proprio",
+                "chamados": int(r.get("total_chamados") or 0),
+                "pontosTotal": total_pts,
+                "atingiuNotaCorte": atingiu_nota,
+                "elegivel": res_val["elegivelFinanceiro"],
+                "faixaPremio": res_val["faixaPremio"],
+                "premioIntegral": res_val["premioIntegral"],
+                "premio": res_val["premio"],
+                "fatorProporcional": res_val["fatorProporcional"],
+                "validacaoParecer": res_val["validacaoParecer"],
+                "validacaoLabel": res_val["validacaoLabel"],
+                "validacaoManual": res_val["validacaoManual"],
+                "pagavel": res_val["pagavel"],
+                "feriasInicio": res_val["feriasInicio"],
+                "feriasFim": res_val["feriasFim"],
+                "diasTrabalhados": res_val["diasTrabalhados"],
+                "diasTotaisCiclo": res_val["diasTotaisCiclo"],
+                "justificativaPremio": res_val["justificativaPremio"],
+                "observacaoValidacao": res_val["observacaoValidacao"],
+                "validadoPorNome": res_val["validadoPorNome"],
+            })
+
+        return {
+            "campanhaId": resolved_camp_id,
+            "mesAno": data_ref.isoformat(),
+            "periodoLabel": formatar_label_mes(data_ref),
+            "diasTotaisCiclo": dias_mes,
+            "escopoGlobal": bool(is_mod),
+            "idSupervisor": effective_sup_id,
+            "pareceresDisponiveis": [
+                {"value": k, "label": v} for k, v in PARECER_VALIDACAO_LABELS.items()
+            ],
+            "itens": itens,
+        }
+
+
+@router.put("/dashboard/ranking/validacao")
+def salvar_validacao_supervisao_ranking(
+    body: ValidacaoSupervisaoBatchRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    """Salva decisões de Validação da Supervisão (OK, Temporário, Desligado, Advertência ou Férias Proporcionais)."""
+    if not body.itens:
+        raise HTTPException(status_code=400, detail="Nenhum item enviado para validação.")
+
+    with get_db_cursor(commit=True) as cur:
+        ctx = obter_contexto_supervisor_detalhado(cur, current_user)
+        is_sup = bool(ctx.get("isSupervisor"))
+        is_mod = bool(ctx.get("isModerador") or ctx.get("isCoordenador"))
+        if not is_sup and not is_mod:
+            raise HTTPException(
+                status_code=403,
+                detail="Apenas Supervisores ou Moderadores podem validar resultados da campanha.",
+            )
+
+        effective_sup_id = ctx.get("idSupervisor") if (is_sup and not is_mod) else None
+        ct_codigos_sup = list(ctx.get("ctCodigos") or []) if (is_sup and not is_mod) else []
+
+        _, data_ref = _resolver_data_ref_ranking(cur, body.campanhaId, body.mesAno)
+        actor_mat = str(current_user.get("matricula") or "").strip() or None
+        actor_nome = str(current_user.get("nomeCompleto") or current_user.get("nome") or actor_mat or "Gestor").strip()
+
+        resultados = []
+        for item in body.itens:
+            parecer_up = (item.parecer or "").strip().upper()
+            if parecer_up not in PARECER_VALIDACAO_LABELS:
+                raise HTTPException(status_code=400, detail=f"Parecer inválido: {item.parecer}")
+
+            cur.execute(
+                """
+                SELECT c.id_colaborador AS id_tecnico, c.matricula, c.nome_completo,
+                       c.ct_codigo_base, c.ct_codigo_emprestimo, c.status_colaborador, c.ativo,
+                       COALESCE(c.tipo_contrato, 'proprio') AS tipo_contrato, c.data_demissao,
+                       c.data_inicio_ferias, c.data_fim_ferias,
+                       s_dir.id_supervisor AS id_supervisor_dir,
+                       COALESCE(s_emp.id_supervisor, s_dir.id_supervisor) AS id_supervisor_gestor,
+                       b.id_supervisor AS id_supervisor_base,
+                       a.id_apuracao, a.pontuacao_total, a.total_chamados, a.status_elegibilidade, a.motivo_inelegibilidade
+                FROM tb_colaborador c
+                LEFT JOIN tb_colaborador g ON g.id_colaborador = c.id_gestor
+                LEFT JOIN tb_colaborador ge ON ge.id_colaborador = c.id_gestor_emprestimo
+                LEFT JOIN tb_supervisor s_dir ON UPPER(TRIM(s_dir.matricula)) = UPPER(TRIM(g.matricula))
+                LEFT JOIN tb_supervisor s_emp ON UPPER(TRIM(s_emp.matricula)) = UPPER(TRIM(ge.matricula))
+                LEFT JOIN tb_base_atp b ON b.ct_codigo = COALESCE(NULLIF(TRIM(c.ct_codigo_emprestimo), ''), c.ct_codigo_base)
+                LEFT JOIN tb_apuracao_mensal a ON a.id_tecnico = c.id_colaborador AND a.mes_ano = %s
+                WHERE c.id_colaborador = %s
+                LIMIT 1;
+                """,
+                (data_ref, item.idTecnico),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail=f"Técnico {item.idTecnico} não encontrado.")
+
+            if is_sup and not is_mod:
+                if not _tecnico_no_escopo_supervisor(row, effective_sup_id, ct_codigos_sup):
+                    raise HTTPException(
+                        status_code=403,
+                        detail=f"Sem permissão para validar o técnico {row.get('nome_completo') or item.idTecnico} fora da sua equipe.",
+                    )
+
+            f_ini: Optional[date] = None
+            f_fim: Optional[date] = None
+            if item.feriasInicio and item.feriasInicio.strip():
+                try:
+                    f_ini = date.fromisoformat(item.feriasInicio.strip()[:10])
+                except ValueError:
+                    raise HTTPException(status_code=400, detail=f"Data início de férias inválida: {item.feriasInicio}")
+            if item.feriasFim and item.feriasFim.strip():
+                try:
+                    f_fim = date.fromisoformat(item.feriasFim.strip()[:10])
+                except ValueError:
+                    raise HTTPException(status_code=400, detail=f"Data fim de férias inválida: {item.feriasFim}")
+
+            if parecer_up == "FERIAS_PROPORCIONAL":
+                if (not f_ini or not f_fim) and row.get("data_inicio_ferias") and row.get("data_fim_ferias"):
+                    f_ini = f_ini or row["data_inicio_ferias"]
+                    f_fim = f_fim or row["data_fim_ferias"]
+                if not f_ini or not f_fim:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Informe data início e data fim das férias para {row.get('nome_completo') or item.idTecnico}.",
+                    )
+                if f_ini > f_fim:
+                    raise HTTPException(status_code=400, detail="Data início das férias não pode ser maior que data fim.")
+
+                cur.execute(
+                    """
+                    UPDATE public.tb_colaborador_ferias
+                    SET ativo = FALSE, updated_at = NOW()
+                    WHERE id_colaborador = %s AND ativo = TRUE AND data_inicio <= %s AND data_fim >= %s;
+                    """,
+                    (item.idTecnico, f_fim, f_ini),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO public.tb_colaborador_ferias (id_colaborador, data_inicio, data_fim, observacao, criado_por, ativo)
+                    VALUES (%s, %s, %s, %s, %s, TRUE);
+                    """,
+                    (item.idTecnico, f_ini, f_fim, item.observacao or "Validação da Supervisão", actor_mat),
+                )
+                cur.execute(
+                    """
+                    UPDATE public.tb_colaborador
+                    SET data_inicio_ferias = %s, data_fim_ferias = %s
+                    WHERE id_colaborador = %s;
+                    """,
+                    (f_ini, f_fim, item.idTecnico),
+                )
+
+            total_ch = int(row.get("total_chamados") or 0)
+            total_pts = 0.0 if total_ch == 0 else val_to_double(row.get("pontuacao_total"))
+            atingiu_nota = (total_ch > 0) and (total_pts >= 70.0)
+            pagavel_val = (
+                bool(item.pagavel)
+                if item.pagavel is not None
+                else (parecer_up in ("OK_DE_ACORDO", "FERIAS_PROPORCIONAL") and atingiu_nota)
+            )
+
+            synthetic_saved = {
+                "parecer": parecer_up,
+                "pagavel": pagavel_val,
+                "ferias_inicio": f_ini,
+                "ferias_fim": f_fim,
+                "observacao": item.observacao,
+                "validado_por_nome": actor_nome,
+            }
+            res_val = resolver_validacao_supervisao_premio(
+                data_ref=data_ref,
+                pontos_total=total_pts,
+                total_chamados=total_ch,
+                status_elegibilidade_base=False if total_ch == 0 else bool(row.get("status_elegibilidade")),
+                motivo_base="Sem chamados atendidos no período" if total_ch == 0 else row.get("motivo_inelegibilidade"),
+                status_colaborador=row.get("status_colaborador"),
+                ativo=bool(row.get("ativo", True)),
+                tipo_contrato=row.get("tipo_contrato"),
+                data_demissao=row.get("data_demissao"),
+                ferias_win=(f_ini, f_fim) if (f_ini and f_fim) else None,
+                validacao_salva=synthetic_saved,
+                apuracao_row=None,
+            )
+
+            cur.execute(
+                """
+                INSERT INTO public.tb_validacao_supervisao (
+                    mes_ano, id_tecnico, parecer, pagavel,
+                    ferias_inicio, ferias_fim, dias_trabalhados, dias_totais_ciclo,
+                    fator_proporcional, justificativa, observacao,
+                    validado_por_matricula, validado_por_nome, updated_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                ON CONFLICT (mes_ano, id_tecnico) DO UPDATE SET
+                    parecer = EXCLUDED.parecer,
+                    pagavel = EXCLUDED.pagavel,
+                    ferias_inicio = EXCLUDED.ferias_inicio,
+                    ferias_fim = EXCLUDED.ferias_fim,
+                    dias_trabalhados = EXCLUDED.dias_trabalhados,
+                    dias_totais_ciclo = EXCLUDED.dias_totais_ciclo,
+                    fator_proporcional = EXCLUDED.fator_proporcional,
+                    justificativa = EXCLUDED.justificativa,
+                    observacao = EXCLUDED.observacao,
+                    validado_por_matricula = EXCLUDED.validado_por_matricula,
+                    validado_por_nome = EXCLUDED.validado_por_nome,
+                    updated_at = NOW();
+                """,
+                (
+                    data_ref,
+                    item.idTecnico,
+                    parecer_up,
+                    pagavel_val,
+                    f_ini if parecer_up == "FERIAS_PROPORCIONAL" else None,
+                    f_fim if parecer_up == "FERIAS_PROPORCIONAL" else None,
+                    res_val["diasTrabalhados"],
+                    res_val["diasTotaisCiclo"],
+                    res_val["fatorProporcional"],
+                    res_val["justificativaPremio"],
+                    item.observacao,
+                    actor_mat,
+                    actor_nome,
+                ),
+            )
+
+            if row.get("id_apuracao"):
+                _, last_day_ref = calendar.monthrange(data_ref.year, data_ref.month)
+                mes_ini_ref = date(data_ref.year, data_ref.month, 1)
+                mes_fim_ref = date(data_ref.year, data_ref.month, last_day_ref)
+                cur.execute(
+                    """
+                    UPDATE public.tb_apuracao_mensal
+                    SET premio_integral = %s,
+                        premio_calculado = %s,
+                        fator_proporcional = %s,
+                        justificativa_premio = %s
+                    WHERE id_tecnico = %s
+                      AND mes_ano BETWEEN %s AND %s;
+                    """,
+                    (
+                        res_val["premioIntegral"],
+                        res_val["premio"],
+                        res_val["fatorProporcional"],
+                        res_val["justificativaPremio"],
+                        item.idTecnico,
+                        mes_ini_ref,
+                        mes_fim_ref,
+                    ),
+                )
+
+            resultados.append({
+                "idTecnico": item.idTecnico,
+                "parecer": parecer_up,
+                "validacaoLabel": res_val["validacaoLabel"],
+                "pagavel": pagavel_val,
+                "premio": res_val["premio"],
+                "fatorProporcional": res_val["fatorProporcional"],
+                "justificativaPremio": res_val["justificativaPremio"],
+            })
+
+        return {
+            "mesAno": data_ref.isoformat(),
+            "atualizados": len(resultados),
+            "itens": resultados,
+        }
+
 @router.get("/dashboard/tecnico/{id_tecnico}/pecas")
 def get_tecnico_pecas(
     id_tecnico: int,
@@ -1063,10 +1722,9 @@ def get_tecnico_pecas(
 ):
     with get_db_cursor() as cur:
         nome_tecnico = None
+        nomes_exatos_tec: List[str] = []
         if id_tecnico > 0:
-            cur.execute("SELECT nome_completo FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
-            t = cur.fetchone()
-            nome_tecnico = t["nome_completo"] if t else None
+            nome_tecnico, nomes_exatos_tec = resolver_nomes_exatos_tecnico(cur, id_tecnico)
         equipe_val = resolver_codigo_atp(cur, equipe)
         equipe_cts = resolver_cts_equipe(cur, equipe_val) if equipe_val else []
         sup_id = safe_int(idSupervisor)
@@ -1157,9 +1815,11 @@ def get_tecnico_pecas(
             )
         """
         params = []
-        if nome_tecnico:
-            sql += " AND UPPER(TRIM(p.tecnico_nome)) LIKE UPPER(TRIM(%s)) || '%%'"
-            params.append(nome_tecnico)
+        if id_tecnico > 0 and nomes_exatos_tec:
+            sql += f" AND {sql_norm_nome_expr('p.tecnico_nome')} = ANY(%s)"
+            params.append(nomes_exatos_tec)
+        elif id_tecnico > 0:
+            sql += " AND 1=0"
         elif equipe_cts:
             sql += " AND COALESCE(ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho, p.ct) = ANY(%s)"
             params.append(equipe_cts)
@@ -1233,7 +1893,8 @@ def get_tecnico_pecas(
                 FROM pecas p
                 LEFT JOIN chamados ch ON p.chamado = ch.chamado
                 LEFT JOIN tb_chamado c ON p.chamado = c.chamado::text
-                WHERE UPPER(COALESCE(ch.tipo, '')) = 'ATENDIMENTO ON SITE'
+                WHERE (ch.chamado IS NOT NULL OR c.chamado IS NOT NULL)
+                  AND UPPER(COALESCE(ch.tipo, CASE WHEN c.chamado IS NOT NULL THEN 'ATENDIMENTO ON SITE' ELSE '' END)) = 'ATENDIMENTO ON SITE'
                   AND {SQL_EXCLUSAO_ENCDESC_NAO_GARANTIA}
                   AND NOT (
                     COALESCE(c.is_urna, false) = true
@@ -1283,9 +1944,11 @@ def get_tecnico_pecas(
                 )
             """
             params_fb = []
-            if nome_tecnico:
-                sql_fb += " AND UPPER(TRIM(p.tecnico_nome)) LIKE UPPER(TRIM(%s)) || '%%'"
-                params_fb.append(nome_tecnico)
+            if id_tecnico > 0 and nomes_exatos_tec:
+                sql_fb += f" AND {sql_norm_nome_expr('p.tecnico_nome')} = ANY(%s)"
+                params_fb.append(nomes_exatos_tec)
+            elif id_tecnico > 0:
+                sql_fb += " AND 1=0"
             elif equipe_cts:
                 sql_fb += " AND COALESCE(ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho) = ANY(%s)"
                 params_fb.append(equipe_cts)
@@ -1362,10 +2025,9 @@ def get_tecnico_sla_perdidos(
         # Resolve bases do técnico ou supervisor
         ct_list = []
         nome_tecnico = None
+        nomes_exatos_tec: List[str] = []
         if id_tecnico > 0:
-            cur.execute("SELECT nome_completo FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
-            t = cur.fetchone()
-            nome_tecnico = t["nome_completo"] if t else None
+            nome_tecnico, nomes_exatos_tec = resolver_nomes_exatos_tecnico(cur, id_tecnico)
 
             # Prioriza a base de lotação principal
             cur.execute("SELECT ct_codigo FROM tb_tecnico_base WHERE id_tecnico = %s AND ct_codigo IS NOT NULL LIMIT 1;", (id_tecnico,))
@@ -1373,14 +2035,14 @@ def get_tecnico_sla_perdidos(
             if row_tec and row_tec.get("ct_codigo"):
                 ct_list = [row_tec["ct_codigo"]]
 
-            if not ct_list and nome_tecnico:
-                cur.execute("""
+            if not ct_list and (nome_tecnico or nomes_exatos_tec):
+                cur.execute(f"""
                     SELECT assistencia_centro_trabalho 
                     FROM tb_chamado 
-                    WHERE id_tecnico = %s OR UPPER(TRIM(tecnico_nome)) = UPPER(TRIM(%s))
+                    WHERE id_tecnico = %s OR {sql_norm_nome_expr('tecnico_nome')} = ANY(%s)
                     GROUP BY assistencia_centro_trabalho 
                     ORDER BY count(*) DESC LIMIT 1;
-                """, (id_tecnico, nome_tecnico))
+                """, (id_tecnico, nomes_exatos_tec or [""]))
                 r_ct = cur.fetchone()
                 if r_ct and r_ct.get("assistencia_centro_trabalho"):
                     ct_list = [r_ct["assistencia_centro_trabalho"]]
@@ -1405,9 +2067,9 @@ def get_tecnico_sla_perdidos(
                 "UPPER(TRIM(sla_status)) NOT IN ('DENTRO', 'NO PRAZO')"
             ]
             csla_params: List[Any] = [d_ini, d_fim]
-            if tipo_str == "individual" and id_tecnico > 0 and nome_tecnico:
-                csla_conds.append("UPPER(TRIM(tecnico_nome)) = UPPER(TRIM(%s))")
-                csla_params.append(nome_tecnico)
+            if tipo_str == "individual" and id_tecnico > 0 and nomes_exatos_tec:
+                csla_conds.append(f"{sql_norm_nome_expr('tecnico_nome')} = ANY(%s)")
+                csla_params.append(nomes_exatos_tec)
                 if ct_list:
                     csla_conds.append("ct_codigo = ANY(%s)")
                     csla_params.append(ct_list)
@@ -1417,9 +2079,9 @@ def get_tecnico_sla_perdidos(
                     csla_params.append(ct_list)
                 elif sup_id and not equipe_val:
                     csla_conds.append("1=0")
-                elif id_tecnico > 0 and nome_tecnico:
-                    csla_conds.append("UPPER(TRIM(tecnico_nome)) = UPPER(TRIM(%s))")
-                    csla_params.append(nome_tecnico)
+                elif id_tecnico > 0 and nomes_exatos_tec:
+                    csla_conds.append(f"{sql_norm_nome_expr('tecnico_nome')} = ANY(%s)")
+                    csla_params.append(nomes_exatos_tec)
 
             clause_csla = " AND ".join(csla_conds)
             sql = f"""
@@ -1489,11 +2151,12 @@ def get_tecnico_sla_perdidos(
             where_conds_ch.append("ch.ft >= %s AND ch.ft <= %s")
             p_ch.extend([d_ini, d_fim])
 
-        if tipo_str == "individual" and id_tecnico > 0 and nome_tecnico:
-            where_conds_c.append("(c.id_tecnico = %s OR UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(%s)))")
-            p_c.extend([id_tecnico, nome_tecnico])
-            where_conds_ch.append("UPPER(TRIM(ch.tecnico_nome)) = UPPER(TRIM(%s))")
-            p_ch.append(nome_tecnico)
+        if tipo_str == "individual" and id_tecnico > 0:
+            exatos = nomes_exatos_tec or [""]
+            where_conds_c.append(f"(c.id_tecnico = %s OR {sql_norm_nome_expr('c.tecnico_nome')} = ANY(%s))")
+            p_c.extend([id_tecnico, exatos])
+            where_conds_ch.append(f"{sql_norm_nome_expr('ch.tecnico_nome')} = ANY(%s)")
+            p_ch.append(exatos)
         else:
             if ct_list:
                 where_conds_c.append("c.assistencia_centro_trabalho = ANY(%s)")
@@ -1503,11 +2166,12 @@ def get_tecnico_sla_perdidos(
             elif sup_id and not equipe_val:
                 where_conds_c.append("1=0")
                 where_conds_ch.append("1=0")
-            elif id_tecnico > 0 and nome_tecnico:
-                where_conds_c.append("(c.id_tecnico = %s OR UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(%s)))")
-                p_c.extend([id_tecnico, nome_tecnico])
-                where_conds_ch.append("UPPER(TRIM(ch.tecnico_nome)) = UPPER(TRIM(%s))")
-                p_ch.append(nome_tecnico)
+            elif id_tecnico > 0:
+                exatos = nomes_exatos_tec or [""]
+                where_conds_c.append(f"(c.id_tecnico = %s OR {sql_norm_nome_expr('c.tecnico_nome')} = ANY(%s))")
+                p_c.extend([id_tecnico, exatos])
+                where_conds_ch.append(f"{sql_norm_nome_expr('ch.tecnico_nome')} = ANY(%s)")
+                p_ch.append(exatos)
 
         clause_c = " AND ".join(where_conds_c)
         clause_ch = " AND ".join(where_conds_ch)
@@ -1620,6 +2284,7 @@ def get_tecnico_sla_segmentos(
             "rotuloCompleto": "Operação Regional"
         }
 
+        nomes_exatos_seg: List[str] = []
         if id_tecnico > 0:
             cur.execute("""
                 SELECT t.nome_completo, t.id_supervisor, s.nome_completo as sup_nome 
@@ -1628,7 +2293,8 @@ def get_tecnico_sla_segmentos(
                 WHERE t.id_tecnico = %s LIMIT 1;
             """, (id_tecnico,))
             t = cur.fetchone()
-            nome_tec = t["nome_completo"] if t else ""
+            nome_tec, nomes_exatos_seg = resolver_nomes_exatos_tecnico(cur, id_tecnico)
+            nome_tec = nome_tec or (t["nome_completo"] if t else "")
             sup_direto = t.get("sup_nome") if t else ""
 
             # Busca todas as bases associadas ao técnico (lotação e centros vinculados)
@@ -1651,14 +2317,14 @@ def get_tecnico_sla_segmentos(
 
             if not base_rows:
                 # Deduz da base com mais atendimentos do técnico
-                cur.execute("""
+                cur.execute(f"""
                     SELECT c.assistencia_centro_trabalho as ct_codigo, b.nome_atp, b.cidade, b.uf, b.atp_resumidas, b.supervisor
                     FROM tb_chamado c
                     LEFT JOIN tb_base_atp b ON b.ct_codigo = c.assistencia_centro_trabalho
-                    WHERE c.id_tecnico = %s OR UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(%s))
+                    WHERE c.id_tecnico = %s OR {sql_norm_nome_expr('c.tecnico_nome')} = ANY(%s)
                     GROUP BY c.assistencia_centro_trabalho, b.nome_atp, b.cidade, b.uf, b.atp_resumidas, b.supervisor
                     ORDER BY count(*) DESC LIMIT 1;
-                """, (id_tecnico, nome_tec))
+                """, (id_tecnico, nomes_exatos_seg or [""]))
                 row_deduzida = cur.fetchone()
                 if row_deduzida:
                     base_rows = [row_deduzida]
@@ -1769,7 +2435,7 @@ def get_tecnico_sla_segmentos(
         row_csla = cur.fetchone()
         has_chamados_sla = bool(row_csla and (row_csla.get("cnt") or 0) > 0)
 
-        def _calc_segmentos_from_chamados_sla(ct_filter: Optional[List[str]], tec_filter: Optional[str]):
+        def _calc_segmentos_from_chamados_sla(ct_filter: Optional[List[str]], tec_filter: Optional[Any]):
             conds = [
                 "ft >= %s AND ft <= %s"
             ]
@@ -1778,8 +2444,12 @@ def get_tecnico_sla_segmentos(
                 conds.append("ct_codigo = ANY(%s)")
                 p.append(ct_filter)
             if tec_filter:
-                conds.append("UPPER(TRIM(tecnico_nome)) = UPPER(TRIM(%s))")
-                p.append(tec_filter)
+                if isinstance(tec_filter, list):
+                    conds.append(f"{sql_norm_nome_expr('tecnico_nome')} = ANY(%s)")
+                    p.append(tec_filter)
+                else:
+                    conds.append(f"{sql_norm_nome_expr('tecnico_nome')} = {sql_norm_nome_expr('%s')}")
+                    p.append(tec_filter)
             
             clause = " AND ".join(conds)
             q = f"""
@@ -1893,19 +2563,19 @@ def get_tecnico_sla_segmentos(
 
         # 1. Dados Individuais (se houver id_tecnico > 0)
         res_indiv = None
-        if id_tecnico > 0 and nome_tec:
+        if id_tecnico > 0 and (nome_tec or nomes_exatos_seg):
             if has_chamados_sla:
-                res_indiv_base = _calc_segmentos_from_chamados_sla(ct_list if ct_list else None, nome_tec) if ct_list else None
+                res_indiv_base = _calc_segmentos_from_chamados_sla(ct_list if ct_list else None, nomes_exatos_seg or [nome_tec]) if ct_list else None
                 if res_indiv_base and res_indiv_base["total"]["totalChamados"] > 0:
                     res_indiv = res_indiv_base
                 else:
-                    res_indiv = _calc_segmentos_from_chamados_sla(None, nome_tec)
+                    res_indiv = _calc_segmentos_from_chamados_sla(None, nomes_exatos_seg or [nome_tec])
             
             # Se chamados_sla não tiver registros para este técnico, faz fallback para tb_chamado
             if not res_indiv or res_indiv["total"]["totalChamados"] == 0:
                 res_indiv = _calc_segmentos(
-                    "(c.id_tecnico = %s OR UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(%s)))",
-                    [id_tecnico, nome_tec]
+                    f"(c.id_tecnico = %s OR {sql_norm_nome_expr('c.tecnico_nome')} = ANY(%s))",
+                    [id_tecnico, nomes_exatos_seg or [""]]
                 )
 
         # 2. Dados de Equipe (Base ATP / Operação)
@@ -2005,11 +2675,9 @@ def get_tecnico_perdas(
             where_conds.append("NOT (c.projeto LIKE 'H3-%%' OR UPPER(COALESCE(c.projeto, '')) LIKE '%%GOV%%')")
 
         if mode == 'individual' and id_tecnico > 0:
-            cur.execute("SELECT nome_completo FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
-            t = cur.fetchone()
-            nome_tec = t["nome_completo"] if t else ""
-            where_conds.append("(c.id_tecnico = %s OR UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(%s)))")
-            params.extend([id_tecnico, nome_tec])
+            _, nomes_exatos_perdas = resolver_nomes_exatos_tecnico(cur, id_tecnico)
+            where_conds.append(f"(c.id_tecnico = %s OR {sql_norm_nome_expr('c.tecnico_nome')} = ANY(%s))")
+            params.extend([id_tecnico, nomes_exatos_perdas or [""]])
         else:
             sup_id = safe_int(idSupervisor)
             cts = resolver_ct_codigos_perdas(cur, equipe_input=equipe, id_tecnico=id_tecnico, id_supervisor=sup_id)
@@ -2106,11 +2774,9 @@ def get_tecnico_perdas_semanais(
             where_conds.append("NOT (c.projeto LIKE 'H3-%%' OR UPPER(COALESCE(c.projeto, '')) LIKE '%%GOV%%')")
 
         if mode == 'individual' and id_tecnico > 0:
-            cur.execute("SELECT nome_completo FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
-            t = cur.fetchone()
-            nome_tec = t["nome_completo"] if t else ""
-            where_conds.append("(c.id_tecnico = %s OR UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(%s)))")
-            params.extend([id_tecnico, nome_tec])
+            _, nomes_exatos_ps = resolver_nomes_exatos_tecnico(cur, id_tecnico)
+            where_conds.append(f"(c.id_tecnico = %s OR {sql_norm_nome_expr('c.tecnico_nome')} = ANY(%s))")
+            params.extend([id_tecnico, nomes_exatos_ps or [""]])
         else:
             sup_id = safe_int(idSupervisor)
             cts = resolver_ct_codigos_perdas(cur, equipe_input=equipe, id_tecnico=id_tecnico, id_supervisor=sup_id)
@@ -2248,14 +2914,14 @@ def get_tecnico_pecas_distribuicao(
         cts_polo = resolver_cts_equipe(cur, equipe_val) if equipe_val else []
 
         if id_tecnico > 0:
-            cur.execute("SELECT nome_completo, matricula FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
-            t = cur.fetchone()
-            nome_tec = (t["nome_completo"] if t and t.get("nome_completo") else "").strip()
-            ch_conds.append("(c.id_tecnico = %s OR UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(%s)))")
-            ch_params.extend([id_tecnico, nome_tec])
-            pecas_conds.append("UPPER(TRIM(p.tecnico_nome)) = UPPER(TRIM(%s))")
-            pecas_conds.append("p.chamado IN (SELECT chamado::text FROM tb_chamado WHERE (id_tecnico = %s OR UPPER(TRIM(tecnico_nome)) = UPPER(TRIM(%s))) AND NOT COALESCE(is_urna, false))")
-            pecas_params.extend([nome_tec, id_tecnico, nome_tec])
+            nome_tec, nomes_exatos_met = resolver_nomes_exatos_tecnico(cur, id_tecnico)
+            nome_tec = nome_tec or ""
+            exatos_m = nomes_exatos_met or [""]
+            ch_conds.append(f"(c.id_tecnico = %s OR {sql_norm_nome_expr('c.tecnico_nome')} = ANY(%s))")
+            ch_params.extend([id_tecnico, exatos_m])
+            pecas_conds.append(f"{sql_norm_nome_expr('p.tecnico_nome')} = ANY(%s)")
+            pecas_conds.append(f"p.chamado IN (SELECT chamado::text FROM tb_chamado WHERE (id_tecnico = %s OR {sql_norm_nome_expr('tecnico_nome')} = ANY(%s)) AND NOT COALESCE(is_urna, false))")
+            pecas_params.extend([exatos_m, id_tecnico, exatos_m])
         elif cts_polo:
             ch_conds.append("c.assistencia_centro_trabalho = ANY(%s)")
             ch_params.append(cts_polo)
@@ -2332,7 +2998,8 @@ def get_tecnico_pecas_distribuicao(
             pecas_real_conds = [
                 "p.ft >= %s", 
                 "p.ft <= %s",
-                "UPPER(COALESCE(ch.tipo, '')) = 'ATENDIMENTO ON SITE'",
+                "(ch.chamado IS NOT NULL OR c.chamado IS NOT NULL)",
+                "UPPER(COALESCE(ch.tipo, CASE WHEN c.chamado IS NOT NULL THEN 'ATENDIMENTO ON SITE' ELSE '' END)) = 'ATENDIMENTO ON SITE'",
                 SQL_EXCLUSAO_ENCDESC_NAO_GARANTIA,
                 """NOT (
                     COALESCE(c.is_urna, false) = true
@@ -2369,9 +3036,11 @@ def get_tecnico_pecas_distribuicao(
             elif segmento == 'Corp':
                 pecas_real_conds.append("NOT (UPPER(COALESCE(ch.gp_segmento, '')) LIKE '%%GOV%%' OR COALESCE(c.projeto, ch.projeto, '') LIKE 'H3-%%')")
 
-            if id_tecnico > 0 and nome_tec:
-                pecas_real_conds.append("UPPER(TRIM(p.tecnico_nome)) LIKE UPPER(TRIM(%s)) || '%%'")
-                pecas_real_params.append(nome_tec)
+            if id_tecnico > 0 and nomes_exatos_met:
+                pecas_real_conds.append(f"{sql_norm_nome_expr('p.tecnico_nome')} = ANY(%s)")
+                pecas_real_params.append(nomes_exatos_met)
+            elif id_tecnico > 0:
+                pecas_real_conds.append("1=0")
             elif cts_polo:
                 pecas_real_conds.append("COALESCE(ch.assistencia_centro_trabalho, c.assistencia_centro_trabalho) = ANY(%s)")
                 pecas_real_params.append(cts_polo)
@@ -2665,11 +3334,9 @@ def get_tecnico_chamados(
         base_params = []
         tec_conds = []
         if id_tecnico > 0:
-            cur.execute("SELECT nome_completo FROM tb_tecnico WHERE id_tecnico = %s LIMIT 1;", (id_tecnico,))
-            t = cur.fetchone()
-            nome_tecnico = t["nome_completo"] if t else ""
-            tec_conds.append("(c.id_tecnico = %s OR UPPER(TRIM(c.tecnico_nome)) = UPPER(TRIM(%s)))")
-            base_params.extend([id_tecnico, nome_tecnico])
+            _, nomes_exatos_hist = resolver_nomes_exatos_tecnico(cur, id_tecnico)
+            tec_conds.append(f"(c.id_tecnico = %s OR {sql_norm_nome_expr('c.tecnico_nome')} = ANY(%s))")
+            base_params.extend([id_tecnico, nomes_exatos_hist or [""]])
         elif equipe_val:
             cts_polo = resolver_cts_equipe(cur, equipe_val)
             tec_conds.append("c.assistencia_centro_trabalho = ANY(%s)")

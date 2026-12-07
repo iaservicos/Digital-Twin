@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
+import { toTitleCase } from '../../utils/stringFormatters';
 
 interface ChamadoPerda {
   chamado: string;
@@ -600,7 +601,7 @@ export default function ModalChamadosPerdas({
                         <div className="grid grid-cols-1 sm:grid-cols-4 gap-x-4 gap-y-1 text-xs text-light-text-muted dark:text-text-muted">
                           <span className="flex items-center gap-1.5">
                             <User size={13} className="text-light-text-muted dark:text-text-muted shrink-0" />
-                            <strong className="text-light-text-main dark:text-text-main">Técnico:</strong> <span className="truncate">{item.tecnicoNome || 'N/A'}</span>
+                            <strong className="text-light-text-main dark:text-text-main">Técnico:</strong> <span className="truncate">{item.tecnicoNome ? toTitleCase(item.tecnicoNome) : 'N/A'}</span>
                           </span>
                           <span className="flex items-center gap-1.5">
                             <Building2 size={13} className="text-light-text-muted dark:text-text-muted shrink-0" />
