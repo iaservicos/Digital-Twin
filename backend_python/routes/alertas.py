@@ -1,4 +1,5 @@
 import logging
+import threading
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 from fastapi import APIRouter, HTTPException, Depends, status
@@ -26,50 +27,62 @@ router = APIRouter(tags=["Alertas & Mensageria"])
 # GARANTIA DEFENSIVA DE TABELAS (AUTO-MIGRAÇÃO EM RUNTIME SERVERLESS)
 # ==============================================================================
 
-def ensure_alert_tables(cur):
-    try:
-        cur.execute("""
-        CREATE TABLE IF NOT EXISTS tb_alerta (
-            id_alerta SERIAL PRIMARY KEY,
-            remetente_matricula VARCHAR(50) NOT NULL,
-            remetente_nome VARCHAR(255) NOT NULL,
-            remetente_role VARCHAR(50) NOT NULL,
-            titulo VARCHAR(255) NOT NULL,
-            mensagem TEXT NOT NULL,
-            categoria VARCHAR(50) DEFAULT 'COMUNICADO',
-            publico_alvo VARCHAR(50) NOT NULL,
-            alvo_id VARCHAR(100),
-            criado_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-            expira_em TIMESTAMP WITH TIME ZONE
-        );
+_ALERT_TABLES_ENSURED = False
+_ALERT_TABLES_LOCK = threading.Lock()
 
-        CREATE TABLE IF NOT EXISTS tb_alerta_leitura (
-            id_leitura SERIAL PRIMARY KEY,
-            id_alerta INT REFERENCES tb_alerta(id_alerta) ON DELETE CASCADE,
-            matricula VARCHAR(50) NOT NULL,
-            lido_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE(id_alerta, matricula)
-        );
 
-        CREATE TABLE IF NOT EXISTS tb_comunicacao_suporte (
-            id_ticket SERIAL PRIMARY KEY,
-            autor_matricula VARCHAR(50) NOT NULL,
-            autor_nome VARCHAR(255) NOT NULL,
-            autor_role VARCHAR(50) NOT NULL,
-            destinatario_tipo VARCHAR(50) NOT NULL,
-            destinatario_id VARCHAR(50),
-            assunto VARCHAR(255) NOT NULL,
-            categoria VARCHAR(100) NOT NULL,
-            mensagem TEXT NOT NULL,
-            resposta TEXT,
-            respondido_por VARCHAR(255),
-            respondido_em TIMESTAMP WITH TIME ZONE,
-            status VARCHAR(50) DEFAULT 'ABERTO',
-            criado_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-        );
-        """)
-    except Exception as e:
-        logger.warning(f"Aviso ao verificar tabelas de alerta: {e}")
+def ensure_alert_tables(_cur=None):
+    global _ALERT_TABLES_ENSURED
+    if _ALERT_TABLES_ENSURED:
+        return
+    with _ALERT_TABLES_LOCK:
+        if _ALERT_TABLES_ENSURED:
+            return
+        try:
+            with get_db_cursor(commit=True) as ddl_cur:
+                ddl_cur.execute("""
+                CREATE TABLE IF NOT EXISTS tb_alerta (
+                    id_alerta SERIAL PRIMARY KEY,
+                    remetente_matricula VARCHAR(50) NOT NULL,
+                    remetente_nome VARCHAR(255) NOT NULL,
+                    remetente_role VARCHAR(50) NOT NULL,
+                    titulo VARCHAR(255) NOT NULL,
+                    mensagem TEXT NOT NULL,
+                    categoria VARCHAR(50) DEFAULT 'COMUNICADO',
+                    publico_alvo VARCHAR(50) NOT NULL,
+                    alvo_id VARCHAR(100),
+                    criado_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                    expira_em TIMESTAMP WITH TIME ZONE
+                );
+
+                CREATE TABLE IF NOT EXISTS tb_alerta_leitura (
+                    id_leitura SERIAL PRIMARY KEY,
+                    id_alerta INT REFERENCES tb_alerta(id_alerta) ON DELETE CASCADE,
+                    matricula VARCHAR(50) NOT NULL,
+                    lido_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(id_alerta, matricula)
+                );
+
+                CREATE TABLE IF NOT EXISTS tb_comunicacao_suporte (
+                    id_ticket SERIAL PRIMARY KEY,
+                    autor_matricula VARCHAR(50) NOT NULL,
+                    autor_nome VARCHAR(255) NOT NULL,
+                    autor_role VARCHAR(50) NOT NULL,
+                    destinatario_tipo VARCHAR(50) NOT NULL,
+                    destinatario_id VARCHAR(50),
+                    assunto VARCHAR(255) NOT NULL,
+                    categoria VARCHAR(100) NOT NULL,
+                    mensagem TEXT NOT NULL,
+                    resposta TEXT,
+                    respondido_por VARCHAR(255),
+                    respondido_em TIMESTAMP WITH TIME ZONE,
+                    status VARCHAR(50) DEFAULT 'ABERTO',
+                    criado_em TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                );
+                """)
+            _ALERT_TABLES_ENSURED = True
+        except Exception as e:
+            logger.warning(f"Aviso ao verificar tabelas de alerta: {e}")
 
 # ==============================================================================
 # MODELOS PYDANTIC

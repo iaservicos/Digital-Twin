@@ -26,20 +26,14 @@ export default function TopBar() {
   
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [isAjudaOpen, setIsAjudaOpen] = useState(false);
-  const { campanhas, syncCampanhasFromApi } = useCampanhaStore();
+  const { campanhas, fetchCampanhasOnce } = useCampanhaStore();
   const { openDrawer, totalNaoLidos, openHelpCenter } = useAlertStore();
 
   useEffect(() => {
-    const fetchCampanhas = async () => {
-      try {
-        const res = await api.get('/campanha/todas');
-        syncCampanhasFromApi(res.data);
-      } catch (error) {
-        console.error('Erro ao buscar campanhas', error);
-      }
-    };
-    fetchCampanhas();
-  }, [syncCampanhasFromApi]);
+    fetchCampanhasOnce().catch((error) => {
+      console.error('Erro ao buscar campanhas', error);
+    });
+  }, [fetchCampanhasOnce]);
 
   const toggleTheme = () => {
     setTheme(theme === 'dark' ? 'light' : 'dark');

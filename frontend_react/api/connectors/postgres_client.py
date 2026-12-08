@@ -68,8 +68,10 @@ class PostgreSQLClient:
         """
         if not self.host or not self.user:
             raise RuntimeError("Configurações do banco de dados (POSTGRES_HOST, POSTGRES_USER) não configuradas nas variáveis de ambiente.")
-        alt_port = 5432 if self.port == 6543 else 6543
-        ports_to_try = [self.port, alt_port]
+        is_supabase_pooler = ".pooler.supabase.com" in self.host.lower()
+        primary_port = 6543 if is_supabase_pooler else self.port
+        alt_port = 5432 if primary_port == 6543 else 6543
+        ports_to_try = [primary_port, alt_port]
 
         last_error = None
         for p in ports_to_try:
@@ -78,7 +80,7 @@ class PostgreSQLClient:
                 conn_info = (
                     f"host={self.host} port={p} dbname={self.dbname} "
                     f"user={self.user} password={self.password} sslmode=require "
-                    f"connect_timeout=15"
+                    f"connect_timeout=5"
                 )
                 conn = psycopg.connect(conn_info, autocommit=True)
                 with conn.cursor() as cur:
@@ -91,7 +93,8 @@ class PostgreSQLClient:
                     conn = psycopg2.connect(
                         host=self.host, port=p, dbname=self.dbname,
                         user=self.user, password=self.password, sslmode="require",
-                        connect_timeout=15
+                        connect_timeout=5, keepalives=1, keepalives_idle=10,
+                        keepalives_interval=5, keepalives_count=2
                     )
                     logger.info(f"Conexão psycopg2 estabelecida com sucesso na porta {p}.")
                     return conn

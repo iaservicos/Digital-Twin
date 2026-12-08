@@ -68,28 +68,33 @@ class VincularMatriculaRequest(BaseModel):
     id: int
     matricula: str
 
-def resolver_cidade_regiao(ct_bases: Optional[List[str]]) -> str:
+def resolver_cidade_regiao(ct_bases: Optional[List[str]], cur=None) -> str:
     """Resolve o nome da cidade/UF a partir dos centros de trabalho (ct_bases)."""
     if not ct_bases:
         return ""
+    sql = """
+        SELECT cidade, uf, nome_atp 
+        FROM tb_base_atp 
+        WHERE ct_codigo = ANY(%s) 
+        LIMIT 1;
+    """
     try:
-        with get_db_cursor() as cur:
-            cur.execute("""
-                SELECT cidade, uf, nome_atp 
-                FROM tb_base_atp 
-                WHERE ct_codigo = ANY(%s) 
-                LIMIT 1;
-            """, (ct_bases,))
+        if cur is not None:
+            cur.execute(sql, (ct_bases,))
             base = cur.fetchone()
-            if base:
-                cidade = (base.get("cidade") or "").strip()
-                uf = (base.get("uf") or "").strip()
-                if cidade and uf:
-                    return f"{cidade}/{uf}"
-                elif cidade:
-                    return cidade
-                elif base.get("nome_atp"):
-                    return base["nome_atp"].strip()
+        else:
+            with get_db_cursor() as local_cur:
+                local_cur.execute(sql, (ct_bases,))
+                base = local_cur.fetchone()
+        if base:
+            cidade = (base.get("cidade") or "").strip()
+            uf = (base.get("uf") or "").strip()
+            if cidade and uf:
+                return f"{cidade}/{uf}"
+            elif cidade:
+                return cidade
+            elif base.get("nome_atp"):
+                return base["nome_atp"].strip()
     except Exception as e:
         logger.warning(f"Erro ao resolver cidade da base: {e}")
     return ",".join(ct_bases)
@@ -156,7 +161,7 @@ def login(request: AuthRequest, request_http: Request):
                     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Matrícula ou senha inválidos.")
 
                 ct_bases = tecnico.get("ct_bases") or []
-                local_equipe = resolver_cidade_regiao(ct_bases)
+                local_equipe = resolver_cidade_regiao(ct_bases, cur=cur)
                 user_cargo = tecnico.get("cargo") or "Técnico de Campo"
                 user_role = tecnico.get("role") or "PADRAO"
                 sup_id_login = None

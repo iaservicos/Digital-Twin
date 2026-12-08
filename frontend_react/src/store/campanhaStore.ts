@@ -2,6 +2,11 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
+import { api } from '../services/api';
+
+let inflightCampanhasPromise: Promise<Campanha[]> | null = null;
+let lastCampanhasFetchedAt = 0;
+const CAMPANHAS_CACHE_TTL_MS = 30_000;
 
 export interface Campanha {
   idCampanha: number;
@@ -32,6 +37,7 @@ interface CampanhaState {
   setCampanhas: (campanhas: Campanha[]) => void;
   setSelectedCampanha: (campanha: Campanha | null, isManual?: boolean) => void;
   syncCampanhasFromApi: (campanhas: Campanha[]) => void;
+  fetchCampanhasOnce: (forceRefresh?: boolean) => Promise<Campanha[]>;
   resetCampanhaSelection: () => void;
 }
 
@@ -67,7 +73,34 @@ export const useCampanhaStore = create<CampanhaState>()(
 
         set({ campanhas, selectedCampanha: storedInDb });
       },
-      resetCampanhaSelection: () => set({ selectedCampanha: null, isManualSelection: false }),
+      fetchCampanhasOnce: async (forceRefresh = false) => {
+        const current = get().campanhas;
+        const now = Date.now();
+        if (!forceRefresh && current.length > 0 && now - lastCampanhasFetchedAt < CAMPANHAS_CACHE_TTL_MS) {
+          return current;
+        }
+        if (inflightCampanhasPromise) {
+          return inflightCampanhasPromise;
+        }
+        inflightCampanhasPromise = api
+          .get<Campanha[]>('/campanha/todas')
+          .then((res) => {
+            const lista = Array.isArray(res.data) ? res.data : [];
+            if (lista.length > 0) {
+              get().syncCampanhasFromApi(lista);
+              lastCampanhasFetchedAt = Date.now();
+            }
+            return lista;
+          })
+          .finally(() => {
+            inflightCampanhasPromise = null;
+          });
+        return inflightCampanhasPromise;
+      },
+      resetCampanhaSelection: () => {
+        lastCampanhasFetchedAt = 0;
+        set({ selectedCampanha: null, isManualSelection: false });
+      },
     }),
     {
       name: 'campanha-storage',

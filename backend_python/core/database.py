@@ -15,33 +15,29 @@ def get_connection_pool():
     if _pool is None or _pool.closed:
         port = config.POSTGRES_PORT or 6543
         alt_port = 5432 if port == 6543 else 6543
+        conn_opts = dict(
+            minconn=1,
+            maxconn=10,
+            host=config.POSTGRES_HOST,
+            dbname=config.POSTGRES_DB,
+            user=config.POSTGRES_USER,
+            password=config.POSTGRES_PASSWORD,
+            sslmode="require",
+            connect_timeout=5,
+            keepalives=1,
+            keepalives_idle=10,
+            keepalives_interval=5,
+            keepalives_count=2,
+            tcp_user_timeout=10000,
+            options="-c statement_timeout=25000",
+        )
         try:
-            _pool = pool.ThreadedConnectionPool(
-                minconn=1,
-                maxconn=10,
-                host=config.POSTGRES_HOST,
-                port=port,
-                dbname=config.POSTGRES_DB,
-                user=config.POSTGRES_USER,
-                password=config.POSTGRES_PASSWORD,
-                sslmode="require",
-                connect_timeout=15
-            )
+            _pool = pool.ThreadedConnectionPool(port=port, **conn_opts)
             logger.info(f"Pool de conexões PostgreSQL/Supabase inicializado com sucesso na porta {port}.")
         except Exception as e:
             logger.warning(f"Erro ao inicializar pool na porta {port} ({e}). Tentando fallback na porta {alt_port}...")
             try:
-                _pool = pool.ThreadedConnectionPool(
-                    minconn=1,
-                    maxconn=10,
-                    host=config.POSTGRES_HOST,
-                    port=alt_port,
-                    dbname=config.POSTGRES_DB,
-                    user=config.POSTGRES_USER,
-                    password=config.POSTGRES_PASSWORD,
-                    sslmode="require",
-                    connect_timeout=15
-                )
+                _pool = pool.ThreadedConnectionPool(port=alt_port, **conn_opts)
                 logger.info(f"Pool de conexões inicializado com sucesso na porta de fallback {alt_port}.")
             except Exception as e_alt:
                 logger.error(f"Erro ao inicializar pool de conexões em ambas as portas: {e_alt}")
@@ -53,10 +49,14 @@ def get_db_connection():
     """Obtém uma conexão do pool e devolve ao finalizar."""
     p = get_connection_pool()
     conn = p.getconn()
+    broken = False
     try:
         yield conn
+    except (psycopg2.OperationalError, psycopg2.InterfaceError):
+        broken = True
+        raise
     finally:
-        p.putconn(conn)
+        p.putconn(conn, close=broken or bool(conn.closed))
 
 @contextmanager
 def get_db_cursor(commit: bool = False):

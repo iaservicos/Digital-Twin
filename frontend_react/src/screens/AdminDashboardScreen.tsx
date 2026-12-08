@@ -34,7 +34,7 @@ import SupervisorDashboardScreen from './SupervisorDashboardScreen';
 
 export default function AdminDashboardScreen() {
   const { user } = useAuthStore();
-  const { selectedCampanha, syncCampanhasFromApi } = useCampanhaStore();
+  const { selectedCampanha } = useCampanhaStore();
   
   // Identifica se é Moderador (nível 3 / Moderação Global)
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
@@ -89,37 +89,57 @@ export default function AdminDashboardScreen() {
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
-      // Primeiro busca supervisores para identificar o logado
-      let supList: any[] = [];
-      try {
-        const supResp = await api.get('/supervisores');
-        supList = supResp.data || [];
-        setTodosSupervisores(supList);
-      } catch (errSup) {
-        console.warn('Aviso: Falha ao carregar lista de supervisores:', errSup);
-      }
-      
-      // Se for supervisor, passamos o id dele na requisição para não baixar a base inteira
-      let queryIdSupervisor = undefined;
-      if (!isModerador && user?.matricula) {
-         const logado = supList.find((s: any) => 
-           String(s.matricula) === String(user.matricula) || 
-           String(s.idSupervisor) === String(user.matricula) ||
-           (user.nomeCompleto && s.nomeCompleto?.toLowerCase() === user.nomeCompleto.toLowerCase())
-         );
-         if (logado) queryIdSupervisor = logado.idSupervisor;
-      }
-
       const rankingParams: Record<string, any> = {};
       const activeCamp = useCampanhaStore.getState().selectedCampanha;
       if (activeCamp?.idCampanha) rankingParams.campanhaId = activeCamp.idCampanha;
       if (activeCamp?.dataFim) rankingParams.mesAno = activeCamp.dataFim;
 
-      const [rankingRes, tecnicosRes, basesRes] = await Promise.allSettled([
-        api.get('/dashboard/ranking', { params: rankingParams }),
-        api.get('/tecnicos', { params: { idSupervisor: queryIdSupervisor, apenasValidados: true } }),
-        api.get('/bases', { params: { idSupervisor: queryIdSupervisor } })
-      ]);
+      const supPromise = api.get('/supervisores');
+      let queryIdSupervisor: any = undefined;
+      let rankingRes: PromiseSettledResult<any>;
+      let tecnicosRes: PromiseSettledResult<any>;
+      let basesRes: PromiseSettledResult<any>;
+
+      if (isModerador) {
+        const [supSettled, rk, tec, bs] = await Promise.allSettled([
+          supPromise,
+          api.get('/dashboard/ranking', { params: rankingParams }),
+          api.get('/tecnicos', { params: { apenasValidados: true } }),
+          api.get('/bases'),
+        ]);
+        if (supSettled.status === 'fulfilled') {
+          setTodosSupervisores(supSettled.value.data || []);
+        } else {
+          console.warn('Aviso: Falha ao carregar lista de supervisores:', supSettled.reason);
+        }
+        rankingRes = rk;
+        tecnicosRes = tec;
+        basesRes = bs;
+      } else {
+        let supList: any[] = [];
+        try {
+          const supResp = await supPromise;
+          supList = supResp.data || [];
+          setTodosSupervisores(supList);
+        } catch (errSup) {
+          console.warn('Aviso: Falha ao carregar lista de supervisores:', errSup);
+        }
+
+        if (user?.matricula) {
+          const logado = supList.find((s: any) =>
+            String(s.matricula) === String(user.matricula) ||
+            String(s.idSupervisor) === String(user.matricula) ||
+            (user.nomeCompleto && s.nomeCompleto?.toLowerCase() === user.nomeCompleto.toLowerCase())
+          );
+          if (logado) queryIdSupervisor = logado.idSupervisor;
+        }
+
+        [rankingRes, tecnicosRes, basesRes] = await Promise.allSettled([
+          api.get('/dashboard/ranking', { params: rankingParams }),
+          api.get('/tecnicos', { params: { idSupervisor: queryIdSupervisor, apenasValidados: true } }),
+          api.get('/bases', { params: { idSupervisor: queryIdSupervisor } })
+        ]);
+      }
       
       if (rankingRes.status === 'fulfilled' && rankingRes.value?.data) {
         setRankingOriginal(rankingRes.value.data);
@@ -146,18 +166,8 @@ export default function AdminDashboardScreen() {
   }, [isModerador, user?.matricula, user?.nomeCompleto, selectedCampanha?.idCampanha, selectedCampanha?.dataFim]);
 
   useEffect(() => {
-    let mounted = true;
-    api.get('/campanha/todas')
-      .then((res) => {
-        if (mounted && Array.isArray(res.data) && res.data.length > 0) {
-          syncCampanhasFromApi(res.data);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      mounted = false;
-    };
-  }, [syncCampanhasFromApi]);
+    useCampanhaStore.getState().fetchCampanhasOnce().catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetchData();
