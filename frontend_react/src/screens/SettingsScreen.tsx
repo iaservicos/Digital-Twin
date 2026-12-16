@@ -571,10 +571,10 @@ export default function SettingsScreen() {
     }
   };
 
-  // Disparar Atualização Incremental (Diária)
+  // Disparar Atualização Incremental (Diária: D-3 até hoje)
   const handleAtualizarCampanhaDiaria = async () => {
     try {
-      await triggerIncrementalCampaignSync(customDataInicio, customDataFim);
+      await triggerIncrementalCampaignSync();
     } catch (e) {
       console.error('Erro ao acionar atualização diária:', e);
     }
@@ -909,7 +909,7 @@ export default function SettingsScreen() {
                       disabled={tracker.status === 'processing'}
                       icon={<BarChart3 size={16} className={tracker.status === 'processing' ? 'animate-pulse' : ''} />}
                       className="text-xs sm:text-sm px-5 py-2.5 shadow-lg shadow-primary/20"
-                      title="Rotina Diária: Carga incremental rápida dos dados recentes + recálculo de KPIs"
+                      title="Rotina Diária: Carga incremental rápida dos últimos 3 dias (D-3 até hoje) + recálculo de KPIs"
                     >
                       {tracker.status === 'processing' ? 'Processando...' : 'Atualizar Campanha'}
                     </Button>

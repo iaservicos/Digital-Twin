@@ -133,66 +133,71 @@ class PostgreSQLClient:
                     conn.commit()
 
                 buffer = io.BytesIO()
-                formatted_df.write_csv(buffer)
-                buffer.seek(0)
+                try:
+                    formatted_df.write_csv(buffer)
+                    buffer.seek(0)
+                    del formatted_df
 
-                if table_name == "pecas":
-                    # Staging seguro para pecas para respeitar o índice único idx_pecas_unique_chamado_peca_acao_ft
-                    temp_table = f"temp_staging_{table_name}"
-                    cur.execute(f"CREATE TEMP TABLE IF NOT EXISTS {temp_table} (LIKE {target_table} INCLUDING DEFAULTS);")
-                    cur.execute(f"TRUNCATE TABLE {temp_table};")
+                    if table_name == "pecas":
+                        # Staging seguro para pecas para respeitar o índice único idx_pecas_unique_chamado_peca_acao_ft
+                        temp_table = f"temp_staging_{table_name}"
+                        cur.execute(f"CREATE TEMP TABLE IF NOT EXISTS {temp_table} (LIKE {target_table} INCLUDING DEFAULTS);")
+                        cur.execute(f"TRUNCATE TABLE {temp_table};")
 
-                    copy_query = f"COPY {temp_table} ({columns_formatted}) FROM STDIN WITH (FORMAT csv, HEADER true, NULL '')"
-                    with cur.copy(copy_query) as copy:
-                        while data := buffer.read(65536):
-                            copy.write(data)
+                        copy_query = f"COPY {temp_table} ({columns_formatted}) FROM STDIN WITH (FORMAT csv, HEADER true, NULL '')"
+                        with cur.copy(copy_query) as copy:
+                            while data := buffer.read(65536):
+                                copy.write(data)
 
-                    merge_sql = f"""
-                        INSERT INTO {target_table} ({columns_formatted})
-                        SELECT DISTINCT ON ("chamado", "cod_aplic_desc", "acao", "ft") {columns_formatted} 
-                        FROM {temp_table}
-                        ORDER BY "chamado", "cod_aplic_desc", "acao", "ft"
-                        ON CONFLICT ("chamado", "cod_aplic_desc", "acao", "ft") DO NOTHING;
-                    """
-                    cur.execute(merge_sql)
-                    conn.commit()
-                elif not conflict_cols:
-                    # Carregamento direto ultra-rápido via COPY sem necessidade de tabela temporária
-                    copy_query = f"COPY {target_table} ({columns_formatted}) FROM STDIN WITH (FORMAT csv, HEADER true, NULL '')"
-                    with cur.copy(copy_query) as copy:
-                        while data := buffer.read(65536):
-                            copy.write(data)
-                    conn.commit()
-                else:
-                    # 2. Criar tabela temporária de staging idêntica à de destino para upsert
-                    temp_table = f"temp_staging_{table_name}"
-                    cur.execute(f"CREATE TEMP TABLE IF NOT EXISTS {temp_table} (LIKE {target_table} INCLUDING DEFAULTS);")
-                    cur.execute(f"TRUNCATE TABLE {temp_table};")
+                        merge_sql = f"""
+                            INSERT INTO {target_table} ({columns_formatted})
+                            SELECT DISTINCT ON ("chamado", "cod_aplic_desc", "acao", "ft") {columns_formatted} 
+                            FROM {temp_table}
+                            ORDER BY "chamado", "cod_aplic_desc", "acao", "ft"
+                            ON CONFLICT ("chamado", "cod_aplic_desc", "acao", "ft") DO NOTHING;
+                        """
+                        cur.execute(merge_sql)
+                        conn.commit()
+                    elif not conflict_cols:
+                        # Carregamento direto ultra-rápido via COPY sem necessidade de tabela temporária
+                        copy_query = f"COPY {target_table} ({columns_formatted}) FROM STDIN WITH (FORMAT csv, HEADER true, NULL '')"
+                        with cur.copy(copy_query) as copy:
+                            while data := buffer.read(65536):
+                                copy.write(data)
+                        conn.commit()
+                    else:
+                        # 2. Criar tabela temporária de staging idêntica à de destino para upsert
+                        temp_table = f"temp_staging_{table_name}"
+                        cur.execute(f"CREATE TEMP TABLE IF NOT EXISTS {temp_table} (LIKE {target_table} INCLUDING DEFAULTS);")
+                        cur.execute(f"TRUNCATE TABLE {temp_table};")
 
-                    copy_query = f"COPY {temp_table} ({columns_formatted}) FROM STDIN WITH (FORMAT csv, HEADER true, NULL '')"
-                    with cur.copy(copy_query) as copy:
-                        while data := buffer.read(65536):
-                            copy.write(data)
+                        copy_query = f"COPY {temp_table} ({columns_formatted}) FROM STDIN WITH (FORMAT csv, HEADER true, NULL '')"
+                        with cur.copy(copy_query) as copy:
+                            while data := buffer.read(65536):
+                                copy.write(data)
 
-                    # Transferência com ON CONFLICT e DISTINCT ON para eliminar CardinalityViolation e duplicatas
-                    conflict_cols_sql = ", ".join(f'"{c}"' for c in conflict_cols)
-                    non_conflict_cols = [c for c in formatted_df.columns if c not in conflict_cols]
-                    update_assignments = ", ".join([f'"{c}" = EXCLUDED."{c}"' for c in non_conflict_cols])
-                    on_conflict_clause = (
-                        f"DO UPDATE SET {update_assignments}"
-                        if update_assignments
-                        else "DO NOTHING"
-                    )
+                        # Transferência com ON CONFLICT e DISTINCT ON para eliminar CardinalityViolation e duplicatas
+                        conflict_cols_sql = ", ".join(f'"{c}"' for c in conflict_cols)
+                        non_conflict_cols = [c for c in df.columns if c not in conflict_cols]
+                        update_assignments = ", ".join([f'"{c}" = EXCLUDED."{c}"' for c in non_conflict_cols])
+                        on_conflict_clause = (
+                            f"DO UPDATE SET {update_assignments}"
+                            if update_assignments
+                            else "DO NOTHING"
+                        )
 
-                    merge_sql = f"""
-                        INSERT INTO {target_table} ({columns_formatted})
-                        SELECT DISTINCT ON ({conflict_cols_sql}) {columns_formatted} 
-                        FROM {temp_table}
-                        ORDER BY {conflict_cols_sql}
-                        ON CONFLICT ({conflict_cols_sql}) {on_conflict_clause};
-                    """
-                    cur.execute(merge_sql)
-                    conn.commit()
+                        merge_sql = f"""
+                            INSERT INTO {target_table} ({columns_formatted})
+                            SELECT DISTINCT ON ({conflict_cols_sql}) {columns_formatted} 
+                            FROM {temp_table}
+                            ORDER BY {conflict_cols_sql}
+                            ON CONFLICT ({conflict_cols_sql}) {on_conflict_clause};
+                        """
+                        cur.execute(merge_sql)
+                        conn.commit()
+                finally:
+                    buffer.close()
+                    del buffer
 
         logger.info(f"Gravados/Atualizados {rows_count} registros com sucesso na tabela '{target_table}'.")
         return rows_count

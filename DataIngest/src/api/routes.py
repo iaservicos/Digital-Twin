@@ -1,4 +1,5 @@
 import logging
+import threading
 import time
 import uuid
 from typing import Optional, List, Dict, Any
@@ -14,6 +15,26 @@ import polars as pl
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["DataIngest API"], dependencies=[Depends(verify_api_key)])
+_sync_lock = threading.Lock()
+
+
+def _execute_step_locked(step_name: str, step_fn) -> Dict[str, Any]:
+    """Executa etapa de sincronização sob lock exclusivo para evitar picos concorrentes de memória."""
+    if not _sync_lock.acquire(blocking=False):
+        raise HTTPException(
+            status_code=409,
+            detail="Já existe uma sincronização em andamento. Aguarde a conclusão antes de tentar novamente."
+        )
+    try:
+        res = step_fn()
+        return {"status": "success", "step": step_name, "summary": res}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Erro na etapa de {step_name}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Erro em {step_name}: {str(e)}")
+    finally:
+        _sync_lock.release()
 
 
 class SyncRequest(BaseModel):
@@ -78,60 +99,36 @@ def abort_sync_endpoint(body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
 @router.post("/sync/step/chamados", response_model=Dict[str, Any], tags=["Sincronização"])
 def sync_step_chamados_endpoint(body: Optional[SyncRequest] = None) -> Dict[str, Any]:
     """Etapa 1: Extrai e grava a tabela de chamados (~8s)."""
-    try:
-        req_inicio = body.data_inicio if body else None
-        req_fim = body.data_fim if body else None
-        req_limit = body.limit_per_table if body else None
-        etl = ETLService()
-        res = etl.sync_step_chamados(req_inicio, req_fim, req_limit)
-        return {"status": "success", "step": "chamados", "summary": res}
-    except Exception as e:
-        logger.error(f"Erro na etapa de chamados: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Erro em chamados: {str(e)}")
+    req_inicio = body.data_inicio if body else None
+    req_fim = body.data_fim if body else None
+    req_limit = body.limit_per_table if body else None
+    return _execute_step_locked("chamados", lambda: ETLService().sync_step_chamados(req_inicio, req_fim, req_limit))
 
 
 @router.post("/sync/step/reincidentes", response_model=Dict[str, Any], tags=["Sincronização"])
 def sync_step_reincidentes_endpoint(body: Optional[SyncRequest] = None) -> Dict[str, Any]:
     """Etapa 2: Extrai e grava a tabela de reincidentes (~4s)."""
-    try:
-        req_inicio = body.data_inicio if body else None
-        req_fim = body.data_fim if body else None
-        req_limit = body.limit_per_table if body else None
-        etl = ETLService()
-        res = etl.sync_step_reincidentes(req_inicio, req_fim, req_limit)
-        return {"status": "success", "step": "reincidentes", "summary": res}
-    except Exception as e:
-        logger.error(f"Erro na etapa de reincidentes: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Erro em reincidentes: {str(e)}")
+    req_inicio = body.data_inicio if body else None
+    req_fim = body.data_fim if body else None
+    req_limit = body.limit_per_table if body else None
+    return _execute_step_locked("reincidentes", lambda: ETLService().sync_step_reincidentes(req_inicio, req_fim, req_limit))
 
 
 @router.post("/sync/step/pecas", response_model=Dict[str, Any], tags=["Sincronização"])
 def sync_step_pecas_endpoint(body: Optional[SyncRequest] = None) -> Dict[str, Any]:
     """Etapa 3: Extrai e grava a tabela de peças com filtro do período (~10s)."""
-    try:
-        req_inicio = body.data_inicio if body else None
-        req_fim = body.data_fim if body else None
-        req_limit = body.limit_per_table if body else None
-        etl = ETLService()
-        res = etl.sync_step_pecas(req_inicio, req_fim, req_limit)
-        return {"status": "success", "step": "pecas", "summary": res}
-    except Exception as e:
-        logger.error(f"Erro na etapa de peças: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Erro em peças: {str(e)}")
+    req_inicio = body.data_inicio if body else None
+    req_fim = body.data_fim if body else None
+    req_limit = body.limit_per_table if body else None
+    return _execute_step_locked("pecas", lambda: ETLService().sync_step_pecas(req_inicio, req_fim, req_limit))
 
 
 @router.post("/sync/step/consolidar", response_model=Dict[str, Any], tags=["Sincronização"])
 def sync_step_consolidar_endpoint(body: Optional[SyncRequest] = None) -> Dict[str, Any]:
     """Etapa 4: Carga operacional em tb_chamado/tb_encerrados_rrc e recálculo dos KPIs (~12s)."""
-    try:
-        req_inicio = body.data_inicio if body else None
-        req_fim = body.data_fim if body else None
-        etl = ETLService()
-        res = etl.sync_step_consolidar(req_inicio, req_fim)
-        return {"status": "success", "step": "consolidar", "summary": res}
-    except Exception as e:
-        logger.error(f"Erro na etapa de consolidação: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Erro em consolidação: {str(e)}")
+    req_inicio = body.data_inicio if body else None
+    req_fim = body.data_fim if body else None
+    return _execute_step_locked("consolidar", lambda: ETLService().sync_step_consolidar(req_inicio, req_fim))
 
 
 @router.post("/sync", response_model=Dict[str, Any], tags=["Sincronização"])

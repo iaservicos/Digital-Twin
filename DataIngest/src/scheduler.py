@@ -14,11 +14,11 @@ logger = logging.getLogger(__name__)
 
 
 def job_function() -> None:
-    """Função executada pelo agendador diariamente às 06:00 AM para sincronizar todas as tabelas."""
-    logger.info("Agendador disparou a execução automática da carga Databricks (06:00 AM).")
+    """Função executada pelo agendador diariamente às 06:00 AM para sincronizar os últimos dias (D-3)."""
+    logger.info("Agendador disparou a execução automática incremental da carga Databricks (06:00 AM).")
     etl = ETLService()
-    results = etl.sync_all_tables()
-    logger.info(f"Resultado do job agendado de sincronização completa: {results}")
+    results = etl.sync_campanha_incremental(dias_retroativos=3)
+    logger.info(f"Resultado do job agendado de sincronização incremental: {results}")
 
 
 def start_scheduler() -> None:

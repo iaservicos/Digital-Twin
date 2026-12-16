@@ -243,7 +243,7 @@ class PostgreSQLClient:
                 etapa_val = row[2]
                 erro_val = row[7]
 
-                # Detector de Processo Zumbi: se status estiver 'processing' mas sem atualização há mais de 45s, marca falha
+                # Detector de Processo Zumbi: se status estiver 'processing' mas sem atualização há mais de 180s, marca falha
                 if status_val == "processing" and row[9]:
                     try:
                         now_utc = datetime.datetime.now(datetime.timezone.utc)
@@ -251,7 +251,7 @@ class PostgreSQLClient:
                         if upd.tzinfo is None:
                             upd = upd.replace(tzinfo=datetime.timezone.utc)
                         diff_sec = (now_utc - upd).total_seconds()
-                        if diff_sec > 45:
+                        if diff_sec > 180:
                             status_val = "failed"
                             progresso_val = 0
                             etapa_val = "Sessão expirada. O servidor serverless encerrou a requisição anterior."

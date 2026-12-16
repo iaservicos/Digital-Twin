@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     POSTGRES_SCHEMA: str = Field(default="public", description="Schema destino no PostgreSQL")
 
     # Pipeline Configs
-    BATCH_SIZE: int = Field(default=50000, description="Tamanho do lote de inserção")
+    BATCH_SIZE: int = Field(default=5000, description="Tamanho do lote de inserção (otimizado para 512MB RAM)")
     SCHEDULE_TIME: str = Field(default="06:00", description="Horário de execução agendada HH:MM")
     LOG_LEVEL: str = Field(default="INFO", description="Nível de log (DEBUG, INFO, WARNING, ERROR)")
 

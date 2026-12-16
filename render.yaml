@@ -85,5 +85,7 @@ services:
         value: datalake_prod
       - key: DATABRICKS_SCHEMA
         value: indicadores_servicos
+      - key: BATCH_SIZE
+        value: 5000
       - key: DATA_INGEST_API_KEY
         value: pos-data-token-2026

@@ -4,6 +4,7 @@ Conecta o extrator Databricks ao carregador PostgreSQL com streaming PyArrow/Pol
 projeção estrita de colunas, exclusão seletiva e rastreamento dinâmico de progresso.
 """
 
+import gc
 import logging
 import time
 import polars as pl
@@ -85,13 +86,26 @@ class ETLService:
             for arrow_batch in self.databricks.fetch_arrow_batches(query):
                 total_batches += 1
                 df = pl.from_arrow(arrow_batch)
-                
+
                 rows_inserted = self.postgres.write_polars_df(
                     df=df,
                     table_name=target_table,
                     conflict_column=conflict_column
                 )
                 total_rows += rows_inserted
+
+                # Libera buffers Arrow/Polars imediatamente para conter pico de RAM (512MB Render)
+                del arrow_batch
+                del df
+                gc.collect()
+
+                # Mantém updated_at ativo em tb_sync_status durante cargas multi-lote
+                if sync_status_tracker.get("status") == "processing":
+                    self.update_progress(
+                        sync_status_tracker.get("progress", 15),
+                        f"Processando {target_table} (lote {total_batches}: {total_rows:,} registros)...",
+                        sync_status_tracker.get("current_table") or target_table
+                    )
 
             elapsed_time = round(time.time() - start_time, 2)
             summary = {
@@ -670,7 +684,9 @@ class ETLService:
         """
         q_chamados = " ".join([
             "SELECT", cols_chamados.strip(),
-            "FROM chamados WHERE chamado IS NOT NULL", date_clause_chamados, limit_clause, ";"
+            "FROM chamados WHERE chamado IS NOT NULL",
+            "AND UPPER(COALESCE(tipo, '')) = 'ATENDIMENTO ON SITE'",
+            date_clause_chamados, limit_clause, ";"
         ])
         res_chamados = self.run_pipeline(query=q_chamados, target_table="chamados", conflict_column="chamado")
         if res_chamados.get("status") == "FAILED":
@@ -883,7 +899,9 @@ class ETLService:
             """
             q_chamados = " ".join([
                 "SELECT", cols_chamados.strip(),
-                "FROM chamados WHERE chamado IS NOT NULL", date_clause_chamados, limit_clause, ";"
+                "FROM chamados WHERE chamado IS NOT NULL",
+                "AND UPPER(COALESCE(tipo, '')) = 'ATENDIMENTO ON SITE'",
+                date_clause_chamados, limit_clause, ";"
             ])
             res_chamados = self.run_pipeline(query=q_chamados, target_table="chamados", conflict_column="chamado")
             results["chamados"] = res_chamados

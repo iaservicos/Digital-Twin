@@ -3,6 +3,7 @@ Aplicação principal FastAPI.
 Configura middlewares (CORS), documentação OpenAPI/Swagger com suporte a X-API-Key, rotas e Landing Page.
 """
 
+import logging
 import os
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,6 +13,8 @@ from datetime import datetime
 from src.config import settings
 from src.api.routes import router as chamados_router
 from src.connectors.postgres_client import PostgreSQLClient
+
+logger = logging.getLogger(__name__)
 
 # Swagger/Docs desativado por padrão em produção para manter a API 100% privada
 enable_docs = os.getenv("ENABLE_API_DOCS", "false").lower() in ("true", "1")
@@ -36,6 +39,16 @@ app.add_middleware(
 
 # Registrar rotas protegidas da API
 app.include_router(chamados_router)
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """Garante retorno JSON estruturado dentro do CORSMiddleware em falhas inesperadas."""
+    logger.error(f"Erro não tratado em {request.method} {request.url.path}: {exc}", exc_info=True)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Erro interno no DataIngest: {str(exc)}"}
+    )
 
 
 def custom_openapi():
