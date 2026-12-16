@@ -58,7 +58,7 @@ def get_campanha_ativa():
                     SELECT count(DISTINCT t.id_tecnico) as total 
                     FROM tb_tecnico t 
                     WHERE t.status_colaborador IN ('Ativo', 'Emprestado') 
-                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN');
+                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN', 'GERENTE', 'ROLE_GERENTE');
                 """)
                 r_total = cur.fetchone()
                 if r_total and r_total["total"]:
@@ -71,7 +71,7 @@ def get_campanha_ativa():
                     WHERE a.mes_ano BETWEEN %s AND %s 
                       AND a.total_chamados > 0 
                       AND t.status_colaborador IN ('Ativo', 'Emprestado') 
-                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN');
+                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN', 'GERENTE', 'ROLE_GERENTE');
                 """, (d_ini, d_fim))
                 r_ativos = cur.fetchone()
                 if r_ativos and r_ativos["ativos"]:
@@ -81,7 +81,7 @@ def get_campanha_ativa():
                     SELECT count(DISTINCT t.id_tecnico) as total 
                     FROM tb_tecnico t 
                     WHERE t.status_colaborador IN ('Ativo', 'Emprestado') 
-                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN');
+                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN', 'GERENTE', 'ROLE_GERENTE');
                 """)
                 r_total = cur.fetchone()
                 if r_total and r_total["total"]:
@@ -93,7 +93,7 @@ def get_campanha_ativa():
                     JOIN tb_tecnico t ON t.id_tecnico = a.id_tecnico
                     WHERE a.total_chamados > 0 
                       AND t.status_colaborador IN ('Ativo', 'Emprestado') 
-                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN');
+                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN', 'GERENTE', 'ROLE_GERENTE');
                 """)
                 r_ativos = cur.fetchone()
                 if r_ativos and r_ativos["ativos"]:

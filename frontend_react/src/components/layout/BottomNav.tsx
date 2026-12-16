@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { LucideIcon, LayoutDashboard, Trophy, User, Settings, Users } from 'lucide-react';
-import { useAuthStore, isSupervisorAdminUser } from '../../store/authStore';
+import { useAuthStore, isSupervisorAdminUser, isGerenteUser } from '../../store/authStore';
 import { useSupervisorScopeStore } from '../../store/supervisorScopeStore';
 import ModalConfiguracoes from './ModalConfiguracoes';
 
@@ -22,14 +22,22 @@ export default function BottomNav() {
 
   const isAdmin = user?.cargo === 'Administrador' || user?.cargo === 'Admin' || user?.cargo === 'Super Administrador';
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
+  const isGerente = isGerenteUser(user);
   const isSupervisor = ['SUPERVISOR', 'ROLE_SUPERVISOR', 'ADMINISTRADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Supervisor' || user?.cargo === 'Supervisor de Campo';
   const isSupervisorAdmin = isSupervisorAdminUser(user);
-  const isGestor = isAdmin || isModerador || isSupervisor;
+  const isGestor = isAdmin || isModerador || isGerente || isSupervisor;
 
   // Montagem dinâmica dos itens da barra por perfil de acesso
   const navItems: NavItem[] = isSupervisorAdmin
     ? [
         { path: '/dashboard', action: 'dashboard-supervisor', icon: LayoutDashboard, label: 'Dashboard' },
+        { path: '/ranking', icon: Trophy, label: 'Ranking' },
+        { path: '/configuracoes', icon: Settings, label: 'Gestão' },
+        { path: '/profile', icon: User, label: 'Perfil' }
+      ]
+    : isGerente
+    ? [
+        { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
         { path: '/ranking', icon: Trophy, label: 'Ranking' },
         { path: '/configuracoes', icon: Settings, label: 'Gestão' },
         { path: '/profile', icon: User, label: 'Perfil' }

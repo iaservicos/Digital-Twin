@@ -66,9 +66,11 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
     user?.cargo === 'Super Administrador' ||
     user?.role === 'ADMINISTRADOR' ||
     user?.role === 'SUPERVISOR' ||
-    user?.role === 'MODERADOR';
+    user?.role === 'MODERADOR' ||
+    user?.role === 'GERENTE' ||
+    user?.role === 'ROLE_GERENTE';
 
-  const isSupervisorOrAdmin = ['SUPERVISOR', 'MODERADOR', 'ADMIN', 'ROLE_SUPERVISOR', 'ROLE_MODERADOR', 'ROLE_ADMIN'].includes((user?.role || '').toUpperCase());
+  const isSupervisorOrAdmin = ['SUPERVISOR', 'MODERADOR', 'GERENTE', 'ADMIN', 'ROLE_SUPERVISOR', 'ROLE_MODERADOR', 'ROLE_GERENTE', 'ROLE_ADMIN'].includes((user?.role || '').toUpperCase());
 
   const { openDrawer, totalNaoLidos, fetchAlertas, openHelpCenter } = useAlertStore();
 

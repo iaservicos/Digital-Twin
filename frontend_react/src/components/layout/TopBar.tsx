@@ -60,7 +60,8 @@ export default function TopBar() {
     fetchFoto();
   }, [user?.matricula]);
 
-  const isModerador = user?.role === 'MODERADOR';
+  const isModerador = user?.role === 'MODERADOR' || user?.role === 'ROLE_MODERADOR';
+  const isGerente = user?.role === 'GERENTE' || user?.role === 'ROLE_GERENTE';
   const isSupervisor = user?.role === 'ADMINISTRADOR' || user?.role === 'SUPERVISOR';
 
   // Identificação das Views Contextuais
@@ -158,7 +159,7 @@ export default function TopBar() {
               {user?.nomeCompleto ? toTitleCase(user.nomeCompleto) : 'Usuário'}
             </span>
             <span className="text-xs text-accent-teal font-medium">
-              {user?.cargo || (isModerador ? 'Moderador' : isSupervisor ? 'Supervisor' : 'Técnico')}
+              {user?.cargo || (isModerador ? 'Moderador' : isGerente ? 'Gerente' : isSupervisor ? 'Supervisor' : 'Técnico')}
             </span>
           </div>
           <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-slate-100 dark:bg-surface border border-light-borderStrong dark:border-border flex items-center justify-center text-light-text-muted dark:text-text-muted hover:bg-slate-200 group-hover:border-primary transition-all overflow-hidden shadow-xs">

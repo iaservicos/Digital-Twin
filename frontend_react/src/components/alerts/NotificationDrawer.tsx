@@ -32,7 +32,7 @@ export const NotificationDrawer: React.FC = () => {
 
   const { user } = useAuthStore();
   const userRole = (user?.role || 'PADRAO').toUpperCase();
-  const podeCriarAlerta = userRole === 'ADMINISTRADOR' || userRole === 'MODERADOR' || userRole === 'ROLE_MODERADOR';
+  const podeCriarAlerta = userRole === 'ADMINISTRADOR' || userRole === 'MODERADOR' || userRole === 'ROLE_MODERADOR' || userRole === 'GERENTE' || userRole === 'ROLE_GERENTE';
 
   const [activeFilter, setActiveFilter] = useState<'TODOS' | 'NAO_LIDOS' | 'COMUNICADOS' | 'URGENTES'>('TODOS');
 

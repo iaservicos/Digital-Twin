@@ -34,7 +34,7 @@ import { useCampanhaStore } from '../store/campanhaStore';
 import TecnicosManager from '../components/settings/TecnicosManager';
 import CampaignManager from '../components/settings/CampaignManager';
 import ControleAcessoManager from '../components/settings/ControleAcessoManager';
-import { useAuthStore } from '../store/authStore';
+import { useAuthStore, isGerenteUser } from '../store/authStore';
 import { useSyncStore, getPythonApiUrl, getPythonHeaders } from '../store/syncStore';
 import { BentoCard } from '../components/ui/BentoCard';
 import { Button } from '../components/ui/Button';
@@ -290,6 +290,7 @@ export default function SettingsScreen() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
+  const isGerente = isGerenteUser(user);
 
   // Estados de Navegação (Databricks é sempre o canal principal de ingestão)
   const defaultTab: TabType = isModerador ? 'UPLOADS' : 'TECNICOS';
@@ -589,7 +590,7 @@ export default function SettingsScreen() {
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent-teal/10 border border-accent-teal/30 text-accent-teal text-xs font-semibold">
               {activeTab === 'TECNICOS' ? <Users size={14} /> : <ShieldCheck size={14} />}
               {activeTab === 'TECNICOS'
-                ? 'Gestão de Equipe'
+                ? (isGerente ? 'Visão Global' : 'Gestão de Equipe')
                 : isModerador
                   ? 'Painel do Moderador'
                   : 'Painel de Gestão'}

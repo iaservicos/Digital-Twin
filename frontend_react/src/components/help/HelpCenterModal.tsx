@@ -17,6 +17,14 @@ import {
 } from 'lucide-react';
 import { useAlertStore } from '../../store/alertStore';
 import { useAuthStore } from '../../store/authStore';
+import { OFFICIAL_KPI_RULES, PRIZE_TIERS } from '../../constants/scoringRules';
+
+const RULE_TONE_CLASSES: Record<'emerald' | 'primary' | 'cyan' | 'amber', string> = {
+  emerald: 'text-emerald-600 dark:text-emerald-400',
+  primary: 'text-[#2E6367] dark:text-primary',
+  cyan: 'text-cyan-600 dark:text-cyan-400',
+  amber: 'text-amber-600 dark:text-amber-400',
+};
 
 export const HelpCenterModal: React.FC = () => {
   const { 
@@ -33,7 +41,7 @@ export const HelpCenterModal: React.FC = () => {
 
   const { user } = useAuthStore();
   const userRole = (user?.role || 'PADRAO').toUpperCase();
-  const isGestorOuModerador = userRole === 'ADMINISTRADOR' || userRole === 'MODERADOR' || userRole === 'ROLE_MODERADOR';
+  const isGestorOuModerador = userRole === 'ADMINISTRADOR' || userRole === 'MODERADOR' || userRole === 'ROLE_MODERADOR' || userRole === 'GERENTE' || userRole === 'ROLE_GERENTE';
 
   // State para envio de nova dúvida
   const [destinatarioTipo, setDestinatarioTipo] = useState<'SUPERVISOR' | 'MODERADOR'>('SUPERVISOR');
@@ -94,19 +102,19 @@ export const HelpCenterModal: React.FC = () => {
   const faqs = [
     {
       p: 'Como é calculada a nota de elegibilidade da premiação?',
-      r: 'Para estar Elegível à premiação da campanha, o técnico precisa alcançar a nota de corte de no mínimo 70,0 pontos no somatório total dos 6 KPIs oficiais, além de atingir o gatilho eliminatório de SLA da Operação (≥ 90.0%).'
+      r: 'Para estar elegível à premiação da campanha, o técnico precisa alcançar a nota de corte mínima de 70,0 pontos no somatório dos 5 pilares oficiais (total de 100 pontos: SLA 35 pts, Perdas 20 pts, Reincidência Equipe 15 pts, Reincidência Individual 15 pts e Consumo de Peças 15 pts).'
     },
     {
-      p: 'O que acontece se a taxa de SLA da Operação ficar abaixo de 90%?',
-      r: 'O SLA de 90.0% é um gatilho eliminatório da operação. Caso a operação feche abaixo de 90.0%, os pontos desse indicador são zerados e o técnico fica temporariamente inelegível até a recuperação da meta.'
+      p: 'O que acontece se a taxa de SLA da equipe ficar abaixo de 90%?',
+      r: 'O SLA funciona em modo cooperativo: 100% vale 35 pts e entre 90% e 99,9% vale 30 pts. Abaixo de 90%, ninguém da equipe pontua neste pilar (0 pts), limitando a soma possível dos demais pilares a no máximo 65 pts (abaixo da nota de corte de 70 pts).'
     },
     {
-      p: 'Como funciona a regra de Reincidência de 30 dias?',
-      r: 'Qualquer atendimento no mesmo cliente/equipamento realizado dentro de 30 dias após um reparo prévio é contabilizado como reincidente. A meta é manter a taxa em até 7,0% para obter a pontuação máxima.'
+      p: 'Como funciona a regra de Reincidência de 90 dias?',
+      r: 'Qualquer atendimento no mesmo equipamento reaberto em até 90 dias impacta a reincidência da Equipe (15 pts) e Individual (15 pts), somando até 30 pts no total. Taxa ≤ 7% garante 15 pts; acima de 7% até 10% vale 10 pts; acima de 10% não pontua.'
     },
     {
-      p: 'O que são perdas de peças com retorno pós-72h?',
-      r: 'Peças solicitadas para atendimento que não foram utilizadas e demoraram mais de 72 horas para serem devolvidas ao estoque contam no índice de perdas de peças da equipe e do técnico.'
+      p: 'Quais peças contam no Consumo de Peças e o que entra em Perdas?',
+      r: 'No Consumo de Peças (15 pts para ≤ 25%), entram apenas PLM (Placa-Mãe), SSD, HD/HDD e Tela LCD em desktops e notebooks. Já Perdas por Falha de Performance (20 pts para ≤ 1% e 15 pts para > 1% até 2%) avaliam desvios operacionais da equipe, como pedidos duplicados com estoque disponível, horários incorretos, falta de alinhamento de roteiro ou encerramento sem checklist.'
     },
     {
       p: 'Como faço para contestar a pontuação de um chamado?',
@@ -221,80 +229,41 @@ export const HelpCenterModal: React.FC = () => {
           {helpCenterActiveTab === 'regras' && (
             <div className="space-y-4">
               <div className="p-4 rounded-xl bg-primary/10 border border-primary/20">
-                <h4 className="text-xs font-bold text-primary uppercase tracking-wide mb-1">
+                <h4 className="text-xs font-bold text-[#2E6367] dark:text-primary uppercase tracking-wide mb-1">
                   Distribuição Oficial dos 100 Pontos do Programa
                 </h4>
                 <p className="text-xs text-light-text-secondary dark:text-text-secondary">
-                  A pontuação total é apurada em ciclos mensais a partir de 6 indicadores (KPIs), combinando desempenho individual e coletivo da equipe.
+                  A pontuação total é apurada em ciclos mensais a partir de 5 pilares oficiais, combinando desempenho coletivo da equipe e entregas individuais.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                {/* SLA Operação */}
-                <div className="p-3.5 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-light-text-main dark:text-text-main">SLA da Operação</span>
-                    <span className="font-black text-emerald-500">35,0 pts</span>
+                {OFFICIAL_KPI_RULES.map((rule) => (
+                  <div
+                    key={rule.id}
+                    className={`p-3.5 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border space-y-1.5 ${
+                      rule.id === 'pecas' ? 'sm:col-span-2' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-light-text-main dark:text-text-main">{rule.title}</span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-[#2E6367] dark:text-primary">
+                          {rule.scope}
+                        </span>
+                      </div>
+                      <span className={`font-black whitespace-nowrap ${RULE_TONE_CLASSES[rule.badgeTone]}`}>
+                        {rule.maxPointsLabel}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-semibold text-light-text-main/90 dark:text-text-main/90">
+                      {rule.targetSummary}
+                    </p>
+                    <p className="text-[11px] text-light-text-muted dark:text-text-muted leading-relaxed">
+                      {rule.description}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-light-text-muted dark:text-text-muted">
-                    Gatilho eliminatório da operação. Meta: <strong>≥ 90.0%</strong>. Se atingir 100%, concede 35 pts; se entre 90% e 99%, concede 30 pts. Abaixo de 90%, zera.
-                  </p>
-                </div>
-
-                {/* Reincidência Individual */}
-                <div className="p-3.5 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-light-text-main dark:text-text-main">Reincidência Individual</span>
-                    <span className="font-black text-primary">15,0 pts</span>
-                  </div>
-                  <p className="text-[11px] text-light-text-muted dark:text-text-muted">
-                    Taxa de atendimentos repetidos em até 30 dias feitos pelo próprio técnico. Meta: <strong>≤ 7.0%</strong> para pontuação integral.
-                  </p>
-                </div>
-
-                {/* Reincidência da Equipe */}
-                <div className="p-3.5 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-light-text-main dark:text-text-main">Reincidência da Equipe</span>
-                    <span className="font-black text-cyan-500">15,0 pts</span>
-                  </div>
-                  <p className="text-[11px] text-light-text-muted dark:text-text-muted">
-                    Média de reincidência de toda a base operacional do técnico. Incentiva o apoio e a qualidade mútua entre os colegas.
-                  </p>
-                </div>
-
-                {/* Perdas de Peças Individual */}
-                <div className="p-3.5 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-light-text-main dark:text-text-main">Perdas de Peças (Individual)</span>
-                    <span className="font-black text-primary">15,0 pts</span>
-                  </div>
-                  <p className="text-[11px] text-light-text-muted dark:text-text-muted">
-                    Peças não utilizadas e devolvidas com atraso superior a 72h. Meta: <strong>≤ 1.0%</strong> de perdas para 15 pts.
-                  </p>
-                </div>
-
-                {/* Perdas de Peças Equipe */}
-                <div className="p-3.5 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-light-text-main dark:text-text-main">Perdas de Peças (Equipe)</span>
-                    <span className="font-black text-cyan-500">15,0 pts</span>
-                  </div>
-                  <p className="text-[11px] text-light-text-muted dark:text-text-muted">
-                    Desempenho logístico coletivo da base. Garantia de acurácia de estoque no território atendido.
-                  </p>
-                </div>
-
-                {/* Consumo de Peças */}
-                <div className="p-3.5 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-light-text-main dark:text-text-main">Consumo de Peças</span>
-                    <span className="font-black text-amber-500">5,0 pts</span>
-                  </div>
-                  <p className="text-[11px] text-light-text-muted dark:text-text-muted">
-                    Proporção de chamados solucionados com troca de peças. Meta: <strong>≤ 25.0%</strong> de consumo para obter 5,0 pts integrais.
-                  </p>
-                </div>
+                ))}
               </div>
             </div>
           )}
@@ -303,20 +272,20 @@ export const HelpCenterModal: React.FC = () => {
           {helpCenterActiveTab === 'elegibilidade' && (
             <div className="space-y-4">
               <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-start gap-3">
-                <ShieldCheck size={20} className="text-emerald-500 shrink-0 mt-0.5" />
+                <ShieldCheck size={20} className="text-emerald-600 dark:text-emerald-500 shrink-0 mt-0.5" />
                 <div>
-                  <h4 className="text-xs font-bold text-emerald-500 uppercase tracking-wide">
+                  <h4 className="text-xs font-bold text-emerald-700 dark:text-emerald-500 uppercase tracking-wide">
                     Como Ser Elegível à Premiação Financeira
                   </h4>
                   <p className="text-xs text-light-text-secondary dark:text-text-secondary mt-1">
-                    A elegibilidade é a validação necessária para que o técnico tenha direito ao valor de premiação projetado da campanha.
+                    A elegibilidade valida que o técnico atingiu a nota de corte necessária para receber a premiação mensal da campanha.
                   </p>
                 </div>
               </div>
 
               <div className="space-y-3">
                 <div className="p-4 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border flex items-start gap-3">
-                  <div className="w-6 h-6 rounded-full bg-primary/20 text-primary font-black text-xs flex items-center justify-center shrink-0">
+                  <div className="w-6 h-6 rounded-full bg-primary/20 text-[#2E6367] dark:text-primary font-black text-xs flex items-center justify-center shrink-0">
                     1
                   </div>
                   <div>
@@ -324,36 +293,48 @@ export const HelpCenterModal: React.FC = () => {
                       Nota de Corte: Mínimo de 70,0 Pontos
                     </h5>
                     <p className="text-[11px] text-light-text-muted dark:text-text-muted mt-0.5">
-                      O somatório final dos 6 KPIs deve atingir 70 pontos ou mais até o último dia do ciclo de apuração.
+                      O somatório final dos 5 pilares oficiais deve atingir 70 pontos ou mais até o fechamento do ciclo de apuração.
                     </p>
                   </div>
                 </div>
 
                 <div className="p-4 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border flex items-start gap-3">
-                  <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-500 font-black text-xs flex items-center justify-center shrink-0">
+                  <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-500 font-black text-xs flex items-center justify-center shrink-0">
                     2
                   </div>
                   <div>
                     <h5 className="text-xs font-bold text-light-text-main dark:text-text-main">
-                      Gatilho de SLA: Taxa da Operação ≥ 90.0%
+                      Impacto do SLA: Equipe ≥ 90,0%
                     </h5>
                     <p className="text-[11px] text-light-text-muted dark:text-text-muted mt-0.5">
-                      Mesmo que a soma dos outros indicadores alcance 70 pontos, o SLA geral não pode estar abaixo de 90.0%.
+                      Como o SLA vale 35 pontos, ficar abaixo de 90,0% zera o pilar e limita a soma dos outros 4 pilares a no máximo 65 pontos (abaixo dos 70 pts mínimos).
                     </p>
                   </div>
                 </div>
 
                 <div className="p-4 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border flex items-start gap-3">
-                  <div className="w-6 h-6 rounded-full bg-cyan-500/20 text-cyan-500 font-black text-xs flex items-center justify-center shrink-0">
+                  <div className="w-6 h-6 rounded-full bg-cyan-500/20 text-cyan-700 dark:text-cyan-500 font-black text-xs flex items-center justify-center shrink-0">
                     3
                   </div>
-                  <div>
+                  <div className="w-full space-y-2">
                     <h5 className="text-xs font-bold text-light-text-main dark:text-text-main">
                       Faixas de Premiação e Pagamento
                     </h5>
-                    <p className="text-[11px] text-light-text-muted dark:text-text-muted mt-0.5">
-                      O valor do prêmio é proporcional à pontuação obtida (de R$ 100 a valores superiores para notas de excelência), creditado em folha no mês subsequente.
-                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {PRIZE_TIERS.map((tier) => (
+                        <div
+                          key={tier.id}
+                          className="px-3 py-2 rounded-lg bg-light-surface dark:bg-surface border border-light-border dark:border-border flex items-center justify-between sm:flex-col sm:items-start gap-0.5"
+                        >
+                          <span className="text-[11px] font-semibold text-light-text-muted dark:text-text-muted">
+                            {tier.minPointsLabel}
+                          </span>
+                          <span className="text-xs font-black text-emerald-700 dark:text-emerald-400">
+                            {tier.reward}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>

@@ -82,10 +82,10 @@ export const themeColors = {
         chart_grid: '#a06b08ff',                            // Linhas da grade cartesiana pontilhada e eixos X/Y do gráfico de ondas
 
         // 🎨 Cores da Marca e Destaques
-        primary: '#7294cfff',                               // Botões primários ('Entrar', 'Sincronizar'), link ativo da sidebar, badges e destaques
-        primaryDark: '#3b4452ff',                           // Efeito hover de botões primários e relevos sombreados
+        primary: '#2E6367',                               // Botões primários, link ativo e destaques no tema claro com alto contraste
+        primaryDark: '#245256',                           // Efeito hover de botões primários e relevos sombreados
         primaryLight: '#e9e6e7',                            // Texto/ícone dentro de botões com fundo escuro e iluminação sutil
-        primaryTransparent: hexToRgba('#7294cfff', 0.15),   // Fundo de pílulas de filtro ativas ('Geral', 'Mês 1') e badges de status
+        primaryTransparent: hexToRgba('#5F9598', 0.14),   // Fundo de pílulas de filtro ativas ('Geral', 'Mês 1') e badges de status
 
         // 🏢 Estrutura e Superfícies da Interface
         background: '#E5E1DA',                              // Fundo geral da aplicação (tela inteira atrás dos cards no tema claro - tom Stone suave)
@@ -102,14 +102,14 @@ export const themeColors = {
         gridLines: 'rgba(15, 23, 42, 0.1)',                // Linhas da malha de fundo no tema claro - ajuste a cor e opacidade aqui
 
         // 🪟 Efeito Vidro (Glassmorphism Bento - Tema Claro)
-        surfaceGlass: 'rgba(255, 255, 255, 0.45)',          // Fundo translúcido dos cards Bento no tema claro (ajuste aqui cor e opacidade)
-        borderGlass: 'rgba(255, 255, 255, 0)',           // Borda translúcida do vidro claro (ajuste aqui)
-        glassBlur: '0.01px',                                   // Desfoque do vidro claro (8px mantém a textura de fundo visível sob o vidro)
+        surfaceGlass: 'rgba(255, 255, 255, 0.86)',          // Fundo translúcido nítido dos cards Bento no tema claro (legibilidade sobre Stone)
+        borderGlass: 'rgba(214, 211, 209, 0.85)',           // Borda Stone definida nos cards Bento no tema claro
+        glassBlur: '10px',                                   // Desfoque equilibrado do vidro claro
 
         // ✍️ Tipografia e Textos
         textMain: '#1c1917',                                // Títulos dos cards, números grandes de pontuação/SLA e cabeçalhos principais (escuro nítido)
         textSecondary: '#44403c',                           // Textos de apoio, subtítulos e nomes de colunas das tabelas
-        textMuted: '#78716c',                               // Textos auxiliares discretos, legendas de metas (ex: 'Meta >= 90%') e rodapés
+        textMuted: '#57534e',                               // Textos auxiliares legíveis no modo claro (WCAG AA >= 4.5:1)
         textHover: '#000000',                               // Cor do texto ao passar o mouse (hover) no tema claro
 
         // 📝 Campos de Formulário

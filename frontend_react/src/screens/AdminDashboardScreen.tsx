@@ -11,7 +11,7 @@ import {
   AlertCircle,
   RefreshCw
 } from 'lucide-react';
-import { useAuthStore } from '../store/authStore';
+import { useAuthStore, isGerenteUser } from '../store/authStore';
 import { api } from '../services/api';
 import { TecnicoMetricsUI } from '../components/dashboard/TecnicoMetricsUI';
 import { AdminDashboardBento } from '../components/dashboard/AdminDashboardBento';
@@ -36,8 +36,10 @@ export default function AdminDashboardScreen() {
   const { user } = useAuthStore();
   const { selectedCampanha } = useCampanhaStore();
   
-  // Identifica se é Moderador (nível 3 / Moderação Global)
+  // Identifica se é Moderador ou Gerente (ambos com visão global das operações)
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
+  const isGerente = isGerenteUser(user);
+  const hasGlobalScope = isModerador || isGerente;
 
   const [rankingOriginal, setRankingOriginal] = useState<any[]>([]);
   const [todosTecnicos, setTodosTecnicos] = useState<any[]>([]);
@@ -100,7 +102,7 @@ export default function AdminDashboardScreen() {
       let tecnicosRes: PromiseSettledResult<any>;
       let basesRes: PromiseSettledResult<any>;
 
-      if (isModerador) {
+      if (hasGlobalScope) {
         const [supSettled, rk, tec, bs] = await Promise.allSettled([
           supPromise,
           api.get('/dashboard/ranking', { params: rankingParams }),
@@ -163,7 +165,7 @@ export default function AdminDashboardScreen() {
     } finally {
       setLoading(false);
     }
-  }, [isModerador, user?.matricula, user?.nomeCompleto, selectedCampanha?.idCampanha, selectedCampanha?.dataFim]);
+  }, [hasGlobalScope, user?.matricula, user?.nomeCompleto, selectedCampanha?.idCampanha, selectedCampanha?.dataFim]);
 
   useEffect(() => {
     useCampanhaStore.getState().fetchCampanhasOnce().catch(() => {});
@@ -172,11 +174,11 @@ export default function AdminDashboardScreen() {
   useEffect(() => {
     fetchData();
     
-    // Configura valor inicial do supervisor se não for moderador
-    if (!isModerador && user?.matricula) {
+    // Configura valor inicial do supervisor se não tiver escopo global
+    if (!hasGlobalScope && user?.matricula) {
       setSelectedSupervisor(user.matricula);
     }
-  }, [fetchData, isModerador, user?.matricula]);
+  }, [fetchData, hasGlobalScope, user?.matricula]);
 
   // 1. Lógica de Supervisores
   const listaSupervisores = useMemo(() => {
@@ -185,20 +187,20 @@ export default function AdminDashboardScreen() {
 
   // Identifica o supervisor logado caso seja perfil SUPERVISOR
   const supervisorLogado = useMemo(() => {
-    if (isModerador) return null;
+    if (hasGlobalScope) return null;
     return listaSupervisores.find(s => 
       String(s.matricula) === String(user?.matricula) || 
       String(s.idSupervisor) === String(user?.matricula) ||
       (user?.nomeCompleto && s.nomeCompleto?.toLowerCase() === user.nomeCompleto.toLowerCase())
     );
-  }, [isModerador, listaSupervisores, user]);
+  }, [hasGlobalScope, listaSupervisores, user]);
 
-  // Se for Moderador, respeita o filtro do dropdown. Se for Supervisor, fixa no logado.
+  // Se tiver escopo global (Moderador/Gerente), respeita o filtro do dropdown. Se Supervisor, fixa no logado.
   const supervisorEfetivo = useMemo(() => {
-    if (isModerador) return selectedSupervisor;
+    if (hasGlobalScope) return selectedSupervisor;
     if (supervisorLogado) return supervisorLogado.matricula || String(supervisorLogado.idSupervisor);
     return user?.matricula || 'none';
-  }, [isModerador, selectedSupervisor, supervisorLogado, user?.matricula]);
+  }, [hasGlobalScope, selectedSupervisor, supervisorLogado, user?.matricula]);
 
   // Recupera o ID numérico do supervisor efetivo para filtrar as bases e técnicos
   const supervisorEfetivoId = useMemo(() => {
@@ -210,9 +212,9 @@ export default function AdminDashboardScreen() {
     return sup ? sup.idSupervisor : 'all';
   }, [supervisorEfetivo, listaSupervisores]);
 
-  // Busca resumo de chamados sem técnico exclusivamente para a moderação
+  // Busca resumo de chamados sem técnico exclusivamente para escopo global (Moderação / Gerência)
   useEffect(() => {
-    if (!isModerador) {
+    if (!hasGlobalScope) {
       setSemTecnicoResumo(null);
       return;
     }
@@ -236,7 +238,7 @@ export default function AdminDashboardScreen() {
     };
     fetchSemTecnicoResumo();
     return () => { mounted = false; };
-  }, [isModerador, supervisorEfetivoId]);
+  }, [hasGlobalScope, supervisorEfetivoId]);
 
   // 2. Lógica de Equipes (Base ATP)
   const equipesDisponiveis = useMemo(() => {
@@ -534,7 +536,7 @@ export default function AdminDashboardScreen() {
     const pecasPontos = teamSummary.pecasMedia <= 25.0 ? 15.0 : 0.0;
     const tot = Number((slaPontos + perdasPontos + reincIndPontos + reincEqPontos + pecasPontos).toFixed(1));
     return {
-      tecnico: isModerador ? 'Operação Geral' : (supervisorLogado?.nomeCompleto || 'Equipe de Supervisão'),
+      tecnico: hasGlobalScope ? 'Operação Geral' : (supervisorLogado?.nomeCompleto || 'Equipe de Supervisão'),
       matricula: 'OPERACAO',
       localEquipe: selectedEquipe !== 'all' ? selectedEquipe : 'Todas as Bases',
       pontosTotal: tot,
@@ -551,7 +553,7 @@ export default function AdminDashboardScreen() {
       elegivel: tot >= 70,
       motivoInelegibilidade: ''
     };
-  }, [teamSummary, isModerador, supervisorLogado, selectedEquipe]);
+  }, [teamSummary, hasGlobalScope, supervisorLogado, selectedEquipe]);
 
   const handleSelectTecnico = (t: any) => {
     const val = t.matricula || String(t.idTecnico);
@@ -574,11 +576,11 @@ export default function AdminDashboardScreen() {
     );
   }
 
-  const escopoNomeOperacao = isModerador 
+  const escopoNomeOperacao = hasGlobalScope
     ? 'Toda a Operação' 
     : (supervisorLogado?.nomeCompleto || 'Equipe');
 
-  if (isModerador || (user?.cargo || '').toUpperCase().includes('COORDENADOR')) {
+  if (hasGlobalScope || (user?.cargo || '').toUpperCase().includes('COORDENADOR')) {
     const isSpecificSupervisor = selectedSupervisor !== 'all' && supervisorEfetivoId !== 'all';
     const auditSupObj = isSpecificSupervisor
       ? listaSupervisores.find((s) => Number(s.idSupervisor) === Number(supervisorEfetivoId))
@@ -589,7 +591,7 @@ export default function AdminDashboardScreen() {
         <SupervisorDashboardScreen
           key={isSpecificSupervisor ? String(supervisorEfetivoId) : 'global'}
           moderadorPanelMode={true}
-          showSupervisorSelector={isModerador}
+          showSupervisorSelector={hasGlobalScope}
           auditSupervisorId={isSpecificSupervisor ? Number(supervisorEfetivoId) : undefined}
           auditSupervisorName={auditSupObj?.nomeCompleto}
           auditSupervisoresList={listaSupervisores}
@@ -599,7 +601,7 @@ export default function AdminDashboardScreen() {
             setSelectedTecnicoIdentifier('all');
             setSelectedSupervisor(val);
           }}
-          semTecnicoResumo={isModerador ? semTecnicoResumo : null}
+          semTecnicoResumo={hasGlobalScope ? semTecnicoResumo : null}
           onOpenSemTecnicoModal={() => setIsModalSemTecnicoOpen(true)}
         />
         <ModalChamadosSemTecnico
@@ -1074,8 +1076,8 @@ export default function AdminDashboardScreen() {
         segmento={selectedSegmento}
       />
 
-      {/* Modal de Auditoria de Chamados Sem Técnico Exclusivo para Moderadores */}
-      {isModerador && (
+      {/* Modal de Auditoria de Chamados Sem Técnico para Moderação e Gerência */}
+      {hasGlobalScope && (
         <ModalChamadosSemTecnico
           isOpen={isModalSemTecnicoOpen}
           onClose={() => setIsModalSemTecnicoOpen(false)}

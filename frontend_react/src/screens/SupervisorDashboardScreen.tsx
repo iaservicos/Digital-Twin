@@ -418,7 +418,7 @@ export default function SupervisorDashboardScreen({
                       const roleUp = (s.role || '').toUpperCase();
                       const matUp = String(s.matricula || '').trim().toUpperCase();
                       const nomeUp = String(s.nomeCompleto || '').toUpperCase();
-                      if (roleUp === 'MODERADOR') return false;
+                      if (roleUp === 'MODERADOR' || roleUp === 'GERENTE') return false;
                       if (['72916-SUP', '72916', '72916-TEC', 'ADMIN'].includes(matUp)) return false;
                       if (nomeUp.includes('(SUPERVISOR)') || nomeUp.includes('TESTE')) return false;
                       return true;

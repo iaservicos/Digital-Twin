@@ -4,6 +4,7 @@ import * as SecureStore from '../utils/secureStore';
 import { getBaseURL } from '../services/api';
 import { useCampanhaStore } from './campanhaStore';
 import { useAlertStore } from './alertStore';
+import { useThemeStore } from './themeStore';
 
 export interface UserProfile {
   matricula: string;
@@ -23,12 +24,19 @@ export function isModeradorUser(user?: UserProfile | null): boolean {
   return ['MODERADOR', 'ROLE_MODERADOR', 'SUPER_ADMIN'].includes(roleUpper) || cargoUpper === 'MODERADOR';
 }
 
+export function isGerenteUser(user?: UserProfile | null): boolean {
+  if (!user) return false;
+  const roleUpper = (user.role || '').toUpperCase();
+  const cargoUpper = (user.cargo || '').toUpperCase();
+  return ['GERENTE', 'ROLE_GERENTE'].includes(roleUpper) || cargoUpper === 'GERENTE';
+}
+
 export function isSupervisorAdminUser(user?: UserProfile | null): boolean {
   if (!user) return false;
   const roleUpper = (user.role || '').toUpperCase();
   const cargoUpper = (user.cargo || '').toUpperCase();
   if (cargoUpper.includes('COORDENADOR')) return false;
-  if (isModeradorUser(user)) {
+  if (isModeradorUser(user) || isGerenteUser(user)) {
     return false;
   }
   return ['ADMINISTRADOR', 'ROLE_ADMIN', 'SUPERVISOR', 'ROLE_SUPERVISOR'].includes(roleUpper);
@@ -36,7 +44,7 @@ export function isSupervisorAdminUser(user?: UserProfile | null): boolean {
 
 export function getDefaultRouteForUser(user?: UserProfile | null): string {
   if (!user) return '/dashboard';
-  if (isModeradorUser(user) || isSupervisorAdminUser(user)) {
+  if (isModeradorUser(user) || isSupervisorAdminUser(user) || isGerenteUser(user)) {
     return '/dashboard';
   }
   const roleUpper = (user.role || '').toUpperCase();
@@ -76,6 +84,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       useCampanhaStore.getState().resetCampanhaSelection();
       useAlertStore.getState().resetAlertSession();
+      useThemeStore.getState().syncThemeForUser(user);
       set({ token, user, idSessao: idSessao || null, isLoading: false });
     } catch (error) {
       console.error('Erro ao salvar no SecureStore:', error);
@@ -124,6 +133,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await SecureStore.deleteItemAsync('brilhamais_session_id');
       useCampanhaStore.getState().resetCampanhaSelection();
       useAlertStore.getState().resetAlertSession();
+      useThemeStore.getState().syncThemeForUser(null);
       set({ token: null, user: null, idSessao: null, isLoading: false });
     } catch (error) {
       console.error('Erro ao deletar do SecureStore:', error);
@@ -137,6 +147,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await SecureStore.deleteItemAsync('brilhamais_session_id');
       useCampanhaStore.getState().resetCampanhaSelection();
       useAlertStore.getState().resetAlertSession();
+      useThemeStore.getState().syncThemeForUser(null);
       set({ token: null, user: null, idSessao: null, isLoading: false });
     } catch (error) {
       console.error('Erro ao verificar/limpar sessão:', error);
@@ -185,6 +196,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           return;
         }
 
+        useThemeStore.getState().syncThemeForUser(parsedUser);
         set({ token, user: parsedUser, idSessao: sessionId || null, isLoading: false });
       } else {
         set({ token: null, user: null, idSessao: null, isLoading: false });

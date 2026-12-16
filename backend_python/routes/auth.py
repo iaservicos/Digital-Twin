@@ -253,8 +253,8 @@ def login(request: AuthRequest, request_http: Request):
             if not senha_hash or not verify_password(senha, senha_hash):
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Matrícula ou senha inválidos.")
 
-            user_cargo = usuario.get("perfil_acesso") or "MODERADOR"
-            user_role = usuario.get("perfil_acesso") or "MODERADOR"
+            user_role = (usuario.get("perfil_acesso") or "MODERADOR").upper()
+            user_cargo = "Gerente de Operações" if user_role == "GERENTE" else (usuario.get("perfil_acesso") or "MODERADOR")
 
             claims = {
                 "sub": usuario["matricula"],

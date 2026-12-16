@@ -76,6 +76,7 @@ export function getTopBarAccentClass(categoria: string): string {
 export function formatSenderRole(role?: string): string {
   const r = (role || '').toUpperCase();
   if (r === 'MODERADOR' || r === 'ROLE_MODERADOR') return 'Moderação';
+  if (r === 'GERENTE' || r === 'ROLE_GERENTE') return 'Gerência';
   if (r === 'ADMINISTRADOR' || r === 'SUPERVISOR' || r === 'ADMIN') return 'Gestão';
   return role || 'Sistema';
 }

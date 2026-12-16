@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { themeColors, hexToRgba } from '../../../tailwind.config.js';
+import { useThemeStore } from '../../store/themeStore';
 import { isChristmasSeason } from '../../utils/brandLogo';
 import { createChristmasRainController } from './christmasRainCanvas';
 
@@ -10,6 +11,8 @@ interface MatrixBackgroundProps {
   fontSize?: number;
   /** Modo visual: 'auto' ativa chuva natalina em dezembro e Matrix padrão nos demais meses */
   variant?: 'auto' | 'matrix' | 'christmas';
+  /** Quando true, adapta fundo e partículas ao tema ativo (Claro Stone vs Escuro Cyber) */
+  respectTheme?: boolean;
 }
 
 /**
@@ -23,8 +26,16 @@ export default function MatrixBackground({
   opacity = 0.4,
   fontSize = 13,
   variant = 'auto',
+  respectTheme = false,
 }: MatrixBackgroundProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { theme } = useThemeStore();
+  const isLightTheme =
+    respectTheme &&
+    (theme === 'light' ||
+      (theme === 'system' &&
+        typeof window !== 'undefined' &&
+        !window.matchMedia('(prefers-color-scheme: dark)').matches));
   const useChristmasMode = variant === 'christmas' || (variant === 'auto' && isChristmasSeason());
 
   useEffect(() => {
@@ -44,18 +55,28 @@ export default function MatrixBackground({
     const CHARS = '01010101アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン0123456789ABCDEF+-*/<>=#$%&@';
     
     const primary = themeColors.dark.primary;
-    const bgDark = themeColors.dark.background;
+    const bgCanvas = isLightTheme ? themeColors.light.background : themeColors.dark.background;
 
     // Paleta de cores oficial do ecossistema Positivo / Brilha+ sincronizada com Tailwind
-    const PALETTE = {
-      bgFade: hexToRgba(bgDark, 0.085),
-      headColor: '#FFFFFF',
-      headGlow: primary,
-      trailBright: primary,
-      trailMid: themeColors.dark.primaryDark || primary,
-      trailDark: themeColors.dark.border || '#262626',
-      trailDim: hexToRgba(primary, 0.45),
-    };
+    const PALETTE = isLightTheme
+      ? {
+          bgFade: hexToRgba(bgCanvas, 0.14),
+          headColor: '#2E6367',
+          headGlow: 'transparent',
+          trailBright: primary,
+          trailMid: '#64748B',
+          trailDark: '#94A3B8',
+          trailDim: hexToRgba('#2E6367', 0.25),
+        }
+      : {
+          bgFade: hexToRgba(bgCanvas, 0.085),
+          headColor: '#FFFFFF',
+          headGlow: primary,
+          trailBright: primary,
+          trailMid: themeColors.dark.primaryDark || primary,
+          trailDark: themeColors.dark.border || '#262626',
+          trailDim: hexToRgba(primary, 0.45),
+        };
 
     let columns = 0;
     let drops: number[] = [];
@@ -63,11 +84,12 @@ export default function MatrixBackground({
 
     const christmasRain = useChristmasMode
       ? createChristmasRainController({
-          bgDark,
-          bgFade: hexToRgba(bgDark, 0.34),
+          bgDark: bgCanvas,
+          bgFade: hexToRgba(bgCanvas, isLightTheme ? 0.36 : 0.34),
           primary,
-          primaryLight: themeColors.dark.primaryLight || '#F8FAFC',
+          primaryLight: isLightTheme ? '#2E6367' : (themeColors.dark.primaryLight || '#F8FAFC'),
           baseSize: Math.max(13, fontSize),
+          isLightMode: isLightTheme,
         })
       : null;
 
@@ -97,8 +119,8 @@ export default function MatrixBackground({
         }
       }
 
-      // Preenche o fundo inicial escuro
-      ctx.fillStyle = bgDark;
+      // Preenche o fundo inicial de acordo com o tema ativo
+      ctx.fillStyle = bgCanvas;
       ctx.fillRect(0, 0, width, height);
     };
 
@@ -135,16 +157,16 @@ export default function MatrixBackground({
         const x = i * (effectiveFontSize * 0.9);
         const y = drops[i] * effectiveFontSize;
 
-        // Cabeça da gota: branca fosforescente com halo ciano
-        ctx.shadowBlur = 8;
+        // Cabeça da gota
+        ctx.shadowBlur = isLightTheme ? 0 : 8;
         ctx.shadowColor = PALETTE.headGlow;
         ctx.fillStyle = PALETTE.headColor;
         ctx.fillText(char, x, y);
 
         // Rastro com gradiente ciano oficial do sistema
         const trailChar = CHARS[Math.floor(Math.random() * CHARS.length)];
-        ctx.shadowBlur = 4;
-        ctx.shadowColor = PALETTE.trailBright;
+        ctx.shadowBlur = isLightTheme ? 0 : 4;
+        ctx.shadowColor = isLightTheme ? 'transparent' : PALETTE.trailBright;
         ctx.fillStyle = PALETTE.trailBright;
         ctx.fillText(trailChar, x, y - effectiveFontSize);
 
@@ -180,12 +202,14 @@ export default function MatrixBackground({
       window.removeEventListener('resize', resizeCanvas);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [fontSize, useChristmasMode]);
+  }, [fontSize, useChristmasMode, isLightTheme]);
 
   return (
     <div
       aria-hidden="true"
-      className="fixed inset-0 w-full h-full pointer-events-none z-0 overflow-hidden bg-background"
+      className={`fixed inset-0 w-full h-full pointer-events-none z-0 overflow-hidden ${
+        respectTheme ? 'bg-light-background dark:bg-background' : 'bg-background'
+      }`}
     >
       {/* Camada Canvas Matrix com opacidade calibrada a 40% */}
       <canvas

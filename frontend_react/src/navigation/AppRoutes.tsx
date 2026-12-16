@@ -17,6 +17,7 @@ import {
   useAuthStore,
   isSupervisorAdminUser,
   isModeradorUser,
+  isGerenteUser,
   getDefaultRouteForUser,
 } from '../store/authStore';
 
@@ -62,6 +63,7 @@ const ProtectedRoute = ({ children, allowedRoles, allowFirstAccess = false }: Pr
       if (target === 'SUPERVISOR' && userCargo.includes('supervisor')) return true;
       if ((target === 'ADMINISTRADOR' || target === 'ADMIN') && userCargo.includes('admin')) return true;
       if (target === 'MODERADOR' && userCargo.includes('moderador')) return true;
+      if (target === 'GERENTE' && userCargo === 'gerente') return true;
       return false;
     });
 
@@ -78,6 +80,9 @@ const DashboardEntry = () => {
   if (isModeradorUser(user)) {
     return <ModeratorAccessDashboardScreen />;
   }
+  if (isGerenteUser(user)) {
+    return <AdminDashboardScreen />;
+  }
   if (isSupervisorAdminUser(user)) {
     return <SupervisorDashboardScreen />;
   }
@@ -86,7 +91,7 @@ const DashboardEntry = () => {
 
 const SupervisaoEntry = () => {
   const { user } = useAuthStore();
-  if (isSupervisorAdminUser(user)) {
+  if (isSupervisorAdminUser(user) || isGerenteUser(user)) {
     return <Navigate to="/dashboard" replace />;
   }
   return <AdminDashboardScreen />;
@@ -114,13 +119,13 @@ export default function AppRoutes() {
       {/* Rotas Privadas (Com o MainLayout) */}
       <Route element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
         <Route path="/dashboard" element={<DashboardEntry />} />
-        {/* Ranking blindado: somente moderadores, administradores e supervisores */}
-        <Route path="/ranking" element={<ProtectedRoute allowedRoles={['MODERADOR', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN']}><RankingScreen /></ProtectedRoute>} />
+        {/* Ranking blindado: somente moderadores, gerentes, administradores e supervisores */}
+        <Route path="/ranking" element={<ProtectedRoute allowedRoles={['MODERADOR', 'GERENTE', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN']}><RankingScreen /></ProtectedRoute>} />
         <Route path="/profile" element={<ProfileScreen />} />
-        <Route path="/configuracoes" element={<ProtectedRoute allowedRoles={['MODERADOR', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN']}><SettingsScreen /></ProtectedRoute>} />
+        <Route path="/configuracoes" element={<ProtectedRoute allowedRoles={['MODERADOR', 'GERENTE', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN']}><SettingsScreen /></ProtectedRoute>} />
         <Route path="/settings" element={<Navigate to="/configuracoes" replace />} />
-        {/* Supervisão: preservada para Moderadores e Coordenadores; Supervisores ADMINISTRADOR redirecionados para /dashboard */}
-        <Route path="/supervisao" element={<ProtectedRoute allowedRoles={['MODERADOR', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN']}><SupervisaoEntry /></ProtectedRoute>} />
+        {/* Supervisão: preservada para Moderadores e Coordenadores; Supervisores e Gerentes unificados no /dashboard */}
+        <Route path="/supervisao" element={<ProtectedRoute allowedRoles={['MODERADOR', 'GERENTE', 'ADMINISTRADOR', 'SUPERVISOR', 'ADMIN']}><SupervisaoEntry /></ProtectedRoute>} />
       </Route>
 
       {/* Redirecionamento padrão para rotas não encontradas */}

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../services/api';
-import { useAuthStore } from '../../store/authStore';
+import { useAuthStore, isGerenteUser } from '../../store/authStore';
 import { Pencil, Trash2, KeyRound, Plus, X, Search, Loader2, Users, UserPlus, ChevronDown, Check, ArrowRightLeft, Building2, ChevronLeft, ChevronRight, FileSpreadsheet, SlidersHorizontal, RotateCcw, Calendar, Briefcase } from 'lucide-react';
 import { toTitleCase } from '../../utils/stringFormatters';
 import { BentoCard } from '../ui/BentoCard';
@@ -53,6 +53,8 @@ interface Tecnico {
 export default function TecnicosManager() {
   const { token, user } = useAuthStore();
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
+  const isGerente = isGerenteUser(user);
+  const isReadOnlyGestao = isGerente;
   const [tecnicos, setTecnicos] = useState<Tecnico[]>([]);
   const [supervisores, setSupervisores] = useState<SupervisorOption[]>([]);
   const [basesList, setBasesList] = useState<BaseAtpOption[]>([]);
@@ -60,7 +62,7 @@ export default function TecnicosManager() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedBaseFilter, setSelectedBaseFilter] = useState<string>('all');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<'ativos' | 'Ativo' | 'Emprestado' | 'Férias' | 'Afastado' | 'inativos' | 'todos'>('ativos');
-  const [selectedRoleFilter, setSelectedRoleFilter] = useState<'all' | 'PADRAO' | 'ADMINISTRADOR' | 'MODERADOR'>('all');
+  const [selectedRoleFilter, setSelectedRoleFilter] = useState<'all' | 'PADRAO' | 'ADMINISTRADOR' | 'GERENTE' | 'MODERADOR'>('all');
   const [selectedSupervisorFilter, setSelectedSupervisorFilter] = useState<string>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const ITEMS_PER_PAGE = 15;
@@ -469,10 +471,11 @@ export default function TecnicosManager() {
 
   // Contagens por Perfil (Role) dentro do recorte de status selecionado
   const roleCounts = React.useMemo(() => {
-    const counts = { PADRAO: 0, ADMINISTRADOR: 0, MODERADOR: 0 };
+    const counts = { PADRAO: 0, ADMINISTRADOR: 0, GERENTE: 0, MODERADOR: 0 };
     tecnicosPorStatus.forEach(t => {
       const r = (t.role || 'PADRAO').toUpperCase();
       if (r === 'MODERADOR') counts.MODERADOR += 1;
+      else if (r === 'GERENTE') counts.GERENTE += 1;
       else if (r === 'ADMINISTRADOR') counts.ADMINISTRADOR += 1;
       else counts.PADRAO += 1;
     });
@@ -639,65 +642,81 @@ export default function TecnicosManager() {
           <div className="p-2.5 bg-primary/10 border border-primary/20 rounded-xl text-primary shrink-0">
             <Users size={22} />
           </div>
-          <h3 className="text-lg font-bold text-light-text-main dark:text-text-main tracking-tight">
-            Gestão de usuários
-          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-lg font-bold text-light-text-main dark:text-text-main tracking-tight">
+              Gestão de usuários
+            </h3>
+          </div>
         </div>
 
         <div className="relative shrink-0">
-          {isActionsMenuOpen && (
+          {isActionsMenuOpen && !isReadOnlyGestao && (
             <div
               className="fixed inset-0 z-40"
               onClick={() => setIsActionsMenuOpen(false)}
             />
           )}
-          <button
-            ref={actionsBtnRef}
-            type="button"
-            aria-haspopup="menu"
-            aria-expanded={isActionsMenuOpen}
-            onClick={() => setIsActionsMenuOpen((prev) => !prev)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-primary text-slate-950 hover:brightness-105 transition-all cursor-pointer shadow-md shadow-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-          >
-            <span>Ações</span>
-            <ChevronDown
-              size={15}
-              className={`transition-transform duration-200 ${isActionsMenuOpen ? 'rotate-180' : ''}`}
-            />
-          </button>
-
-          {isActionsMenuOpen && (
-            <div
-              role="menu"
-              aria-label="Ações de gestão de usuários"
-              className="absolute right-0 mt-2 z-50 w-52 bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border rounded-2xl p-1.5 shadow-2xl animate-in zoom-in-95 slide-in-from-top-2 duration-150 space-y-1"
+          {isReadOnlyGestao ? (
+            <button
+              ref={actionsBtnRef}
+              type="button"
+              onClick={() => setIsRelatorioUsuariosOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-primary text-slate-950 hover:brightness-105 transition-all cursor-pointer shadow-md shadow-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
             >
+              <FileSpreadsheet size={15} />
+              <span>Criar relatório</span>
+            </button>
+          ) : (
+            <>
               <button
+                ref={actionsBtnRef}
                 type="button"
-                role="menuitem"
-                onClick={() => {
-                  setIsActionsMenuOpen(false);
-                  openEditModal();
-                }}
-                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-left text-xs font-semibold text-light-text-main dark:text-text-main hover:bg-primary/15 hover:text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                aria-haspopup="menu"
+                aria-expanded={isActionsMenuOpen}
+                onClick={() => setIsActionsMenuOpen((prev) => !prev)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-primary text-slate-950 hover:brightness-105 transition-all cursor-pointer shadow-md shadow-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
               >
-                <Plus size={15} className="text-primary shrink-0" />
-                <span>Criar usuário</span>
+                <span>Ações</span>
+                <ChevronDown
+                  size={15}
+                  className={`transition-transform duration-200 ${isActionsMenuOpen ? 'rotate-180' : ''}`}
+                />
               </button>
 
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setIsActionsMenuOpen(false);
-                  setIsRelatorioUsuariosOpen(true);
-                }}
-                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-left text-xs font-semibold text-light-text-main dark:text-text-main hover:bg-primary/15 hover:text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-              >
-                <FileSpreadsheet size={15} className="text-primary shrink-0" />
-                <span>Criar relatório</span>
-              </button>
-            </div>
+              {isActionsMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Ações de gestão de usuários"
+                  className="absolute right-0 mt-2 z-50 w-52 bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-border rounded-2xl p-1.5 shadow-2xl animate-in zoom-in-95 slide-in-from-top-2 duration-150 space-y-1"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsActionsMenuOpen(false);
+                      openEditModal();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-left text-xs font-semibold text-light-text-main dark:text-text-main hover:bg-primary/15 hover:text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                  >
+                    <Plus size={15} className="text-primary shrink-0" />
+                    <span>Criar usuário</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsActionsMenuOpen(false);
+                      setIsRelatorioUsuariosOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-left text-xs font-semibold text-light-text-main dark:text-text-main hover:bg-primary/15 hover:text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                  >
+                    <FileSpreadsheet size={15} className="text-primary shrink-0" />
+                    <span>Criar relatório</span>
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -802,6 +821,7 @@ export default function TecnicosManager() {
                   <option value="all">Todos os Perfis ({tecnicosPorStatus.length})</option>
                   <option value="PADRAO">Técnico ({roleCounts.PADRAO})</option>
                   <option value="ADMINISTRADOR">Supervisor ({roleCounts.ADMINISTRADOR})</option>
+                  <option value="GERENTE">Gerente ({roleCounts.GERENTE})</option>
                   <option value="MODERADOR">Moderador ({roleCounts.MODERADOR})</option>
                 </select>
               </div>
@@ -911,20 +931,20 @@ export default function TecnicosManager() {
               <th className="px-4 py-3.5">Supervisão</th>
               <th className="px-4 py-3.5 text-center">Perfil</th>
               <th className="px-4 py-3.5 text-center">Status</th>
-              <th className="px-4 py-3.5 text-right">Ações</th>
+              {!isReadOnlyGestao && <th className="px-4 py-3.5 text-right">Ações</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-light-border dark:divide-white/5">
             {loading ? (
               <tr>
-                <td colSpan={7} className="px-6 py-12 text-center text-light-text-muted dark:text-text-muted">
+                <td colSpan={isReadOnlyGestao ? 6 : 7} className="px-6 py-12 text-center text-light-text-muted dark:text-text-muted">
                   <Loader2 className="animate-spin mx-auto mb-2 text-primary" size={24} />
                   Carregando usuários...
                 </td>
               </tr>
             ) : filteredTecnicos.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-6 py-12 text-center text-light-text-muted dark:text-text-muted">
+                <td colSpan={isReadOnlyGestao ? 6 : 7} className="px-6 py-12 text-center text-light-text-muted dark:text-text-muted">
                   Nenhum usuário encontrado.
                 </td>
               </tr>
@@ -949,6 +969,7 @@ export default function TecnicosManager() {
                   <td className="px-4 py-3.5 text-center">
                     <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider uppercase ${
                       t.role === 'MODERADOR' ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30' : 
+                      t.role === 'GERENTE' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30' : 
                       t.role === 'ADMINISTRADOR' ? 'bg-sky-500/15 text-sky-700 dark:text-sky-400 border border-sky-500/30' : 
                       'bg-light-buttonBg dark:bg-buttonBg text-light-text-muted dark:text-text-muted border border-light-border dark:border-border'
                     }`}>
@@ -958,38 +979,42 @@ export default function TecnicosManager() {
                   <td className="px-4 py-3.5 text-center">
                     {renderStatusBadge(t)}
                   </td>
-                  <td className="px-4 py-3.5 text-right">
-                    {(!isModerador && t.role !== 'PADRAO') ? (
-                      <span className="text-[11px] text-light-text-muted dark:text-text-muted italic px-2">Acesso restrito</span>
-                    ) : (
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button 
-                          onClick={() => openEditModal(t)} 
-                          className="p-1.5 rounded-xl bg-light-buttonBg dark:bg-buttonBg border border-light-border dark:border-white/10 text-light-text-muted dark:text-text-muted hover:border-primary/50 hover:bg-primary/10 hover:text-primary transition-all cursor-pointer" 
-                          title="Editar Colaborador"
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button 
-                          onClick={() => openPasswordModal(t)} 
-                          className="p-1.5 rounded-xl bg-light-buttonBg dark:bg-buttonBg border border-light-border dark:border-white/10 text-light-text-muted dark:text-text-muted hover:border-amber-500/50 hover:bg-amber-500/10 hover:text-amber-400 transition-all cursor-pointer" 
-                          title="Redefinir Senha"
-                        >
-                          <KeyRound size={15} />
-                        </button>
-                        {isModerador && (
+                  {!isReadOnlyGestao && (
+                    <td className="px-4 py-3.5 text-right">
+                      {(!isModerador && t.role !== 'PADRAO') ? (
+                        <span className="text-[11px] text-light-text-muted dark:text-text-muted italic px-2">
+                          Acesso restrito
+                        </span>
+                      ) : (
+                        <div className="flex items-center justify-end gap-1.5">
                           <button 
-                            onClick={() => handleDelete(t.idTecnico)} 
-                            disabled={isSameAccount(t)}
-                            className="p-1.5 rounded-xl bg-light-buttonBg dark:bg-buttonBg border border-light-border dark:border-white/10 text-light-text-muted dark:text-text-muted hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-400 transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed" 
-                            title={isSameAccount(t) ? 'Sua conta atual não pode ser excluída' : 'Excluir Usuário'}
+                            onClick={() => openEditModal(t)} 
+                            className="p-1.5 rounded-xl bg-light-buttonBg dark:bg-buttonBg border border-light-border dark:border-white/10 text-light-text-muted dark:text-text-muted hover:border-primary/50 hover:bg-primary/10 hover:text-primary transition-all cursor-pointer" 
+                            title="Editar Colaborador"
                           >
-                            <Trash2 size={15} />
+                            <Pencil size={15} />
                           </button>
-                        )}
-                      </div>
-                    )}
-                  </td>
+                          <button 
+                            onClick={() => openPasswordModal(t)} 
+                            className="p-1.5 rounded-xl bg-light-buttonBg dark:bg-buttonBg border border-light-border dark:border-white/10 text-light-text-muted dark:text-text-muted hover:border-amber-500/50 hover:bg-amber-500/10 hover:text-amber-400 transition-all cursor-pointer" 
+                            title="Redefinir Senha"
+                          >
+                            <KeyRound size={15} />
+                          </button>
+                          {isModerador && (
+                            <button 
+                              onClick={() => handleDelete(t.idTecnico)} 
+                              disabled={isSameAccount(t)}
+                              className="p-1.5 rounded-xl bg-light-buttonBg dark:bg-buttonBg border border-light-border dark:border-white/10 text-light-text-muted dark:text-text-muted hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-400 transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed" 
+                              title={isSameAccount(t) ? 'Sua conta atual não pode ser excluída' : 'Excluir Usuário'}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))
             )}
@@ -1547,6 +1572,7 @@ export default function TecnicosManager() {
                       <span className="font-medium">
                         {role === 'PADRAO' && 'Técnico Padrão'}
                         {role === 'ADMINISTRADOR' && 'Administrador / Supervisor'}
+                        {role === 'GERENTE' && 'Gerente (Visão Global de Supervisão)'}
                         {role === 'MODERADOR' && 'Moderador (Acesso Total)'}
                       </span>
                       <ChevronDown 
@@ -1562,6 +1588,7 @@ export default function TecnicosManager() {
                         {[
                           { value: 'PADRAO', label: 'Técnico Padrão', desc: 'Acesso padrão às metas e métricas' },
                           { value: 'ADMINISTRADOR', label: 'Administrador / Supervisor', desc: 'Gestão de usuários e supervisão' },
+                          { value: 'GERENTE', label: 'Gerente (Visão Global de Supervisão)', desc: 'Dash global de supervisão e leitura de usuários' },
                           { value: 'MODERADOR', label: 'Moderador (Acesso Total)', desc: 'Acesso irrestrito a configurações e campanhas' }
                         ].map(opt => (
                           <button
@@ -1697,7 +1724,7 @@ export default function TecnicosManager() {
       onClose={() => setIsRelatorioUsuariosOpen(false)}
       supervisores={supervisores}
       basesList={basesList}
-      isModerador={isModerador}
+      isModerador={isModerador || isGerente}
       returnFocusRef={actionsBtnRef}
     />
   </>

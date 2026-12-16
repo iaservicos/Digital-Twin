@@ -146,8 +146,8 @@ def get_alertas(current_user: Dict[str, Any] = Depends(get_current_user)):
                 WHERE (a.expira_em IS NULL OR a.expira_em > CURRENT_TIMESTAMP)
                   AND (
                     a.publico_alvo = 'TODOS'
-                    OR (%s IN ('MODERADOR', 'ROLE_MODERADOR'))
-                    OR (a.publico_alvo = 'SUPERVISORES' AND %s = 'ADMINISTRADOR')
+                    OR (%s IN ('MODERADOR', 'ROLE_MODERADOR', 'GERENTE', 'ROLE_GERENTE'))
+                    OR (a.publico_alvo = 'SUPERVISORES' AND %s IN ('ADMINISTRADOR', 'GERENTE', 'ROLE_GERENTE'))
                     OR (a.publico_alvo = 'TECNICOS' AND %s = 'PADRAO')
                     OR (a.publico_alvo = 'INDIVIDUAL' AND UPPER(a.alvo_id) = %s)
                     OR (a.publico_alvo = 'BASE' AND UPPER(a.alvo_id) = UPPER(%s))
@@ -177,10 +177,10 @@ def criar_alerta(req: NovoAlertaRequest, current_user: Dict[str, Any] = Depends(
     Restrito a SUPERVISORES e MODERADORES/ADMINISTRADORES.
     """
     role = (current_user.get("role") or "PADRAO").upper()
-    if role not in ("ADMINISTRADOR", "MODERADOR", "ROLE_MODERADOR"):
+    if role not in ("ADMINISTRADOR", "MODERADOR", "ROLE_MODERADOR", "GERENTE", "ROLE_GERENTE"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, 
-            detail="Apenas Supervisores e Moderadores podem criar comunicados."
+            detail="Apenas Supervisores, Gerentes e Moderadores podem criar comunicados."
         )
 
     # Supervisor/Administrador só pode disparar para sua equipe, base ou individual
@@ -260,8 +260,8 @@ def marcar_todos_lidos(current_user: Dict[str, Any] = Depends(get_current_user))
                 WHERE (a.expira_em IS NULL OR a.expira_em > CURRENT_TIMESTAMP)
                   AND (
                     a.publico_alvo = 'TODOS'
-                    OR (%s IN ('MODERADOR', 'ROLE_MODERADOR'))
-                    OR (a.publico_alvo = 'SUPERVISORES' AND %s = 'ADMINISTRADOR')
+                    OR (%s IN ('MODERADOR', 'ROLE_MODERADOR', 'GERENTE', 'ROLE_GERENTE'))
+                    OR (a.publico_alvo = 'SUPERVISORES' AND %s IN ('ADMINISTRADOR', 'GERENTE', 'ROLE_GERENTE'))
                     OR (a.publico_alvo = 'TECNICOS' AND %s = 'PADRAO')
                     OR (a.publico_alvo = 'INDIVIDUAL' AND UPPER(a.alvo_id) = %s)
                     OR (a.publico_alvo = 'BASE' AND UPPER(a.alvo_id) = UPPER(%s))
@@ -292,8 +292,8 @@ def get_tickets(current_user: Dict[str, Any] = Depends(get_current_user)):
         with get_db_cursor() as cur:
             ensure_alert_tables(cur)
 
-            if role in ("MODERADOR", "ROLE_MODERADOR"):
-                # Moderador tem visão de todos os chamados ou chamados para suporte
+            if role in ("MODERADOR", "ROLE_MODERADOR", "GERENTE", "ROLE_GERENTE"):
+                # Moderador e Gerente tem visão de todos os chamados ou chamados para suporte
                 cur.execute("""
                     SELECT id_ticket, autor_matricula, autor_nome, autor_role,
                            destinatario_tipo, destinatario_id, assunto, categoria,
@@ -382,8 +382,8 @@ def responder_ticket(
     Cria automaticamente um alerta individual para notificar o autor no sino.
     """
     role = (current_user.get("role") or "PADRAO").upper()
-    if role not in ("ADMINISTRADOR", "MODERADOR", "ROLE_MODERADOR"):
-        raise HTTPException(status_code=403, detail="Apenas supervisores e moderadores podem responder chamados.")
+    if role not in ("ADMINISTRADOR", "MODERADOR", "ROLE_MODERADOR", "GERENTE", "ROLE_GERENTE"):
+        raise HTTPException(status_code=403, detail="Apenas supervisores, gerentes e moderadores podem responder chamados.")
 
     try:
         nome_respondente = current_user.get("nome", "Equipe de Gestão")
@@ -429,4 +429,3 @@ def responder_ticket(
     except Exception as e:
         logger.error(f"Erro ao responder ticket: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Erro interno ao registrar resposta.")
-

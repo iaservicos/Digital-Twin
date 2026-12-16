@@ -12,7 +12,7 @@ import {
   HelpCircle,
   ChevronRight
 } from 'lucide-react';
-import { useAuthStore, isSupervisorAdminUser } from '../../store/authStore';
+import { useAuthStore, isSupervisorAdminUser, isGerenteUser } from '../../store/authStore';
 import { useThemeStore } from '../../store/themeStore';
 import { useAlertStore } from '../../store/alertStore';
 import {
@@ -44,9 +44,10 @@ export const DesktopSidebar: React.FC = () => {
 
   const isAdmin = user?.cargo === 'Administrador' || user?.cargo === 'Admin' || user?.cargo === 'Super Administrador' || ['ADMINISTRADOR', 'ADMIN'].includes((user?.role || '').toUpperCase());
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
+  const isGerente = isGerenteUser(user);
   const isSupervisor = ['SUPERVISOR', 'ROLE_SUPERVISOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Supervisor' || user?.cargo === 'Supervisor de Campo';
   const isSupervisorAdmin = isSupervisorAdminUser(user);
-  const isGestor = isAdmin || isModerador || isSupervisor;
+  const isGestor = isAdmin || isModerador || isGerente || isSupervisor;
 
   useEffect(() => {
     if (isSupervisorAdmin) {
@@ -105,7 +106,7 @@ export const DesktopSidebar: React.FC = () => {
             {user?.nomeCompleto ? toTitleCase(user.nomeCompleto) : 'Usuário'}
           </h2>
           <span className="mt-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/30">
-            {isModerador ? 'Moderador' : isSupervisor ? 'Supervisor' : (user?.cargo || 'Técnico de Campo')}
+            {isModerador ? 'Moderador' : isGerente ? 'Gerente' : isSupervisor ? 'Supervisor' : (user?.cargo || 'Técnico de Campo')}
           </span>
           <button
             onClick={() => navigate('/profile')}
@@ -232,8 +233,8 @@ export const DesktopSidebar: React.FC = () => {
             )}
           </div>
 
-          {/* Supervisão (Preservada integralmente para Moderadores e Coordenadores; unificada no Dashboard para Supervisor ADMINISTRADOR) */}
-          {(isAdmin || isModerador || isSupervisor) && !isSupervisorAdmin && (
+          {/* Supervisão (Preservada para Moderadores/Coordenadores; unificada no Dashboard para Supervisor e Gerente) */}
+          {(isAdmin || isModerador || isSupervisor) && !isSupervisorAdmin && !isGerente && (
             <button
               onClick={() => navigate('/supervisao')}
               className={`w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/supervisao'
@@ -260,8 +261,8 @@ export const DesktopSidebar: React.FC = () => {
             </button>
           )}
 
-          {/* Configurações (se Moderador ou Supervisor) */}
-          {(isAdmin || isModerador || isSupervisor) && (
+          {/* Configurações (Moderador, Gerente ou Supervisor) */}
+          {(isAdmin || isModerador || isGerente || isSupervisor) && (
             <button
               onClick={() => navigate('/configuracoes')}
               className={`w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${location.pathname === '/configuracoes'

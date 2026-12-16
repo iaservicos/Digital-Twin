@@ -108,10 +108,11 @@ def get_version():
     }
 
 def _resolver_contexto_auditoria_supervisor(cur, current_user: Dict[str, Any], id_supervisor: Optional[int]) -> Dict[str, Any]:
-    """Resolve contexto do supervisor logado ou, para Moderador/Coordenador, do supervisor auditado (ou global se None)."""
+    """Resolve contexto do supervisor logado ou, para Moderador/Gerente/Coordenador, do supervisor auditado (ou global se None)."""
     ctx = obter_contexto_supervisor_detalhado(cur, current_user)
+    is_global = bool(ctx.get("isModerador") or ctx.get("isGerente") or ctx.get("isCoordenador"))
     if id_supervisor is None:
-        if ctx.get("isModerador") or ctx.get("isCoordenador"):
+        if is_global:
             cur.execute("""
                 SELECT ct_codigo, nome_atp AS nome_base, COALESCE(tipo_atp, 'COMPLETA') AS tipo_atp,
                        cidade, uf
@@ -144,11 +145,12 @@ def _resolver_contexto_auditoria_supervisor(cur, current_user: Dict[str, Any], i
                 })
             return {**ctx, "bases": bases_all}
         return ctx
-    if ctx.get("isModerador") or ctx.get("isCoordenador"):
+    if is_global:
         ctx_alvo = obter_contexto_supervisor_por_id(cur, int(id_supervisor))
         return {
             **ctx_alvo,
             "isModerador": bool(ctx.get("isModerador")),
+            "isGerente": bool(ctx.get("isGerente")),
             "isCoordenador": bool(ctx.get("isCoordenador")),
         }
     if ctx.get("isSupervisor") and ctx.get("idSupervisor") != int(id_supervisor):
@@ -158,7 +160,7 @@ def _resolver_contexto_auditoria_supervisor(cur, current_user: Dict[str, Any], i
 
 @router.get("/dashboard/supervisao/contexto")
 def get_supervisao_contexto(
-    idSupervisor: Optional[int] = Query(None, description="Supervisor opcional (uso exclusivo Moderador/Coord)"),
+    idSupervisor: Optional[int] = Query(None, description="Supervisor opcional (uso exclusivo Moderador/Gerente/Coord)"),
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """Retorna o contexto de Bases ATP / Torres vinculadas ao supervisor logado ou selecionado para auditoria."""
@@ -167,6 +169,7 @@ def get_supervisao_contexto(
         return {
             "isSupervisor": bool(ctx.get("isSupervisor")),
             "isModerador": bool(ctx.get("isModerador")),
+            "isGerente": bool(ctx.get("isGerente")),
             "isCoordenador": bool(ctx.get("isCoordenador")),
             "idSupervisor": ctx.get("idSupervisor"),
             "isTeste": bool(ctx.get("isTeste")),
@@ -181,13 +184,13 @@ def get_supervisao_operacao(
     segmento: Optional[str] = Query("Total", description="Total, Gov ou Corp"),
     equipe: Optional[str] = Query(None, description="CT Código da Base ATP selecionada"),
     cidade: Optional[str] = Query(None, description="Cidade do detentor do chamado"),
-    idSupervisor: Optional[int] = Query(None, description="Supervisor opcional (uso exclusivo Moderador/Coord)"),
+    idSupervisor: Optional[int] = Query(None, description="Supervisor opcional (uso exclusivo Moderador/Gerente/Coord)"),
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """Visão operacional estilo BI (Matriz SLA, Acumulado Diário e Perdas por Localidade) para Supervisores."""
     with get_db_cursor() as cur:
         ctx = _resolver_contexto_auditoria_supervisor(cur, current_user, idSupervisor)
-        if not ctx.get("isSupervisor") and not ctx.get("isModerador") and not ctx.get("isCoordenador"):
+        if not ctx.get("isSupervisor") and not ctx.get("isModerador") and not ctx.get("isGerente") and not ctx.get("isCoordenador"):
             raise HTTPException(status_code=403, detail="Acesso restrito a perfis de supervisão ou gestão.")
 
         if ctx.get("isTeste"):
@@ -604,7 +607,7 @@ def get_ranking(
                      SELECT 1 FROM tb_supervisor s 
                      WHERE UPPER(TRIM(s.matricula)) = UPPER(TRIM(c.matricula))
                  )
-                 AND (c.role IS NULL OR c.role NOT IN ('SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR'))
+                 AND (c.role IS NULL OR c.role NOT IN ('SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'GERENTE', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR', 'ROLE_GERENTE'))
                  AND (c.cargo IS NULL OR (
                      UPPER(c.cargo) NOT LIKE '%%SUPERVISOR%%' 
                      AND UPPER(c.cargo) NOT LIKE '%%COORDENADOR%%' 
@@ -859,8 +862,8 @@ def get_ranking(
                     user_role = (user_payload.get("role") or "").upper()
                     user_cargo = (user_payload.get("cargo") or "").lower()
                     is_gestor = (
-                        any(r in user_role for r in ("SUPERVISOR", "MODERADOR", "ADMINISTRADOR", "ADMIN")) or
-                        any(c in user_cargo for c in ("supervisor", "moderador", "admin"))
+                        any(r in user_role for r in ("SUPERVISOR", "MODERADOR", "GERENTE", "ADMINISTRADOR", "ADMIN")) or
+                        any(c in user_cargo for c in ("supervisor", "moderador", "gerente", "admin"))
                     )
                     if not is_gestor:
                         matricula_tec = str(user_payload.get("sub") or "").strip().upper()
@@ -1038,7 +1041,7 @@ def export_ranking_xlsx(
                      SELECT 1 FROM tb_supervisor s 
                      WHERE UPPER(TRIM(s.matricula)) = UPPER(TRIM(c.matricula))
                  )
-                 AND (c.role IS NULL OR c.role NOT IN ('SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR'))
+                 AND (c.role IS NULL OR c.role NOT IN ('SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'GERENTE', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR', 'ROLE_GERENTE'))
                  AND (c.cargo IS NULL OR (
                      UPPER(c.cargo) NOT LIKE '%%SUPERVISOR%%' 
                      AND UPPER(c.cargo) NOT LIKE '%%COORDENADOR%%' 
@@ -1315,7 +1318,7 @@ def get_validacao_supervisao_ranking(
     with get_db_cursor() as cur:
         ctx = obter_contexto_supervisor_detalhado(cur, current_user)
         is_sup = bool(ctx.get("isSupervisor"))
-        is_mod = bool(ctx.get("isModerador") or ctx.get("isCoordenador"))
+        is_mod = bool(ctx.get("isModerador") or ctx.get("isGerente") or ctx.get("isCoordenador"))
         if not is_sup and not is_mod:
             raise HTTPException(
                 status_code=403,
@@ -1355,7 +1358,7 @@ def get_validacao_supervisao_ranking(
                      SELECT 1 FROM tb_supervisor s
                      WHERE UPPER(TRIM(s.matricula)) = UPPER(TRIM(c.matricula))
                  )
-                 AND (c.role IS NULL OR c.role NOT IN ('SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR'))
+                 AND (c.role IS NULL OR c.role NOT IN ('SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'GERENTE', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR', 'ROLE_GERENTE'))
                  AND (c.cargo IS NULL OR (
                      UPPER(c.cargo) NOT LIKE '%%SUPERVISOR%%'
                      AND UPPER(c.cargo) NOT LIKE '%%COORDENADOR%%'
@@ -1508,7 +1511,7 @@ def salvar_validacao_supervisao_ranking(
     with get_db_cursor(commit=True) as cur:
         ctx = obter_contexto_supervisor_detalhado(cur, current_user)
         is_sup = bool(ctx.get("isSupervisor"))
-        is_mod = bool(ctx.get("isModerador") or ctx.get("isCoordenador"))
+        is_mod = bool(ctx.get("isModerador") or ctx.get("isGerente") or ctx.get("isCoordenador"))
         if not is_sup and not is_mod:
             raise HTTPException(
                 status_code=403,

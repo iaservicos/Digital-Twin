@@ -2,14 +2,9 @@ import logging
 from typing import Optional, List, Dict, Any, Tuple
 from fastapi import APIRouter, HTTPException, Depends, status, Request
 from pydantic import BaseModel
-try:
-    from core import config
-    from core.database import get_db_cursor
-    from core.security import verify_password, hash_password, create_access_token, get_current_user, validate_password_complexity
-except ImportError:
-    from api.core import config
-    from api.core.database import get_db_cursor
-    from api.core.security import verify_password, hash_password, create_access_token, get_current_user, validate_password_complexity
+from backend_python.core import config
+from backend_python.core.database import get_db_cursor
+from backend_python.core.security import verify_password, hash_password, create_access_token, get_current_user, validate_password_complexity
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Autenticação"])
@@ -258,8 +253,8 @@ def login(request: AuthRequest, request_http: Request):
             if not senha_hash or not verify_password(senha, senha_hash):
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Matrícula ou senha inválidos.")
 
-            user_cargo = usuario.get("perfil_acesso") or "MODERADOR"
-            user_role = usuario.get("perfil_acesso") or "MODERADOR"
+            user_role = (usuario.get("perfil_acesso") or "MODERADOR").upper()
+            user_cargo = "Gerente de Operações" if user_role == "GERENTE" else (usuario.get("perfil_acesso") or "MODERADOR")
 
             claims = {
                 "sub": usuario["matricula"],

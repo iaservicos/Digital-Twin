@@ -18,7 +18,7 @@ export const ModalNovoAlerta: React.FC = () => {
   const { user } = useAuthStore();
 
   const userRole = (user?.role || 'PADRAO').toUpperCase();
-  const isModerador = userRole === 'MODERADOR' || userRole === 'ROLE_MODERADOR';
+  const isModerador = userRole === 'MODERADOR' || userRole === 'ROLE_MODERADOR' || userRole === 'GERENTE' || userRole === 'ROLE_GERENTE';
 
   const [titulo, setTitulo] = useState('');
   const [mensagem, setMensagem] = useState('');

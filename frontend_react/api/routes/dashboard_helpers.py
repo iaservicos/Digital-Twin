@@ -847,6 +847,19 @@ def obter_contexto_supervisor_detalhado(cur, current_user: Dict[str, Any]) -> Di
         return {
             "isSupervisor": False,
             "isModerador": True,
+            "isGerente": False,
+            "isCoordenador": False,
+            "idSupervisor": None,
+            "isTeste": False,
+            "bases": [],
+            "ctCodigos": [],
+        }
+
+    if role in ("GERENTE", "ROLE_GERENTE"):
+        return {
+            "isSupervisor": False,
+            "isModerador": False,
+            "isGerente": True,
             "isCoordenador": False,
             "idSupervisor": None,
             "isTeste": False,
@@ -858,6 +871,7 @@ def obter_contexto_supervisor_detalhado(cur, current_user: Dict[str, Any]) -> Di
         return {
             "isSupervisor": False,
             "isModerador": False,
+            "isGerente": False,
             "isCoordenador": False,
             "idSupervisor": None,
             "isTeste": False,
@@ -870,6 +884,7 @@ def obter_contexto_supervisor_detalhado(cur, current_user: Dict[str, Any]) -> Di
         return {
             "isSupervisor": False,
             "isModerador": False,
+            "isGerente": False,
             "isCoordenador": True,
             "idSupervisor": None,
             "isTeste": False,
@@ -895,6 +910,7 @@ def obter_contexto_supervisor_detalhado(cur, current_user: Dict[str, Any]) -> Di
             return {
                 "isSupervisor": False,
                 "isModerador": False,
+                "isGerente": False,
                 "isCoordenador": True,
                 "idSupervisor": None,
                 "isTeste": False,
@@ -908,6 +924,7 @@ def obter_contexto_supervisor_detalhado(cur, current_user: Dict[str, Any]) -> Di
                 return {
                     "isSupervisor": False,
                     "isModerador": False,
+                    "isGerente": False,
                     "isCoordenador": True,
                     "idSupervisor": None,
                     "isTeste": False,
@@ -935,6 +952,7 @@ def obter_contexto_supervisor_detalhado(cur, current_user: Dict[str, Any]) -> Di
         return {
             "isSupervisor": True,
             "isModerador": False,
+            "isGerente": False,
             "isCoordenador": False,
             "idSupervisor": None,
             "isTeste": False,
@@ -1065,6 +1083,7 @@ def obter_contexto_supervisor_por_id(cur, sup_id: int) -> Dict[str, Any]:
     return {
         "isSupervisor": True,
         "isModerador": False,
+        "isGerente": False,
         "isCoordenador": False,
         "idSupervisor": int(sup_id),
         "isTeste": is_teste,

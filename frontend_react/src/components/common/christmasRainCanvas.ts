@@ -5,6 +5,7 @@ export interface ChristmasRainConfig {
   primaryLight: string;
   baseSize: number;
   speedMultiplier?: number;
+  isLightMode?: boolean;
 }
 
 type ParticleKind = 'snow' | 'star' | 'tree' | 'gift' | 'ornament' | 'code';
@@ -30,6 +31,12 @@ const PINE_BRIGHT = '#34D399';
 const RED = '#F43F5E';
 const GOLD = '#FBBF24';
 const CYAN_GLOW = '#7DD3FC';
+
+const LIGHT_PINE = '#047857';
+const LIGHT_TEAL = '#2E6367';
+const LIGHT_RED = '#E11D48';
+const LIGHT_GOLD = '#B45309';
+const LIGHT_SLATE = '#475569';
 
 const KINDS: ParticleKind[] = ['snow', 'snow', 'snow', 'star', 'tree', 'gift', 'ornament', 'code'];
 
@@ -164,19 +171,31 @@ function createParticle(
   height: number,
   randomY: boolean,
   primary: string,
-  primaryLight: string
+  primaryLight: string,
+  isLightMode = false
 ): Particle {
-  const paletteMap: Record<ParticleKind, string[]> = {
-    snow: [primaryLight, CYAN_GLOW, '#FFFFFF'],
-    star: [GOLD, primaryLight, CYAN_GLOW],
-    tree: [PINE, PINE_BRIGHT],
-    gift: [RED, GOLD, PINE],
-    ornament: [RED, GOLD, CYAN_GLOW],
-    code: [primary, CYAN_GLOW, PINE],
-  };
+  const paletteMap: Record<ParticleKind, string[]> = isLightMode
+    ? {
+        snow: [LIGHT_TEAL, primary, LIGHT_SLATE],
+        star: [LIGHT_GOLD, LIGHT_TEAL, primary],
+        tree: [LIGHT_PINE, LIGHT_TEAL],
+        gift: [LIGHT_RED, LIGHT_GOLD, LIGHT_PINE],
+        ornament: [LIGHT_RED, LIGHT_GOLD, LIGHT_TEAL],
+        code: [LIGHT_TEAL, primary, LIGHT_PINE],
+      }
+    : {
+        snow: [primaryLight, CYAN_GLOW, '#FFFFFF'],
+        star: [GOLD, primaryLight, CYAN_GLOW],
+        tree: [PINE, PINE_BRIGHT],
+        gift: [RED, GOLD, PINE],
+        ornament: [RED, GOLD, CYAN_GLOW],
+        code: [primary, CYAN_GLOW, PINE],
+      };
   const palette = paletteMap[kind];
   const color = palette[Math.floor(Math.random() * palette.length)];
-  const ribbon = color === GOLD ? RED : GOLD;
+  const ribbon = isLightMode
+    ? (color === LIGHT_GOLD ? LIGHT_RED : LIGHT_GOLD)
+    : (color === GOLD ? RED : GOLD);
 
   return {
     kind,
@@ -188,7 +207,7 @@ function createParticle(
     rot: Math.random() * Math.PI * 2,
     vRot: (Math.random() - 0.5) * 0.025,
     scale: 0.55 + Math.random() * 0.65,
-    alpha: 0.55 + Math.random() * 0.45,
+    alpha: isLightMode ? (0.45 + Math.random() * 0.35) : (0.55 + Math.random() * 0.45),
     color,
     ribbon,
     glyph: Math.random() > 0.35 ? (Math.random() > 0.5 ? '0' : '1') : '+',
@@ -203,6 +222,7 @@ export function createChristmasRainController(config: ChristmasRainConfig) {
   let height = 0;
   let particles: Particle[] = [];
   const speed = config.speedMultiplier ?? 1.0;
+  const isLightMode = Boolean(config.isLightMode);
 
   const resize = (w: number, h: number) => {
     width = w;
@@ -211,7 +231,7 @@ export function createChristmasRainController(config: ChristmasRainConfig) {
     particles = [];
     for (let i = 0; i < count; i++) {
       const kind = KINDS[i % KINDS.length];
-      particles.push(createParticle(kind, width, height, true, config.primary, config.primaryLight));
+      particles.push(createParticle(kind, width, height, true, config.primary, config.primaryLight, isLightMode));
     }
   };
 
@@ -231,7 +251,7 @@ export function createChristmasRainController(config: ChristmasRainConfig) {
       p.rot += p.vRot * speed;
 
       if (p.y > height + 30) {
-        particles[i] = createParticle(p.kind, width, height, false, config.primary, config.primaryLight);
+        particles[i] = createParticle(p.kind, width, height, false, config.primary, config.primaryLight, isLightMode);
         continue;
       }
       if (p.x < -30) p.x = width + 20;
@@ -239,8 +259,8 @@ export function createChristmasRainController(config: ChristmasRainConfig) {
 
       ctx.save();
       ctx.globalAlpha = p.alpha;
-      ctx.shadowBlur = p.kind === 'star' || p.kind === 'snow' ? 7 : 5;
-      ctx.shadowColor = p.color;
+      ctx.shadowBlur = isLightMode ? 0 : (p.kind === 'star' || p.kind === 'snow' ? 7 : 5);
+      ctx.shadowColor = isLightMode ? 'transparent' : p.color;
 
       if (p.kind === 'snow') {
         drawSnowflake(ctx, p.x, p.y, r, p.rot, p.color);

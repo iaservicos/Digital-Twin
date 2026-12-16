@@ -28,8 +28,9 @@ export default function RankingScreen() {
   const { selectedCampanha, syncCampanhasFromApi } = useCampanhaStore();
   const isAdmin = user?.cargo === 'Administrador' || user?.cargo === 'Admin' || user?.cargo === 'Super Administrador' || ['ADMINISTRADOR', 'ADMIN'].includes((user?.role || '').toUpperCase());
   const isModerador = ['MODERADOR', 'ROLE_MODERADOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Moderador';
+  const isGerente = ['GERENTE', 'ROLE_GERENTE'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Gerente';
   const isSupervisor = ['SUPERVISOR', 'ROLE_SUPERVISOR'].includes((user?.role || '').toUpperCase()) || user?.cargo === 'Supervisor' || user?.cargo === 'Supervisor de Campo';
-  const canViewRanking = isAdmin || isModerador || isSupervisor;
+  const canViewRanking = isAdmin || isModerador || isGerente || isSupervisor;
   const canViewDetails = canViewRanking;
 
   // Se for técnico, redireciona imediatamente para o Dashboard pessoal

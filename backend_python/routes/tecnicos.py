@@ -19,7 +19,7 @@ def obter_contexto_supervisor(cur, current_user: Dict[str, Any]) -> Tuple[bool, 
     Supervisores (ADMINISTRADOR) retornam is_supervisor = True com seu id_supervisor e bases autorizadas.
     """
     role = (current_user.get("role") or "").upper()
-    if role in ("MODERADOR", "ROLE_MODERADOR", "SUPER_ADMIN"):
+    if role in ("MODERADOR", "ROLE_MODERADOR", "SUPER_ADMIN", "GERENTE", "ROLE_GERENTE"):
         return False, None, []
 
     mat = (current_user.get("sub") or "").strip().upper()
@@ -172,7 +172,14 @@ def _validar_escopo_supervisor_tecnico(
     """
     user_role = (current_user.get("role") or "").upper()
     is_mod_actor = _is_moderator_role(user_role)
+    is_gerente_actor = _is_gerente_role(user_role)
     is_sup, sup_id, sup_bases = obter_contexto_supervisor(cur, current_user)
+
+    if is_gerente_actor:
+        raise HTTPException(
+            status_code=403,
+            detail="Operação não permitida: perfil Gerente possui acesso somente leitura na Gestão de Usuários."
+        )
 
     if user_role in ("PADRAO", "ROLE_PADRAO") or (not is_mod_actor and is_sup and not sup_id):
         raise HTTPException(
@@ -181,10 +188,10 @@ def _validar_escopo_supervisor_tecnico(
         )
 
     if not is_mod_actor:
-        if (target_role or "PADRAO").strip().upper() in ("MODERADOR", "ROLE_MODERADOR", "SUPER_ADMIN", "ADMINISTRADOR", "ADMIN"):
+        if (target_role or "PADRAO").strip().upper() in ("MODERADOR", "ROLE_MODERADOR", "SUPER_ADMIN", "ADMINISTRADOR", "ADMIN", "GERENTE", "ROLE_GERENTE"):
             raise HTTPException(
                 status_code=403,
-                detail="Operação não permitida: Supervisores não podem alterar contas com perfil de Moderador ou Administrador."
+                detail="Operação não permitida: Supervisores não podem alterar contas com perfil de Moderador, Gerente ou Administrador."
             )
         if is_sup:
             cur.execute("""
@@ -320,7 +327,7 @@ def list_tecnicos(
             conditions.append("""(
                 (t.status_colaborador IN ('Ativo', 'Emprestado') AND t.ativo = true)
                 AND NOT EXISTS (SELECT 1 FROM tb_supervisor s_check WHERE UPPER(TRIM(s_check.matricula)) = UPPER(TRIM(t.matricula)))
-                AND (t.role IS NULL OR t.role NOT IN ('SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR'))
+                AND (t.role IS NULL OR t.role NOT IN ('SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'GERENTE', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR', 'ROLE_GERENTE'))
                 AND (t.cargo IS NULL OR (
                     UPPER(t.cargo) NOT LIKE '%%SUPERVISOR%%' 
                     AND UPPER(t.cargo) NOT LIKE '%%COORDENADOR%%' 
@@ -378,19 +385,26 @@ def list_tecnicos(
 
 @router.post("/tecnicos")
 def create_tecnico(request: TecnicoCreateRequest, current_user: Dict[str, Any] = Depends(get_current_user)):
+    user_role = (current_user.get("role") or "").upper()
+    if _is_gerente_role(user_role):
+        raise HTTPException(status_code=403, detail="Operação não permitida: perfil Gerente possui acesso somente leitura na Gestão de Usuários.")
+    if user_role not in ("MODERADOR", "ADMINISTRADOR", "ROLE_MODERADOR", "ROLE_ADMIN"):
+        raise HTTPException(status_code=403, detail="Operação não permitida para perfil Técnico.")
+
     try:
         mat = (request.matricula or "").strip()
         if not mat:
             raise HTTPException(status_code=400, detail="A matrícula do colaborador é obrigatória.")
         
         with get_db_cursor(commit=True) as cur:
-            user_role = current_user.get("role", "").upper()
-            if user_role not in ("MODERADOR", "ADMINISTRADOR", "ROLE_MODERADOR", "ROLE_ADMIN"):
-                raise HTTPException(status_code=403, detail="Operação não permitida para perfil Técnico.")
             is_sup, sup_id, sup_bases = obter_contexto_supervisor(cur, current_user)
             
             # 1. Regra de Negócio: Supervisores e perfis não-moderadores só podem cadastrar perfil 'PADRAO' (técnico)
-            role_to_set = "PADRAO" if (user_role != "MODERADOR" or is_sup) else (request.role or "PADRAO")
+            if not _is_moderator_role(user_role) or is_sup:
+                role_to_set = "PADRAO"
+            else:
+                raw_role = (request.role or "PADRAO").strip().upper()
+                role_to_set = raw_role if raw_role in ("PADRAO", "ADMINISTRADOR", "GERENTE", "MODERADOR") else "PADRAO"
             
             # Tratamento consistente de primeiro nome, sobrenome e nome completo
             primeiro_nome = request.primeiroNome.strip() if request.primeiroNome else ""
@@ -439,17 +453,19 @@ def create_tecnico(request: TecnicoCreateRequest, current_user: Dict[str, Any] =
                 )
 
             # Sincronização centralizada com tb_usuario
+            nivel_org_create = _resolve_nivel_organizacional(role_to_set, request.cargo)
             cur.execute("""
                 INSERT INTO tb_usuario (matricula, senha_hash, nome_completo, primeiro_nome, sobrenome, email, perfil_acesso, nivel_organizacional, ativo, is_primeiro_acesso)
                 VALUES (%s, %s, %s, %s, %s, %s, %s::enum_perfil_acesso, %s::enum_nivel_organizacional, %s, true)
                 ON CONFLICT (matricula) DO UPDATE SET
                     senha_hash = EXCLUDED.senha_hash,
                     perfil_acesso = EXCLUDED.perfil_acesso,
+                    nivel_organizacional = EXCLUDED.nivel_organizacional,
                     ativo = EXCLUDED.ativo
                 RETURNING id_usuario;
             """, (
                 mat, senha_hash, nome_completo, primeiro_nome, sobrenome, request.email,
-                role_to_set, "SUPERVISOR" if "SUPERVISOR" in (request.cargo or "").upper() else "TECNICO", ativo_val
+                role_to_set, nivel_org_create, ativo_val
             ))
             usr_row = cur.fetchone()
             id_usr = usr_row["id_usuario"] if usr_row else None
@@ -544,6 +560,18 @@ def create_tecnico(request: TecnicoCreateRequest, current_user: Dict[str, Any] =
 def _is_moderator_role(role: str) -> bool:
     return (role or "").strip().upper() in ("MODERADOR", "ROLE_MODERADOR", "SUPER_ADMIN")
 
+def _is_gerente_role(role: str) -> bool:
+    return (role or "").strip().upper() in ("GERENTE", "ROLE_GERENTE")
+
+def _resolve_nivel_organizacional(role_up: str, cargo: Optional[str] = None) -> str:
+    if role_up == "MODERADOR":
+        return "TI"
+    if role_up == "GERENTE":
+        return "GERENTE"
+    if role_up == "ADMINISTRADOR" or "SUPERVISOR" in (cargo or "").upper():
+        return "SUPERVISOR"
+    return "TECNICO"
+
 def _sync_usuario_perfil(
     cur,
     *,
@@ -559,9 +587,16 @@ def _sync_usuario_perfil(
 ) -> None:
     """Sincroniza perfil_acesso, nivel_organizacional, matricula e dados cadastrais em tb_usuario."""
     role_up = (role_val or "PADRAO").strip().upper()
-    if role_up not in ("MODERADOR", "ADMINISTRADOR", "PADRAO"):
-        role_up = "ADMINISTRADOR" if role_up in ("ADMIN", "SUPERVISOR") else "PADRAO"
-    nivel_org = "TI" if role_up == "MODERADOR" else ("SUPERVISOR" if role_up == "ADMINISTRADOR" else "TECNICO")
+    if role_up not in ("MODERADOR", "GERENTE", "ADMINISTRADOR", "PADRAO"):
+        if role_up in ("ROLE_MODERADOR", "SUPER_ADMIN"):
+            role_up = "MODERADOR"
+        elif role_up in ("ROLE_GERENTE",):
+            role_up = "GERENTE"
+        elif role_up in ("ADMIN", "SUPERVISOR", "ROLE_ADMIN", "ROLE_SUPERVISOR"):
+            role_up = "ADMINISTRADOR"
+        else:
+            role_up = "PADRAO"
+    nivel_org = _resolve_nivel_organizacional(role_up)
     mat_final = (nova_matricula or matricula_atual or "").strip()
 
     if id_usuario:
@@ -693,7 +728,10 @@ def update_tecnico(id_tecnico: int, request: TecnicoUpdateRequest, current_user:
                 updates.append("role = %s")
                 params.append(novo_role)
                 if request.cargo is None:
-                    if novo_role == "ADMINISTRADOR" and "SUPERVISOR" not in (tec_rec.get("cargo") or "").upper():
+                    if novo_role == "GERENTE" and "GERENTE" not in (tec_rec.get("cargo") or "").upper():
+                        updates.append("cargo = %s")
+                        params.append("Gerente de Operações")
+                    elif novo_role == "ADMINISTRADOR" and "SUPERVISOR" not in (tec_rec.get("cargo") or "").upper():
                         updates.append("cargo = %s")
                         params.append("Supervisor de Campo")
                     elif novo_role == "PADRAO" and "TECNIC" not in (tec_rec.get("cargo") or "").upper():
@@ -1760,7 +1798,7 @@ def _executar_auditoria_cadastros_com_rbac(
     agrupamento: str,
 ) -> Tuple[Dict[str, Any], str]:
     role = (current_user.get("role") or "").upper()
-    if role not in ("MODERADOR", "ROLE_MODERADOR", "SUPER_ADMIN", "ADMINISTRADOR", "ROLE_ADMIN", "ADMIN", "SUPERVISOR"):
+    if role not in ("MODERADOR", "ROLE_MODERADOR", "SUPER_ADMIN", "GERENTE", "ROLE_GERENTE", "ADMINISTRADOR", "ROLE_ADMIN", "ADMIN", "SUPERVISOR"):
         raise HTTPException(status_code=403, detail="Acesso negado. Apenas gestores e moderadores podem extrair este relatório.")
 
     try:

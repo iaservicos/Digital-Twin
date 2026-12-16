@@ -3,12 +3,8 @@ from typing import Optional, List, Dict, Any
 from datetime import date
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
-try:
-    from core.database import get_db_cursor
-    from core.security import get_current_user
-except ImportError:
-    from api.core.database import get_db_cursor
-    from api.core.security import get_current_user
+from backend_python.core.database import get_db_cursor
+from backend_python.core.security import get_current_user
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Campanhas & Regras"])
@@ -62,7 +58,7 @@ def get_campanha_ativa():
                     SELECT count(DISTINCT t.id_tecnico) as total 
                     FROM tb_tecnico t 
                     WHERE t.status_colaborador IN ('Ativo', 'Emprestado') 
-                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN');
+                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN', 'GERENTE', 'ROLE_GERENTE');
                 """)
                 r_total = cur.fetchone()
                 if r_total and r_total["total"]:
@@ -75,7 +71,7 @@ def get_campanha_ativa():
                     WHERE a.mes_ano BETWEEN %s AND %s 
                       AND a.total_chamados > 0 
                       AND t.status_colaborador IN ('Ativo', 'Emprestado') 
-                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN');
+                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN', 'GERENTE', 'ROLE_GERENTE');
                 """, (d_ini, d_fim))
                 r_ativos = cur.fetchone()
                 if r_ativos and r_ativos["ativos"]:
@@ -85,7 +81,7 @@ def get_campanha_ativa():
                     SELECT count(DISTINCT t.id_tecnico) as total 
                     FROM tb_tecnico t 
                     WHERE t.status_colaborador IN ('Ativo', 'Emprestado') 
-                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN');
+                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN', 'GERENTE', 'ROLE_GERENTE');
                 """)
                 r_total = cur.fetchone()
                 if r_total and r_total["total"]:
@@ -97,7 +93,7 @@ def get_campanha_ativa():
                     JOIN tb_tecnico t ON t.id_tecnico = a.id_tecnico
                     WHERE a.total_chamados > 0 
                       AND t.status_colaborador IN ('Ativo', 'Emprestado') 
-                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN');
+                      AND UPPER(COALESCE(t.role, '')) NOT IN ('MODERADOR', 'ADMINISTRADOR', 'ADMIN', 'GERENTE', 'ROLE_GERENTE');
                 """)
                 r_ativos = cur.fetchone()
                 if r_ativos and r_ativos["ativos"]:
