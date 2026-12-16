@@ -120,7 +120,7 @@ export default function TopBar() {
         {/* Central de Ajuda & Regras */}
         <button
           type="button"
-          onClick={() => openHelpCenter('regras')}
+          onClick={() => openHelpCenter('menu')}
           className="p-1 sm:p-2 rounded-full text-light-text-muted hover:text-light-text-secondary dark:text-text-muted dark:hover:text-text-main transition-colors cursor-pointer"
           title="Central de Ajuda, Regras e Atendimento"
         >

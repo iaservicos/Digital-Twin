@@ -312,7 +312,7 @@ export const DashboardBentoDesktop: React.FC<DashboardBentoDesktopProps> = ({
             {/* Botão de Central de Ajuda & Regras */}
             <button
               type="button"
-              onClick={() => openHelpCenter('regras')}
+              onClick={() => openHelpCenter('menu')}
               className="p-[0.625rem] rounded-full glass-bento border text-light-text-muted dark:text-text-muted hover:text-primary hover:border-primary/50 transition-colors cursor-pointer shrink-0 hidden sm:flex"
               title="Central de Ajuda, Regras e Atendimento"
             >

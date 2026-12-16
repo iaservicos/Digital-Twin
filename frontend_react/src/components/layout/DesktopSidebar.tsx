@@ -294,7 +294,7 @@ export const DesktopSidebar: React.FC = () => {
 
           {/* Central de Ajuda & Regras */}
           <button
-            onClick={() => openHelpCenter('regras')}
+            onClick={() => openHelpCenter('menu')}
             className="w-full flex items-center gap-3 px-3 py-1.5 xl:px-3.5 xl:py-2 2xl:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer text-light-text-secondary dark:text-text-muted hover:text-primary hover:bg-light-surface-hover dark:hover:bg-surface-hover"
             title="Manual de Regras, FAQ e Suporte"
           >

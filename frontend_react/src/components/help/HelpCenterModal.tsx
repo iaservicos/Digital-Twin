@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, 
   HelpCircle, 
-  BookOpen, 
   Award, 
   MessageSquare, 
   Compass, 
@@ -11,20 +10,13 @@ import {
   CheckCircle2, 
   Clock, 
   UserCheck, 
-  ShieldCheck,
+  ChevronLeft,
   ChevronRight,
   Loader2
 } from 'lucide-react';
 import { useAlertStore } from '../../store/alertStore';
 import { useAuthStore } from '../../store/authStore';
-import { OFFICIAL_KPI_RULES, PRIZE_TIERS } from '../../constants/scoringRules';
-
-const RULE_TONE_CLASSES: Record<'emerald' | 'primary' | 'cyan' | 'amber', string> = {
-  emerald: 'text-emerald-600 dark:text-emerald-400',
-  primary: 'text-[#2E6367] dark:text-primary',
-  cyan: 'text-cyan-600 dark:text-cyan-400',
-  amber: 'text-amber-600 dark:text-amber-400',
-};
+import { ScoringRulesSlides } from '../onboarding/ScoringRulesSlides';
 
 export const HelpCenterModal: React.FC = () => {
   const { 
@@ -32,6 +24,8 @@ export const HelpCenterModal: React.FC = () => {
     closeHelpCenter, 
     helpCenterActiveTab, 
     setHelpCenterTab,
+    helpCenterRuleSlide,
+    setHelpCenterRuleSlide,
     tickets,
     fetchTickets,
     criarTicket,
@@ -58,12 +52,19 @@ export const HelpCenterModal: React.FC = () => {
 
   // Busca no FAQ
   const [faqSearch, setFaqSearch] = useState('');
+  const contentScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (isHelpCenterOpen) {
       fetchTickets();
     }
   }, [isHelpCenterOpen, fetchTickets]);
+
+  useEffect(() => {
+    if (contentScrollRef.current) {
+      contentScrollRef.current.scrollTop = 0;
+    }
+  }, [isHelpCenterOpen, helpCenterActiveTab, helpCenterRuleSlide]);
 
   if (!isHelpCenterOpen) return null;
 
@@ -129,11 +130,11 @@ export const HelpCenterModal: React.FC = () => {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-sm animate-fade-in">
       <div 
-        className="w-full max-w-4xl h-[90vh] max-h-[46rem] rounded-2xl bg-light-surface dark:bg-surface border border-light-border dark:border-border shadow-2xl overflow-hidden flex flex-col"
+        className="w-full max-w-4xl max-h-[92vh] rounded-2xl bg-light-surface dark:bg-surface border border-light-border dark:border-border shadow-2xl overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Cabeçalho */}
-        <div className="px-5 py-4 border-b border-light-border dark:border-border flex items-center justify-between bg-light-surface-elevated/70 dark:bg-surface-elevated/70 shrink-0">
+        <div className="px-5 py-3.5 border-b border-light-border dark:border-border flex items-center justify-between bg-light-surface-elevated/70 dark:bg-surface-elevated/70 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center">
               <HelpCircle size={20} />
@@ -168,177 +169,123 @@ export const HelpCenterModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Barra de Navegação das Abas */}
-        <div className="px-5 border-b border-light-border dark:border-border bg-light-surface dark:bg-surface flex items-center gap-2 overflow-x-auto shrink-0">
-          <button
-            type="button"
-            onClick={() => setHelpCenterTab('regras')}
-            className={`py-3 px-3 text-xs font-bold border-b-2 flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
-              helpCenterActiveTab === 'regras'
-                ? 'border-primary text-primary'
-                : 'border-transparent text-light-text-muted dark:text-text-muted hover:text-light-text-main dark:hover:text-text-main'
-            }`}
-          >
-            <BookOpen size={14} />
-            <span>Regulamento (100 Pts)</span>
-          </button>
+        {/* Barra contextual ao abrir um item do menu */}
+        {helpCenterActiveTab !== 'menu' && (
+          <div className="px-5 py-2 border-b border-light-border dark:border-border bg-light-surface dark:bg-surface flex items-center justify-between gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setHelpCenterTab('menu')}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2E6367] dark:text-primary hover:underline cursor-pointer"
+            >
+              <ChevronLeft size={15} />
+              <span>Voltar ao menu</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setHelpCenterTab('elegibilidade')}
-            className={`py-3 px-3 text-xs font-bold border-b-2 flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
-              helpCenterActiveTab === 'elegibilidade'
-                ? 'border-primary text-primary'
-                : 'border-transparent text-light-text-muted dark:text-text-muted hover:text-light-text-main dark:hover:text-text-main'
-            }`}
-          >
-            <Award size={14} />
-            <span>Critérios de Premiação (70 Pts)</span>
-          </button>
+            {helpCenterActiveTab !== 'regras' && (
+              <span className="text-[11px] font-bold uppercase tracking-wider text-light-text-muted dark:text-text-muted truncate">
+                {helpCenterActiveTab === 'faq'
+                  ? 'Perguntas Frequentes (FAQ)'
+                  : `Canal de Atendimento (${tickets.length})`}
+              </span>
+            )}
+          </div>
+        )}
 
-          <button
-            type="button"
-            onClick={() => setHelpCenterTab('faq')}
-            className={`py-3 px-3 text-xs font-bold border-b-2 flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
-              helpCenterActiveTab === 'faq'
-                ? 'border-primary text-primary'
-                : 'border-transparent text-light-text-muted dark:text-text-muted hover:text-light-text-main dark:hover:text-text-main'
-            }`}
-          >
-            <Search size={14} />
-            <span>Perguntas Frequentes (FAQ)</span>
-          </button>
+        {/* Conteúdo Dinâmico: Menu Principal ou Item Selecionado */}
+        <div ref={contentScrollRef} className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-5">
+          {/* MENU PRINCIPAL DA AJUDA */}
+          {helpCenterActiveTab === 'menu' && (
+            <div className="space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-light-text-muted dark:text-text-muted">
+                Dúvidas &amp; Atendimento
+              </h3>
 
-          <button
-            type="button"
-            onClick={() => setHelpCenterTab('contato')}
-            className={`py-3 px-3 text-xs font-bold border-b-2 flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
-              helpCenterActiveTab === 'contato'
-                ? 'border-primary text-primary'
-                : 'border-transparent text-light-text-muted dark:text-text-muted hover:text-light-text-main dark:hover:text-text-main'
-            }`}
-          >
-            <MessageSquare size={14} />
-            <span>Canal de Atendimento ({tickets.length})</span>
-          </button>
-        </div>
-
-        {/* Conteúdo Dinâmico por Aba */}
-        <div className="flex-1 overflow-y-auto p-5">
-          {/* ABA 1: REGULAMENTO DOS 100 PONTOS */}
-          {helpCenterActiveTab === 'regras' && (
-            <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-primary/10 border border-primary/20">
-                <h4 className="text-xs font-bold text-[#2E6367] dark:text-primary uppercase tracking-wide mb-1">
-                  Distribuição Oficial dos 100 Pontos do Programa
-                </h4>
-                <p className="text-xs text-light-text-secondary dark:text-text-secondary">
-                  A pontuação total é apurada em ciclos mensais a partir de 5 pilares oficiais, combinando desempenho coletivo da equipe e entregas individuais.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                {OFFICIAL_KPI_RULES.map((rule) => (
-                  <div
-                    key={rule.id}
-                    className={`p-3.5 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border space-y-1.5 ${
-                      rule.id === 'pecas' ? 'sm:col-span-2' : ''
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-light-text-main dark:text-text-main">{rule.title}</span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-[#2E6367] dark:text-primary">
-                          {rule.scope}
-                        </span>
-                      </div>
-                      <span className={`font-black whitespace-nowrap ${RULE_TONE_CLASSES[rule.badgeTone]}`}>
-                        {rule.maxPointsLabel}
-                      </span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHelpCenterRuleSlide(0);
+                    setHelpCenterTab('regras');
+                  }}
+                  className="p-4 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border hover:border-primary/60 hover:bg-primary/5 transition-all text-left flex items-center justify-between gap-3 cursor-pointer group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <Award size={18} />
                     </div>
-                    <p className="text-[11px] font-semibold text-light-text-main/90 dark:text-text-main/90">
-                      {rule.targetSummary}
-                    </p>
-                    <p className="text-[11px] text-light-text-muted dark:text-text-muted leading-relaxed">
-                      {rule.description}
-                    </p>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-light-text-main dark:text-text-main">
+                        Critérios de Premiação
+                      </div>
+                      <div className="text-[11px] text-light-text-muted dark:text-text-muted">
+                        Metas e prêmios
+                      </div>
+                    </div>
                   </div>
-                ))}
+                  <ChevronRight size={15} className="text-light-text-muted dark:text-text-muted group-hover:text-primary shrink-0" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setHelpCenterTab('faq')}
+                  className="p-4 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border hover:border-primary/60 hover:bg-primary/5 transition-all text-left flex items-center justify-between gap-3 cursor-pointer group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-primary/15 text-[#2E6367] dark:text-primary flex items-center justify-center shrink-0">
+                      <Search size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-light-text-main dark:text-text-main">
+                        Perguntas Frequentes
+                      </div>
+                      <div className="text-[11px] text-light-text-muted dark:text-text-muted">
+                        Busca rápida (FAQ)
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight size={15} className="text-light-text-muted dark:text-text-muted group-hover:text-primary shrink-0" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setHelpCenterTab('contato')}
+                  className="p-4 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border hover:border-primary/60 hover:bg-primary/5 transition-all text-left flex items-center justify-between gap-3 cursor-pointer group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 flex items-center justify-center shrink-0">
+                      <MessageSquare size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-light-text-main dark:text-text-main">
+                        Canal de Atendimento
+                      </div>
+                      <div className="text-[11px] text-light-text-muted dark:text-text-muted">
+                        {tickets.length} solicitação(ões)
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight size={15} className="text-light-text-muted dark:text-text-muted group-hover:text-primary shrink-0" />
+                </button>
               </div>
+
+              <button
+                type="button"
+                onClick={startTour}
+                className="sm:hidden w-full p-3.5 rounded-xl bg-primary/10 border border-primary/25 text-[#2E6367] dark:text-primary font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Compass size={15} />
+                <span>Iniciar Tour pelo Cockpit</span>
+              </button>
             </div>
           )}
 
-          {/* ABA 2: ELEGIBILIDADE & PREMIAÇÃO */}
-          {helpCenterActiveTab === 'elegibilidade' && (
-            <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-start gap-3">
-                <ShieldCheck size={20} className="text-emerald-600 dark:text-emerald-500 shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="text-xs font-bold text-emerald-700 dark:text-emerald-500 uppercase tracking-wide">
-                    Como Ser Elegível à Premiação Financeira
-                  </h4>
-                  <p className="text-xs text-light-text-secondary dark:text-text-secondary mt-1">
-                    A elegibilidade valida que o técnico atingiu a nota de corte necessária para receber a premiação mensal da campanha.
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <div className="p-4 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border flex items-start gap-3">
-                  <div className="w-6 h-6 rounded-full bg-primary/20 text-[#2E6367] dark:text-primary font-black text-xs flex items-center justify-center shrink-0">
-                    1
-                  </div>
-                  <div>
-                    <h5 className="text-xs font-bold text-light-text-main dark:text-text-main">
-                      Nota de Corte: Mínimo de 70,0 Pontos
-                    </h5>
-                    <p className="text-[11px] text-light-text-muted dark:text-text-muted mt-0.5">
-                      O somatório final dos 5 pilares oficiais deve atingir 70 pontos ou mais até o fechamento do ciclo de apuração.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border flex items-start gap-3">
-                  <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-500 font-black text-xs flex items-center justify-center shrink-0">
-                    2
-                  </div>
-                  <div>
-                    <h5 className="text-xs font-bold text-light-text-main dark:text-text-main">
-                      Impacto do SLA: Equipe ≥ 90,0%
-                    </h5>
-                    <p className="text-[11px] text-light-text-muted dark:text-text-muted mt-0.5">
-                      Como o SLA vale 35 pontos, ficar abaixo de 90,0% zera o pilar e limita a soma dos outros 4 pilares a no máximo 65 pontos (abaixo dos 70 pts mínimos).
-                    </p>
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl bg-light-surface-elevated dark:bg-surface-elevated border border-light-border dark:border-border flex items-start gap-3">
-                  <div className="w-6 h-6 rounded-full bg-cyan-500/20 text-cyan-700 dark:text-cyan-500 font-black text-xs flex items-center justify-center shrink-0">
-                    3
-                  </div>
-                  <div className="w-full space-y-2">
-                    <h5 className="text-xs font-bold text-light-text-main dark:text-text-main">
-                      Faixas de Premiação e Pagamento
-                    </h5>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {PRIZE_TIERS.map((tier) => (
-                        <div
-                          key={tier.id}
-                          className="px-3 py-2 rounded-lg bg-light-surface dark:bg-surface border border-light-border dark:border-border flex items-center justify-between sm:flex-col sm:items-start gap-0.5"
-                        >
-                          <span className="text-[11px] font-semibold text-light-text-muted dark:text-text-muted">
-                            {tier.minPointsLabel}
-                          </span>
-                          <span className="text-xs font-black text-emerald-700 dark:text-emerald-400">
-                            {tier.reward}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+          {/* TELAS EXPLICATIVAS OFICIAIS DOS KPIs (MESMOS CARDS DO ONBOARDING) */}
+          {helpCenterActiveTab === 'regras' && (
+            <ScoringRulesSlides
+              variant="help"
+              slideIndex={helpCenterRuleSlide}
+              onSelectSlide={setHelpCenterRuleSlide}
+            />
           )}
 
           {/* ABA 3: PERGUNTAS FREQUENTES (FAQ) */}

@@ -35,6 +35,9 @@ export interface TicketSuporteItem {
   criado_em: string;
 }
 
+export type HelpCenterTab = 'menu' | 'regras' | 'faq' | 'contato' | 'tour';
+export type HelpRuleSlide = 0 | 1 | 2 | 3 | 4 | 5;
+
 interface AlertState {
   alertas: AlertaItem[];
   tickets: TicketSuporteItem[];
@@ -43,7 +46,8 @@ interface AlertState {
   isDrawerOpen: boolean;
   isNovoAlertaOpen: boolean;
   isHelpCenterOpen: boolean;
-  helpCenterActiveTab: 'regras' | 'elegibilidade' | 'faq' | 'contato' | 'tour';
+  helpCenterActiveTab: HelpCenterTab;
+  helpCenterRuleSlide: HelpRuleSlide;
 
   // Fila de Modal Automático de Não Lidas na Entrada
   isUnreadModalOpen: boolean;
@@ -88,9 +92,10 @@ interface AlertState {
   responderTicket: (idTicket: number, resposta: string, novoStatus?: string) => Promise<boolean>;
 
   // Actions de Centro de Ajuda
-  openHelpCenter: (tab?: 'regras' | 'elegibilidade' | 'faq' | 'contato' | 'tour') => void;
+  openHelpCenter: (tab?: HelpCenterTab, ruleSlide?: HelpRuleSlide) => void;
   closeHelpCenter: () => void;
-  setHelpCenterTab: (tab: 'regras' | 'elegibilidade' | 'faq' | 'contato' | 'tour') => void;
+  setHelpCenterTab: (tab: HelpCenterTab) => void;
+  setHelpCenterRuleSlide: (slide: HelpRuleSlide) => void;
 
   // Actions do Tour
   startTour: () => void;
@@ -107,7 +112,8 @@ export const useAlertStore = create<AlertState>((set, get) => ({
   isDrawerOpen: false,
   isNovoAlertaOpen: false,
   isHelpCenterOpen: false,
-  helpCenterActiveTab: 'regras',
+  helpCenterActiveTab: 'menu',
+  helpCenterRuleSlide: 0,
 
   isUnreadModalOpen: false,
   unreadQueue: [],
@@ -285,9 +291,11 @@ export const useAlertStore = create<AlertState>((set, get) => ({
     }
   },
 
-  openHelpCenter: (tab = 'regras') => set({ isHelpCenterOpen: true, helpCenterActiveTab: tab }),
+  openHelpCenter: (tab = 'menu', ruleSlide = 0) =>
+    set({ isHelpCenterOpen: true, helpCenterActiveTab: tab, helpCenterRuleSlide: ruleSlide }),
   closeHelpCenter: () => set({ isHelpCenterOpen: false }),
   setHelpCenterTab: (tab) => set({ helpCenterActiveTab: tab }),
+  setHelpCenterRuleSlide: (slide) => set({ helpCenterRuleSlide: slide }),
 
   startTour: () => {
     set({

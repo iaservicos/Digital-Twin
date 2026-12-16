@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   ArrowRight,
   ChevronLeft,
+  ChevronRight,
   CheckCircle2,
   XCircle,
   Layers,
@@ -23,84 +24,111 @@ import {
 
 export type RuleSlideIndex = 0 | 1 | 2 | 3 | 4 | 5;
 
-interface ScoringRulesSlidesProps {
+export interface RuleSlideMeta {
   slideIndex: RuleSlideIndex;
-  onBack: () => void;
-  onNext: () => void;
-  mainCardClass: string;
-  subCardClass: string;
-  primaryCtaClass: string;
+  shortTitle: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  icon: React.ReactNode;
 }
 
-const SLIDE_HEADERS: Record<
-  RuleSlideIndex,
+export const RULE_SLIDES_META: RuleSlideMeta[] = [
   {
-    title: string;
-    subtitle: string;
-    badge: string;
-    icon: React.ReactNode;
-  }
-> = {
-  0: {
+    slideIndex: 0,
+    shortTitle: 'Premiação',
     title: 'Suba de Nível e Brilhe Mais',
     subtitle: 'Seu desempenho vira recompensa mensal',
     badge: 'Tela 1 de 6 · Premiação',
     icon: <Award size={28} />,
   },
-  1: {
+  {
+    slideIndex: 1,
+    shortTitle: 'Pontuação Total (100 pts)',
     title: 'Pontuação Total (100 pts)',
     subtitle: 'Como os 100 pontos são compostos',
     badge: 'Tela 2 de 6 · Pontuação · 100 pts',
     icon: <Layers size={28} />,
   },
-  2: {
+  {
+    slideIndex: 2,
+    shortTitle: 'SLA',
     title: 'SLA',
     subtitle: 'O modo "coop" ativado',
     badge: 'Tela 3 de 6 · Equipe · Até 35 pts',
     icon: <Clock size={28} />,
   },
-  3: {
+  {
+    slideIndex: 3,
+    shortTitle: 'Reincidência',
     title: 'Reincidência',
     subtitle: 'Seus pontos dependem de você e do seu time',
     badge: 'Tela 4 de 6 · Equipe + Individual · Até 30 pts',
     icon: <RefreshCw size={28} />,
   },
-  4: {
+  {
+    slideIndex: 4,
+    shortTitle: 'Consumo de peças',
     title: 'Consumo de peças',
     subtitle: 'Aqui só depende de você!',
     badge: 'Tela 5 de 6 · Individual · Até 15 pts',
     icon: <Package size={28} />,
   },
-  5: {
+  {
+    slideIndex: 5,
+    shortTitle: 'Perdas por performance',
     title: 'Perdas por falha de performance',
     subtitle: 'Excelência do início ao fim em equipe',
     badge: 'Tela 6 de 6 · Equipe · Até 20 pts',
     icon: <ClipboardCheck size={28} />,
   },
-};
+];
+
+interface ScoringRulesSlidesProps {
+  slideIndex: RuleSlideIndex;
+  variant?: 'onboarding' | 'help';
+  onBack?: () => void;
+  onNext?: () => void;
+  onSelectSlide?: (idx: RuleSlideIndex) => void;
+  mainCardClass?: string;
+  subCardClass?: string;
+  primaryCtaClass?: string;
+}
+
+const DEFAULT_HELP_MAIN_CARD =
+  'bg-light-surface-elevated/60 dark:bg-surface-elevated/60 border border-light-border dark:border-border rounded-2xl p-4 sm:p-5 relative';
+const DEFAULT_HELP_SUB_CARD =
+  'bg-light-surface dark:bg-white/5 border border-light-borderStrong dark:border-white/10 rounded-2xl';
+const DEFAULT_PRIMARY_CTA =
+  'bg-[#2E6367] hover:bg-[#245256] dark:bg-primary dark:hover:brightness-110 text-white dark:text-slate-950 font-bold active:scale-[0.98] transition-all shadow-md shadow-primary/20 cursor-pointer uppercase tracking-wider';
 
 export const ScoringRulesSlides: React.FC<ScoringRulesSlidesProps> = ({
   slideIndex,
+  variant = 'onboarding',
   onBack,
   onNext,
-  mainCardClass,
-  subCardClass,
-  primaryCtaClass,
+  onSelectSlide,
+  mainCardClass = DEFAULT_HELP_MAIN_CARD,
+  subCardClass = DEFAULT_HELP_SUB_CARD,
+  primaryCtaClass = DEFAULT_PRIMARY_CTA,
 }) => {
-  const header = SLIDE_HEADERS[slideIndex];
+  const header = RULE_SLIDES_META[slideIndex];
   const isLastSlide = slideIndex === 5;
+  const isHelpMode = variant === 'help';
 
   return (
     <div className={mainCardClass}>
-      {/* Barra superior com voltar e tag do indicador */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
-        <button
-          type="button"
-          onClick={onBack}
-          className="text-light-text-secondary dark:text-text-muted hover:text-light-text-main dark:hover:text-text-main flex items-center gap-1 text-xs font-semibold cursor-pointer transition-colors"
-        >
-          <ChevronLeft size={16} /> Voltar
-        </button>
+      {/* Barra superior com voltar (no onboarding) e tag do indicador */}
+      <div className={`flex flex-wrap items-center gap-2 ${isHelpMode ? 'justify-center mb-3' : 'justify-between mb-5'}`}>
+        {!isHelpMode && onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="text-light-text-secondary dark:text-text-muted hover:text-light-text-main dark:hover:text-text-main flex items-center gap-1 text-xs font-semibold cursor-pointer transition-colors"
+          >
+            <ChevronLeft size={16} /> Voltar
+          </button>
+        )}
 
         <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-primary/15 text-[#2E6367] dark:text-primary border border-primary/25">
           {header.badge}
@@ -108,14 +136,26 @@ export const ScoringRulesSlides: React.FC<ScoringRulesSlidesProps> = ({
       </div>
 
       {/* Cabeçalho visual da tela */}
-      <div className="flex flex-col items-center text-center mb-6">
-        <div className="w-14 h-14 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center text-[#2E6367] dark:text-primary mb-3 shadow-inner">
+      <div className={`flex flex-col items-center text-center ${isHelpMode ? 'mb-4' : 'mb-6'}`}>
+        <div
+          className={`rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center text-[#2E6367] dark:text-primary shadow-inner ${
+            isHelpMode ? 'w-11 h-11 mb-2' : 'w-14 h-14 mb-3'
+          }`}
+        >
           {header.icon}
         </div>
-        <h2 className="text-xl sm:text-2xl font-black text-light-text-main dark:text-text-main leading-tight max-w-lg">
+        <h2
+          className={`font-black text-light-text-main dark:text-text-main leading-tight max-w-lg ${
+            isHelpMode ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl'
+          }`}
+        >
           {header.title}
         </h2>
-        <p className="text-sm sm:text-base font-semibold text-[#2E6367] dark:text-primary mt-1 max-w-lg">
+        <p
+          className={`font-semibold text-[#2E6367] dark:text-primary mt-0.5 max-w-lg ${
+            isHelpMode ? 'text-xs sm:text-sm' : 'text-sm sm:text-base mt-1'
+          }`}
+        >
           {header.subtitle}
         </p>
       </div>
@@ -124,7 +164,7 @@ export const ScoringRulesSlides: React.FC<ScoringRulesSlidesProps> = ({
       {/* TELA 1: SUBA DE NÍVEL E BRILHE MAIS (SOMENTE PREMIAÇÃO)            */}
       {/* =================================================================== */}
       {slideIndex === 0 && (
-        <div className="space-y-5 mb-7">
+        <div className={isHelpMode ? 'space-y-3.5 mb-4' : 'space-y-5 mb-7'}>
           <div className={`${subCardClass} p-4 max-w-md mx-auto`}>
             <p className="text-xs sm:text-sm font-bold text-light-text-main dark:text-text-main mb-2.5">
               No <span className="text-[#2E6367] dark:text-primary">Brilha+</span>, seu desempenho vira recompensa:
@@ -193,7 +233,7 @@ export const ScoringRulesSlides: React.FC<ScoringRulesSlidesProps> = ({
       {/* TELA 2: COMPOSIÇÃO DOS 100 PONTOS                                    */}
       {/* =================================================================== */}
       {slideIndex === 1 && (
-        <div className="space-y-4 mb-7">
+        <div className={isHelpMode ? 'space-y-3 mb-4' : 'space-y-4 mb-7'}>
           <div className={`${subCardClass} p-4 sm:p-5 space-y-3`}>
             <p className="text-xs sm:text-sm font-bold text-light-text-main dark:text-text-main">
               Os <span className="text-[#2E6367] dark:text-primary">100 pontos</span> são compostos por:
@@ -237,7 +277,7 @@ export const ScoringRulesSlides: React.FC<ScoringRulesSlidesProps> = ({
       {/* TELA 3: SLA — O MODO "COOP" ATIVADO                                  */}
       {/* =================================================================== */}
       {slideIndex === 2 && (
-        <div className="space-y-4 mb-7">
+        <div className={isHelpMode ? 'space-y-3 mb-4' : 'space-y-4 mb-7'}>
           <div className={`${subCardClass} p-4 flex items-start gap-3`}>
             <div className="w-9 h-9 rounded-xl bg-primary/15 text-[#2E6367] dark:text-primary flex items-center justify-center shrink-0">
               <Users size={18} />
@@ -292,7 +332,7 @@ export const ScoringRulesSlides: React.FC<ScoringRulesSlidesProps> = ({
       {/* TELA 4: REINCIDÊNCIA (EQUIPE + INDIVIDUAL = ATÉ 30 PTS)              */}
       {/* =================================================================== */}
       {slideIndex === 3 && (
-        <div className="space-y-4 mb-7">
+        <div className={isHelpMode ? 'space-y-3 mb-4' : 'space-y-4 mb-7'}>
           <p className="text-xs sm:text-sm text-light-text-secondary dark:text-text-muted text-center max-w-lg mx-auto leading-relaxed">
             Siga o procedimento e evite que o equipamento volte a dar defeito em até 90 dias. Assim, você e sua equipe garantem seus pontos.{' '}
             <strong className="text-[#2E6367] dark:text-primary">Somente aqui é possível conquistar até 30 pts!</strong>
@@ -300,7 +340,7 @@ export const ScoringRulesSlides: React.FC<ScoringRulesSlidesProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Bloco Equipe */}
-            <div className={`${subCardClass} p-4 space-y-2.5`}>
+            <div className={`${subCardClass} ${isHelpMode ? 'p-3.5 space-y-2' : 'p-4 space-y-2.5'}`}>
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-[#2E6367] dark:text-primary">
                   <Users size={15} /> Equipe
@@ -322,7 +362,7 @@ export const ScoringRulesSlides: React.FC<ScoringRulesSlidesProps> = ({
             </div>
 
             {/* Bloco Individual */}
-            <div className={`${subCardClass} p-4 space-y-2.5`}>
+            <div className={`${subCardClass} ${isHelpMode ? 'p-3.5 space-y-2' : 'p-4 space-y-2.5'}`}>
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-[#2E6367] dark:text-primary">
                   <UserCheck size={15} /> Individual
@@ -357,7 +397,7 @@ export const ScoringRulesSlides: React.FC<ScoringRulesSlidesProps> = ({
       {/* TELA 5: CONSUMO DE PEÇAS INDIVIDUAL                                  */}
       {/* =================================================================== */}
       {slideIndex === 4 && (
-        <div className="space-y-4 mb-7">
+        <div className={isHelpMode ? 'space-y-3 mb-4' : 'space-y-4 mb-7'}>
           <p className="text-xs sm:text-sm text-light-text-secondary dark:text-text-muted text-center max-w-lg mx-auto leading-relaxed">
             Seja o protagonista do seu atendimento e realize uma{' '}
             <strong className="text-light-text-main dark:text-text-main">análise completa e consciente</strong>. Quanto mais assertivo for o seu diagnóstico, menores as chances de falhar aqui. Garanta o uso adequado de peças — aqui, menos é mais!
@@ -389,7 +429,7 @@ export const ScoringRulesSlides: React.FC<ScoringRulesSlidesProps> = ({
             </div>
           </div>
 
-          <div className={`${subCardClass} p-4 space-y-2`}>
+          <div className={`${subCardClass} ${isHelpMode ? 'p-3.5 space-y-1.5' : 'p-4 space-y-2'}`}>
             <div className="text-xs font-bold text-light-text-main dark:text-text-main">
               E quais peças entram na apuração?
             </div>
@@ -414,13 +454,13 @@ export const ScoringRulesSlides: React.FC<ScoringRulesSlidesProps> = ({
       {/* TELA 6: PERDAS POR FALHA DE PERFORMANCE                              */}
       {/* =================================================================== */}
       {slideIndex === 5 && (
-        <div className="space-y-4 mb-7">
+        <div className={isHelpMode ? 'space-y-3 mb-4' : 'space-y-4 mb-7'}>
           <p className="text-xs sm:text-sm text-light-text-secondary dark:text-text-muted text-center max-w-lg mx-auto leading-relaxed">
             É sempre importante buscar excelência no atendimento do início ao fim, encerrando os chamados corretamente e dentro do prazo (SLA).{' '}
             <strong className="text-light-text-main dark:text-text-main">Atenção: este também é um trabalho em equipe.</strong>
           </p>
 
-          <div className={`${subCardClass} p-4 space-y-2.5`}>
+          <div className={`${subCardClass} ${isHelpMode ? 'p-3.5 space-y-2' : 'p-4 space-y-2.5'}`}>
             <h3 className="text-xs font-black uppercase tracking-wider text-[#2E6367] dark:text-primary">
               O que evitar?
             </h3>
@@ -454,17 +494,45 @@ export const ScoringRulesSlides: React.FC<ScoringRulesSlidesProps> = ({
         </div>
       )}
 
-      {/* Ação principal inferior */}
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={onNext}
-          className={`w-full sm:w-auto px-8 py-3.5 rounded-xl text-sm flex items-center justify-center gap-2 ${primaryCtaClass}`}
-        >
-          <span>{isLastSlide ? 'Concluir Regras' : 'Próximo Passo'}</span>
-          <ArrowRight size={18} />
-        </button>
-      </div>
+      {/* Navegação inferior */}
+      {isHelpMode ? (
+        <div className="flex items-center justify-between gap-3 pt-2 border-t border-light-border/70 dark:border-white/10">
+          <button
+            type="button"
+            disabled={slideIndex === 0}
+            onClick={() => onSelectSlide?.(Math.max(0, slideIndex - 1) as RuleSlideIndex)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-light-borderStrong dark:border-white/10 bg-light-surface dark:bg-surface text-light-text-main dark:text-text-main hover:border-primary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <ChevronLeft size={15} />
+            <span>Anterior</span>
+          </button>
+
+          <span className="text-[11px] font-bold text-light-text-secondary dark:text-text-muted">
+            {slideIndex + 1} de 6
+          </span>
+
+          <button
+            type="button"
+            disabled={isLastSlide}
+            onClick={() => onSelectSlide?.(Math.min(5, slideIndex + 1) as RuleSlideIndex)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-light-borderStrong dark:border-white/10 bg-light-surface dark:bg-surface text-light-text-main dark:text-text-main hover:border-primary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <span>Próximo</span>
+            <ChevronRight size={15} />
+          </button>
+        </div>
+      ) : (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={onNext}
+            className={`w-full sm:w-auto px-8 py-3.5 rounded-xl text-sm flex items-center justify-center gap-2 ${primaryCtaClass}`}
+          >
+            <span>{isLastSlide ? 'Concluir Regras' : 'Próximo Passo'}</span>
+            <ArrowRight size={18} />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

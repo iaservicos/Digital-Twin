@@ -5,9 +5,19 @@ from typing import Optional, List, Dict, Any, Tuple
 from fastapi import APIRouter, HTTPException, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from backend_python.core.database import get_db_cursor
-from backend_python.core.security import hash_password, get_current_user, validate_password_complexity, SENHA_PADRAO_SISTEMA
-from backend_python.routes.dashboard_helpers import agora_brasilia, obter_contexto_supervisor_detalhado
+try:
+    from backend_python.core.database import get_db_cursor
+    from backend_python.core.security import hash_password, get_current_user, validate_password_complexity, SENHA_PADRAO_SISTEMA
+    from backend_python.routes.dashboard_helpers import agora_brasilia, obter_contexto_supervisor_detalhado
+except ImportError:
+    try:
+        from core.database import get_db_cursor
+        from core.security import hash_password, get_current_user, validate_password_complexity, SENHA_PADRAO_SISTEMA
+        from routes.dashboard_helpers import agora_brasilia, obter_contexto_supervisor_detalhado
+    except ImportError:
+        from api.core.database import get_db_cursor
+        from api.core.security import hash_password, get_current_user, validate_password_complexity, SENHA_PADRAO_SISTEMA
+        from api.routes.dashboard_helpers import agora_brasilia, obter_contexto_supervisor_detalhado
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Técnicos & Equipes"])
