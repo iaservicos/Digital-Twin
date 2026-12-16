@@ -99,7 +99,6 @@ export default function TecnicosManager() {
   const [dataInicioFerias, setDataInicioFerias] = useState('');
   const [dataFimFerias, setDataFimFerias] = useState('');
   
-  const [newPassword, setNewPassword] = useState('');
   const [autoPassword, setAutoPassword] = useState(true);
   const [createPassword, setCreatePassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -218,7 +217,6 @@ export default function TecnicosManager() {
     }
     setError('');
     setSelectedTecnico(tecnico);
-    setNewPassword('');
     setIsPasswordModalOpen(true);
   };
 
@@ -347,34 +345,6 @@ export default function TecnicosManager() {
     }
   };
 
-  const handleResetPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedTecnico || !newPassword) return;
-
-    const val = validatePassword(newPassword);
-    if (!val.isValid) {
-      setError(`Senha inválida: ${val.errors[0]}`);
-      return;
-    }
-    
-    setIsSubmitting(true);
-    setError('');
-
-    try {
-      await api.put(`/tecnicos/${selectedTecnico.idTecnico}/reset-senha`, 
-        { novaSenha: newPassword }, 
-        { headers: { Authorization: `Bearer ${token}` } });
-      
-      setIsPasswordModalOpen(false);
-      alert('Senha redefinida com sucesso!');
-    } catch (err: any) {
-      const msg = err.response?.data?.detail || err.response?.data?.message || 'Erro ao redefinir a senha.';
-      setError(msg);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   const handleResetDefaultPassword = async () => {
     if (!selectedTecnico) return;
     setIsSubmitting(true);
@@ -384,7 +354,7 @@ export default function TecnicosManager() {
         {},
         { headers: { Authorization: `Bearer ${token}` } });
       setIsPasswordModalOpen(false);
-      alert('Senha resetada para a senha padrão de primeiro acesso!');
+      alert(`Senha resetada para a senha padrão (${SENHA_PADRAO_SISTEMA}) com sucesso!`);
     } catch (err: any) {
       const msg = err.response?.data?.detail || err.response?.data?.message || 'Erro ao resetar para senha padrão.';
       setError(msg);
@@ -1647,7 +1617,7 @@ export default function TecnicosManager() {
       document.body
     )}
 
-    {/* MODAL SENHA */}
+    {/* MODAL CONFIRMAÇÃO DE RESET DE SENHA */}
     {isPasswordModalOpen && typeof document !== 'undefined' && createPortal(
       <div className="fixed inset-0 lg:left-64 z-30 flex items-center justify-center bg-black/60 backdrop-blur-md p-4 animate-in fade-in duration-200">
         <div className="bg-light-surface dark:bg-surface border border-light-borderStrong dark:border-white/10 rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200">
@@ -1658,14 +1628,15 @@ export default function TecnicosManager() {
               </div>
               <div>
                 <h3 className="text-base font-bold text-light-text-main dark:text-text-main">
-                  Redefinir Senha
+                  Resetar Senha
                 </h3>
                 <p className="text-xs text-light-text-muted dark:text-text-muted">
-                  Defina uma nova credencial para o colaborador
+                  Restaurar credencial padrão de acesso
                 </p>
               </div>
             </div>
             <button 
+              type="button"
               onClick={() => setIsPasswordModalOpen(false)} 
               className="p-1.5 rounded-xl bg-light-buttonBg dark:bg-buttonBg border border-light-border dark:border-white/10 text-light-text-muted dark:text-text-muted hover:border-light-borderStrong dark:hover:border-white/20 hover:bg-light-buttonBgHover dark:hover:bg-buttonBgHover hover:text-light-text-main dark:hover:text-text-main transition-all cursor-pointer"
               title="Fechar"
@@ -1674,58 +1645,47 @@ export default function TecnicosManager() {
             </button>
           </div>
           
-          <form onSubmit={handleResetPassword}>
-            <div className="p-5 space-y-4">
-              <p className="text-xs text-light-text-secondary dark:text-text-muted leading-relaxed">
-                Defina uma nova senha para <strong className="text-light-text-main dark:text-text-main">{toTitleCase(selectedTecnico?.nomeCompleto)}</strong>. 
-                O usuário precisará utilizar essa senha no próximo login.
-              </p>
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-light-text-muted dark:text-text-muted uppercase tracking-wider">Nova Senha Temporária</label>
-                  <span className="text-[11px] text-light-text-secondary dark:text-text-muted">Mín. 8 char (A-Z, a-z, 0-9, especial)</span>
-                </div>
-                <input 
-                  required
-                  type="text" 
-                  className="w-full glass-bento border border-light-border/60 dark:border-white/10 rounded-full px-5 py-2.5 text-sm text-light-text-main dark:text-text-main placeholder:text-light-text-muted dark:placeholder:text-text-muted/60 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 transition-all shadow-inner"
-                  value={newPassword}
-                  onChange={e => setNewPassword(e.target.value)}
-                  placeholder={`Ex: ${SENHA_PADRAO_SISTEMA}`}
-                />
-              </div>
-              {error && <p className="text-sm text-rose-500 dark:text-rose-400 font-semibold">{error}</p>}
+          <div className="p-5 space-y-4">
+            <p className="text-sm text-light-text-secondary dark:text-text-muted leading-relaxed">
+              Tem certeza que deseja resetar a senha de{' '}
+              <strong className="text-light-text-main dark:text-text-main">
+                {toTitleCase(selectedTecnico?.nomeCompleto)}
+              </strong>{' '}
+              para a senha padrão?
+            </p>
+            <div className="flex items-center justify-between px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/25">
+              <span className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                Senha Padrão
+              </span>
+              <code className="font-mono text-sm font-bold text-amber-700 dark:text-amber-200 select-all">
+                {SENHA_PADRAO_SISTEMA}
+              </code>
             </div>
+            <p className="text-xs text-light-text-muted dark:text-text-muted leading-relaxed">
+              O usuário precisará alterar essa senha no próximo login.
+            </p>
+            {error && <p className="text-sm text-rose-500 dark:text-rose-400 font-semibold">{error}</p>}
+          </div>
 
-            <div className="p-5 border-t border-light-border dark:border-white/10 bg-light-surface/40 dark:bg-surface-elevated/40 flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleResetDefaultPassword}
-                className="px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-300 text-xs font-bold transition-all disabled:opacity-50 cursor-pointer"
-                title={SENHA_PADRAO_SISTEMA ? `Redefinir para ${SENHA_PADRAO_SISTEMA}` : 'Resetar para senha padrão'}
-              >
-                Usar Senha Padrão
-              </button>
-              <div className="flex items-center gap-2 ml-auto">
-                <Button 
-                  variant="secondary"
-                  size="md"
-                  type="button"
-                  onClick={() => setIsPasswordModalOpen(false)}
-                >
-                  Cancelar
-                </Button>
-                <button 
-                  type="submit"
-                  disabled={isSubmitting || !newPassword}
-                  className="px-5 py-2.5 rounded-xl bg-amber-500 hover:brightness-110 active:scale-[0.98] text-slate-950 font-bold transition-all disabled:opacity-50 cursor-pointer shadow-md shadow-amber-500/20 border border-amber-500/50"
-                >
-                  {isSubmitting ? 'Redefinindo...' : 'Confirmar Senha'}
-                </button>
-              </div>
-            </div>
-          </form>
+          <div className="p-5 border-t border-light-border dark:border-white/10 bg-light-surface/40 dark:bg-surface-elevated/40 flex items-center justify-end gap-2">
+            <Button 
+              variant="secondary"
+              size="md"
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => setIsPasswordModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <button 
+              type="button"
+              disabled={isSubmitting}
+              onClick={handleResetDefaultPassword}
+              className="px-5 py-2.5 rounded-xl bg-amber-500 hover:brightness-110 active:scale-[0.98] text-slate-950 font-bold transition-all disabled:opacity-50 cursor-pointer shadow-md shadow-amber-500/20 border border-amber-500/50"
+            >
+              {isSubmitting ? 'Resetando...' : 'Confirmar Reset'}
+            </button>
+          </div>
         </div>
       </div>,
       document.body

@@ -963,8 +963,8 @@ def reset_senha(id_tecnico: int, request: Optional[ResetSenhaRequest] = None, cu
         target_role = str(t.get("role") or "PADRAO").strip().upper()
         _validar_escopo_supervisor_tecnico(cur, current_user, id_tecnico, target_role)
 
-        senha_hash, is_custom = _resolve_password_input(request.novaSenha if request else None)
-        msg = "Senha redefinida com sucesso." if is_custom else "Senha resetada para a senha padrão de primeiro acesso com sucesso."
+        senha_hash = hash_password(SENHA_PADRAO_SISTEMA)
+        msg = f"Senha resetada para a senha padrão ({SENHA_PADRAO_SISTEMA}) de primeiro acesso com sucesso."
 
         cur.execute("UPDATE tb_tecnico SET senha = %s, is_primeiro_acesso = true WHERE id_tecnico = %s;", (senha_hash, id_tecnico))
 

@@ -825,6 +825,16 @@ class SpreadsheetIngestService:
                             get_str(row.get('prioritario'), 50)
                         ))
 
+                    reinc_dedup = {}
+                    reinc_no_ant = []
+                    for row_r in reinc_rows:
+                        key_pair = (row_r[0], row_r[4])
+                        if row_r[0] and row_r[4]:
+                            reinc_dedup[key_pair] = row_r
+                        else:
+                            reinc_no_ant.append(row_r)
+                    reinc_rows = list(reinc_dedup.values()) + reinc_no_ant
+
                     insert_sql = """
                         INSERT INTO reincidentes (
                             chamado_anterior, abertura_anterior, ft_anterior, encerramento_anterior,
@@ -842,6 +852,45 @@ class SpreadsheetIngestService:
                             %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                             %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
                         )
+                        ON CONFLICT (chamado_anterior, chamado_rrc) DO UPDATE SET
+                            abertura_anterior = EXCLUDED.abertura_anterior,
+                            ft_anterior = EXCLUDED.ft_anterior,
+                            encerramento_anterior = EXCLUDED.encerramento_anterior,
+                            abertura_rrc = EXCLUDED.abertura_rrc,
+                            ft_rrc = EXCLUDED.ft_rrc,
+                            tipo_rrc = EXCLUDED.tipo_rrc,
+                            tipo_anterior = EXCLUDED.tipo_anterior,
+                            serie = EXCLUDED.serie,
+                            encerramento_rrc = EXCLUDED.encerramento_rrc,
+                            meses_rrc = EXCLUDED.meses_rrc,
+                            classificacao = EXCLUDED.classificacao,
+                            defeito_rrc = EXCLUDED.defeito_rrc,
+                            defeito_anterior = EXCLUDED.defeito_anterior,
+                            aplicado_peca_rrc = EXCLUDED.aplicado_peca_rrc,
+                            aplicado_peca_anterior = EXCLUDED.aplicado_peca_anterior,
+                            encdesc_rrc = EXCLUDED.encdesc_rrc,
+                            encdesc_anterio = EXCLUDED.encdesc_anterio,
+                            segmento_rrc = EXCLUDED.segmento_rrc,
+                            ct_rrc = EXCLUDED.ct_rrc,
+                            ct_anterior = EXCLUDED.ct_anterior,
+                            material_rrc = EXCLUDED.material_rrc,
+                            material_descricao_rrc = EXCLUDED.material_descricao_rrc,
+                            equipamento = EXCLUDED.equipamento,
+                            barebone = EXCLUDED.barebone,
+                            marca = EXCLUDED.marca,
+                            ocorrencia_chamado_rrc = EXCLUDED.ocorrencia_chamado_rrc,
+                            ocorrencia_chamado_anterior = EXCLUDED.ocorrencia_chamado_anterior,
+                            projeto_anterior = EXCLUDED.projeto_anterior,
+                            cliente_nome_rrc = EXCLUDED.cliente_nome_rrc,
+                            cliente_uf_rrc = EXCLUDED.cliente_uf_rrc,
+                            cliente_cidade_rrc = EXCLUDED.cliente_cidade_rrc,
+                            tecnico_nome_rrc = EXCLUDED.tecnico_nome_rrc,
+                            texto_abertura_rrc = EXCLUDED.texto_abertura_rrc,
+                            texto_encerrado_rrc = EXCLUDED.texto_encerrado_rrc,
+                            tecnico_nome_anterior = EXCLUDED.tecnico_nome_anterior,
+                            texto_abertura_anterior = EXCLUDED.texto_abertura_anterior,
+                            texto_encerrado_anterior = EXCLUDED.texto_encerrado_anterior,
+                            prioritario = EXCLUDED.prioritario
                     """
                     for i in range(0, len(reinc_rows), 1000):
                         chunk = reinc_rows[i:i + 1000]

@@ -80,7 +80,7 @@ class PostgreSQLClient:
                     f"user={self.user} password={self.password} sslmode=require "
                     f"connect_timeout=15"
                 )
-                conn = psycopg.connect(conn_info, autocommit=True)
+                conn = psycopg.connect(conn_info, autocommit=True, prepare_threshold=None)
                 with conn.cursor() as cur:
                     cur.execute("SET default_transaction_read_only = off;")
                 logger.info(f"Conexão psycopg estabelecida com sucesso na porta {p}.")

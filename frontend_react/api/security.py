@@ -15,7 +15,7 @@ except ImportError:
     except ImportError:
         import config
 
-SENHA_PADRAO_SISTEMA = os.getenv("DEFAULT_USER_PASSWORD", "").strip()
+SENHA_PADRAO_SISTEMA = "Brilha@123"
 
 def validate_password_complexity(password: str) -> None:
     """

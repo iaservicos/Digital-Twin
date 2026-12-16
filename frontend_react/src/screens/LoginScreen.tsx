@@ -103,11 +103,10 @@ export default function LoginScreen() {
         {/* Coluna Esquerda: Marca & Logo Brilha+ */}
         <div className="flex flex-col items-center">
           <div className="animate-float flex items-center justify-center relative pt-2 pb-2">
-            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[85%] h-24 rounded-full bg-primary/[0.05] blur-3xl z-0 pointer-events-none" />
             <img
               src={getBrilhaLogoSrc('dark')}
               alt="Brilha+ Logo"
-              className="w-[220px] sm:w-[280px] md:w-[300px] lg:w-[400px] 2xl:w-[440px] h-auto object-contain relative z-10 drop-shadow-glow-primary select-none pointer-events-none"
+              className="w-[220px] sm:w-[280px] md:w-[300px] lg:w-[400px] 2xl:w-[440px] h-auto object-contain relative z-10 select-none pointer-events-none"
               onError={(e) => {
                 e.currentTarget.onerror = null;
                 e.currentTarget.src = getBrilhaLogoFallbackSrc('dark', true);

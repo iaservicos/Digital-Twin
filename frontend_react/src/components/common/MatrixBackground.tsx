@@ -193,8 +193,6 @@ export default function MatrixBackground({
         className="block w-full h-full"
         style={{ opacity }}
       />
-      {/* Vinheta radial escura para realçar e dar foco central ao formulário de login */}
-      <div className="absolute inset-0 pointer-events-none shadow-[inset_0_0_120px_rgba(5,8,17,0.9)] [background:radial-gradient(circle_at_center,transparent_40%,rgba(5,8,17,0.7)_100%)]" />
     </div>
   );
 }

@@ -132,6 +132,10 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
   },
 
   executeStepPipeline: async (data_inicio?: string, data_fim?: string) => {
+    if (get().tracker.status === 'processing') {
+      return;
+    }
+
     let finalInicio = data_inicio;
     let finalFim = data_fim;
 
@@ -276,26 +280,29 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
       });
       await get().fetchStatus();
     } catch (error: any) {
-      console.error('Erro no pipeline step-by-step:', error);
-      let errDetail = error.response?.data?.detail || error.message || 'Falha na comunicação com o servidor';
+      const errUrl = error?.config?.url || 'endpoint desconhecido';
+      const errStatus = error?.response?.status || 'sem status';
+      const errDetail = error?.response?.data?.detail || error?.message || 'Falha na comunicação com o servidor';
+      console.error(`Erro no pipeline step-by-step (${errStatus} em ${errUrl}): ${errDetail}`, error);
+      let userDetail = errDetail;
       if (error.response?.status === 401) {
-        errDetail = 'Acesso não autorizado: chave de segurança (X-API-Key) inválida ou ausente.';
+        userDetail = 'Acesso não autorizado: chave de segurança (X-API-Key) inválida ou ausente.';
       } else if (error.response?.status === 503) {
-        errDetail = error.response?.data?.detail || 'Serviço de sincronização temporariamente indisponível.';
+        userDetail = error.response?.data?.detail || 'Serviço de sincronização temporariamente indisponível.';
       }
       set({
         tracker: {
           ...get().tracker,
           status: 'failed',
           progress: 0,
-          step: `Falha na sincronização: ${errDetail}`,
-          error: errDetail,
+          step: `Falha na sincronização: ${userDetail}`,
+          error: userDetail,
           estimated_seconds_remaining: 0
         }
       });
       // Notifica o backend imediatamente para abortar status zumbi e quebrar loops infinitos
       try {
-        await axios.post(`${pythonApiUrl}/api/v1/sync/status/abort`, { error: errDetail }, { headers, timeout: 5000 }).catch(() => null);
+        await axios.post(`${pythonApiUrl}/api/v1/sync/status/abort`, { error: userDetail }, { headers, timeout: 5000 }).catch(() => null);
       } catch {}
       throw error;
     }

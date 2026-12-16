@@ -64,6 +64,40 @@ class CalculoPontuacaoService:
     TECNICOS_VOLANTES_PROPRIOS_DF_GO = (
         "ALEXANDRE DO NASCIMENTO FOGACA",
     )
+    ALIASES_CT_EQUIPE = {
+        "2791040": ["SP"],
+        "2791005": ["PR"],
+        "2791006": ["MG"],
+        "8788160": ["BA"],
+        "89001630": ["RJ"],
+        "89009670": ["SC"],
+        "7812231": ["RS"],
+        "89007090": ["PE"],
+        "89009780": ["PE"],
+        "89007091": ["AL"],
+        "7004722": ["DF"],
+        "8788601": ["GO"],
+        "89009100": ["PB"],
+        "89009160": ["RN"],
+        "89009511": ["MT"],
+        "89000940": ["CE"],
+        "89001910": ["RO"],
+        "89001911": ["AC"],
+        "89000650": ["AM"],
+        "89000651": ["AP"],
+        "89009120": ["TO"],
+    }
+
+    @classmethod
+    def _aplicar_aliases_equipe(cls, resultado: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+        """Sincroniza chaves por CT numérico e sigla da Base ATP no resultado de equipe."""
+        for ct_key, alias_list in cls.ALIASES_CT_EQUIPE.items():
+            for al in alias_list:
+                if al in resultado and ct_key not in resultado:
+                    resultado[ct_key] = resultado[al]
+                elif ct_key in resultado and al not in resultado:
+                    resultado[al] = resultado[ct_key]
+        return resultado
 
     def __init__(self, postgres_client=None):
         self.pg_client = postgres_client or PostgreSQLClient()
@@ -71,12 +105,17 @@ class CalculoPontuacaoService:
     # =========================================================================
     # HELPERS
     # =========================================================================
+    @staticmethod
+    def _sql_norm_nome(col_expr: str) -> str:
+        """Expressão SQL para normalizar nomes (maiúsculas, trim e remoção de acentos)."""
+        return f"TRANSLATE(UPPER(TRIM(COALESCE({col_expr}, ''))), 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑÝ', 'AAAAAEEEEIIIIOOOOOUUUUCNY')"
+
     @classmethod
     def _sql_condicao_tecnico_proprio(cls, col_tecnico: str) -> str:
         """Identifica técnicos próprios Positivo (ativos, inativos ou volantes DF/GO)."""
-        norm_src = f"TRANSLATE(UPPER(TRIM(COALESCE({col_tecnico}, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU')"
-        norm_col_nome = "TRANSLATE(UPPER(TRIM(COALESCE(col.nome_completo, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU')"
-        norm_col_db = "TRANSLATE(UPPER(TRIM(COALESCE(col.nome_databricks, ''))), 'ÇÃÁÀÂÉÊÍÓÔÕÚÜ', 'CAAAEEIOOOUU')"
+        norm_src = cls._sql_norm_nome(col_tecnico)
+        norm_col_nome = cls._sql_norm_nome("col.nome_completo")
+        norm_col_db = cls._sql_norm_nome("col.nome_databricks")
         volantes_sql = ", ".join(f"'{n}'" for n in cls.TECNICOS_VOLANTES_PROPRIOS_DF_GO)
         return (
             f"({norm_src} != '' AND ({norm_src} IN ({volantes_sql}) OR EXISTS ("
@@ -115,11 +154,35 @@ class CalculoPontuacaoService:
     def _normalizar_base(uf: str, atp_resumidas: str) -> str:
         uf_str = (uf or "").strip().upper()
         atp_str = (atp_resumidas or "").strip().upper()
-        if uf_str in ("PE", "AL") or atp_str in ("PE", "AL"):
-            return "PE"
-        if uf_str in ("RO", "AC") or atp_str in ("RO", "AC"):
-            return "RO"
         return atp_str or uf_str or "OUTROS"
+
+    @classmethod
+    def _sql_base_atp_expr(
+        cls,
+        ct_expr: str,
+        uf_chamado_expr: str = "NULL",
+        base_alias: str = "b",
+        fallback_uf_expr: Optional[str] = None,
+    ) -> str:
+        """Resolve Base ATP independente por CT + UF do chamado, separando PE/AL, AM/AP e RO/AC."""
+        uf_norm = f"UPPER(TRIM(COALESCE({uf_chamado_expr}, '')))"
+        ct_clean = f"TRIM(COALESCE({ct_expr}, ''))"
+        default_expr = (
+            f"COALESCE(NULLIF(TRIM({base_alias}.atp_resumidas), ''), NULLIF(TRIM({base_alias}.uf), ''), NULLIF(UPPER(TRIM({fallback_uf_expr})), ''))"
+            if fallback_uf_expr
+            else f"COALESCE(NULLIF(TRIM({base_alias}.atp_resumidas), ''), NULLIF(TRIM({base_alias}.uf), ''))"
+        )
+        return (
+            f"CASE "
+            f"WHEN {ct_clean} = '89007091' OR ({ct_clean} IN ('89009780', '89007090') AND {uf_norm} = 'AL') THEN 'AL' "
+            f"WHEN {ct_clean} IN ('89009780', '89007090') THEN 'PE' "
+            f"WHEN {ct_clean} = '89000651' OR ({ct_clean} = '89000650' AND {uf_norm} = 'AP') THEN 'AP' "
+            f"WHEN {ct_clean} = '89000650' THEN 'AM' "
+            f"WHEN {ct_clean} = '89001911' OR ({ct_clean} = '89001910' AND {uf_norm} = 'AC') THEN 'AC' "
+            f"WHEN {ct_clean} = '89001910' THEN 'RO' "
+            f"ELSE {default_expr} "
+            f"END"
+        )
 
     # =========================================================================
     # 1. KPI 1: SLA DA EQUIPE (Peso: 35.0 pts)
@@ -143,63 +206,49 @@ class CalculoPontuacaoService:
 
         resultado = {}
         if has_chamados_sla:
+            base_csla_expr = self._sql_base_atp_expr(
+                "c.ct_codigo",
+                "COALESCE(NULLIF(TRIM(tc.detentor_uf), ''), NULLIF(TRIM(ch.detentor_uf), ''), NULLIF(TRIM(c.cliente_uf), ''))",
+                base_alias="b",
+                fallback_uf_expr="c.atp_nome",
+            )
             query = f"""
                 SELECT 
-                    ct_codigo,
-                    atp_nome,
+                    {base_csla_expr} AS base_atp,
                     COUNT(*) AS total_chamados_base,
-                    COUNT(*) FILTER (WHERE UPPER(TRIM(sla_status)) IN ('DENTRO', 'NO PRAZO')) AS chamados_dentro,
-                    ROUND((COUNT(*) FILTER (WHERE UPPER(TRIM(sla_status)) IN ('DENTRO', 'NO PRAZO'))::numeric / NULLIF(COUNT(*), 0)::numeric) * 100, 2) AS perc_sla
-                FROM chamados_sla
-                WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
-                  AND ct_codigo IS NOT NULL
-                GROUP BY ct_codigo, atp_nome;
+                    COUNT(*) FILTER (WHERE UPPER(TRIM(c.sla_status)) IN ('DENTRO', 'NO PRAZO')) AS chamados_dentro,
+                    ROUND((COUNT(*) FILTER (WHERE UPPER(TRIM(c.sla_status)) IN ('DENTRO', 'NO PRAZO'))::numeric / NULLIF(COUNT(*), 0)::numeric) * 100, 2) AS perc_sla
+                FROM chamados_sla c
+                LEFT JOIN tb_chamado tc ON tc.chamado::text = c.chamado::text
+                LEFT JOIN chamados ch ON ch.chamado = c.chamado::text
+                LEFT JOIN (
+                    SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf
+                    FROM tb_base_atp
+                ) b ON TRIM(COALESCE(c.ct_codigo, '')) = b.ct_codigo
+                WHERE TO_CHAR(c.ft, 'YYYY-MM') = '{ano_mes_str}'
+                  AND c.ct_codigo IS NOT NULL
+                GROUP BY {base_csla_expr};
             """
             cur.execute(query)
             for row in cur.fetchall():
-                ct = str(row["ct_codigo"] if isinstance(row, dict) else row[0]).strip()
-                atp = str((row["atp_nome"] if isinstance(row, dict) else row[1]) or "").strip().upper()
-                perc = float((row["perc_sla"] if isinstance(row, dict) else row[4]) or 0.0)
-                tot = int((row["total_chamados_base"] if isinstance(row, dict) else row[2]) or 0)
+                atp = str((row["base_atp"] if isinstance(row, dict) else row[0]) or "").strip().upper()
+                if not atp:
+                    continue
+                perc = float((row["perc_sla"] if isinstance(row, dict) else row[3]) or 0.0)
+                tot = int((row["total_chamados_base"] if isinstance(row, dict) else row[1]) or 0)
                 if perc >= 100.0:
                     pontos = 35.0
                 elif perc >= 90.0:
                     pontos = 30.0
                 else:
                     pontos = 0.0
-                dados_sla = {
+                resultado[atp] = {
                     "perc_sla": perc,
                     "pontos_sla": pontos,
                     "total_chamados_base": tot
                 }
-                resultado[ct] = dados_sla
-                if atp:
-                    resultado[atp] = dados_sla
 
-            aliases = {
-                "89009100": ["PB"],
-                "89007090": ["PE"],
-                "89007091": ["AL"],
-                "89000940": ["CE"],
-                "89009670": ["SC"],
-                "2791005":  ["PR"],
-                "89009160": ["RN"],
-                "89009511": ["MT"],
-                "89001910": ["RO"],
-                "89001911": ["AC"],
-                "89000650": ["AM"],
-                "89000651": ["AP"],
-                "7812231":  ["RS"],
-                "89009120": ["TO"],
-                "7004722":  ["DF"],
-                "8788601":  ["GO"]
-            }
-            for ct_key, alias_list in aliases.items():
-                if ct_key in resultado:
-                    for al in alias_list:
-                        if al not in resultado:
-                            resultado[al] = resultado[ct_key]
-            return resultado
+            return self._aplicar_aliases_equipe(resultado)
 
         # Fallback para bases legadas
         cur.execute(f"""
@@ -214,14 +263,11 @@ class CalculoPontuacaoService:
         table_sla = "tb_chamado" if has_tb_chamado_sla else "chamados"
         filtro_sla_urna = ""
         ct_norm_sla = self._sql_normalizar_ct_proprio("c.assistencia_centro_trabalho", "c.tecnico_nome", "c.ft")
+        base_sla_expr = self._sql_base_atp_expr(ct_norm_sla, "c.detentor_uf", base_alias="b")
 
         query = f"""
             SELECT 
-                CASE 
-                    WHEN b.uf IN ('PE', 'AL') THEN 'PE'
-                    WHEN b.uf IN ('RO', 'AC') THEN 'RO'
-                    ELSE COALESCE(b.atp_resumidas, b.uf)
-                END AS base_atp,
+                {base_sla_expr} AS base_atp,
                 COUNT(*) AS total_chamados_base,
                 COUNT(*) FILTER (WHERE UPPER(c.sla_status) = 'DENTRO') AS chamados_dentro,
                 ROUND((COUNT(*) FILTER (WHERE UPPER(c.sla_status) = 'DENTRO')::numeric / NULLIF(COUNT(*), 0)::numeric) * 100, 2) AS perc_sla
@@ -232,17 +278,14 @@ class CalculoPontuacaoService:
             ) b ON {ct_norm_sla} = b.ct_codigo
             WHERE TO_CHAR(c.ft, 'YYYY-MM') = '{ano_mes_str}'
               {filtro_sla_urna}
-            GROUP BY 
-                CASE 
-                    WHEN b.uf IN ('PE', 'AL') THEN 'PE'
-                    WHEN b.uf IN ('RO', 'AC') THEN 'RO'
-                    ELSE COALESCE(b.atp_resumidas, b.uf)
-                END;
+            GROUP BY {base_sla_expr};
         """
         cur.execute(query)
         resultado = {}
         for row in cur.fetchall():
-            base = row["base_atp"] if isinstance(row, dict) else row[0]
+            base = str((row["base_atp"] if isinstance(row, dict) else row[0]) or "").strip().upper()
+            if not base:
+                continue
             perc = float((row["perc_sla"] if isinstance(row, dict) else row[3]) or 0.0)
             tot = int((row["total_chamados_base"] if isinstance(row, dict) else row[1]) or 0)
             if perc >= 100.0:
@@ -256,7 +299,7 @@ class CalculoPontuacaoService:
                 "pontos_sla": pontos,
                 "total_chamados_base": tot
             }
-        return resultado
+        return self._aplicar_aliases_equipe(resultado)
 
     def _calcular_sla_individual(self, cur: Any, ano_mes_str: str) -> Dict[str, Dict[str, Any]]:
         """
@@ -264,26 +307,36 @@ class CalculoPontuacaoService:
         """
         cur.execute(f"""
             SELECT 
-                UPPER(TRIM(tecnico_nome)) AS tecnico_nome,
+                {self._sql_norm_nome("tecnico_nome")} AS tecnico_nome,
                 COUNT(*) AS total_chamados_tec,
-                COUNT(*) FILTER (WHERE UPPER(TRIM(sla_status)) IN ('DENTRO', 'NO PRAZO')) AS chamados_dentro,
-                ROUND((COUNT(*) FILTER (WHERE UPPER(TRIM(sla_status)) IN ('DENTRO', 'NO PRAZO'))::numeric / NULLIF(COUNT(*), 0)::numeric) * 100, 2) AS perc_sla_indiv
+                COUNT(*) FILTER (WHERE UPPER(TRIM(sla_status)) IN ('DENTRO', 'NO PRAZO')) AS chamados_dentro
             FROM chamados_sla
             WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
               AND tecnico_nome IS NOT NULL AND TRIM(tecnico_nome) != ''
               AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'))
-            GROUP BY UPPER(TRIM(tecnico_nome));
+            GROUP BY 1;
         """)
-        resultado = {}
+        agregado: Dict[str, Dict[str, int]] = {}
         for row in cur.fetchall():
             tec = row["tecnico_nome"] if isinstance(row, dict) else row[0]
-            tot = row["total_chamados_tec"] if isinstance(row, dict) else row[1]
-            dentro = row["chamados_dentro"] if isinstance(row, dict) else row[2]
-            perc = float((row["perc_sla_indiv"] if isinstance(row, dict) else row[3]) or 0.0)
-            resultado[tec] = {
+            t_norm = self._norm_name(tec)
+            if not t_norm:
+                continue
+            tot = int((row["total_chamados_tec"] if isinstance(row, dict) else row[1]) or 0)
+            dentro = int((row["chamados_dentro"] if isinstance(row, dict) else row[2]) or 0)
+            entry = agregado.setdefault(t_norm, {"tot": 0, "dentro": 0})
+            entry["tot"] += tot
+            entry["dentro"] += dentro
+
+        resultado = {}
+        for t_norm, entry in agregado.items():
+            tot = entry["tot"]
+            dentro = entry["dentro"]
+            perc = round((dentro / tot * 100), 2) if tot > 0 else 0.0
+            resultado[t_norm] = {
                 "perc_sla_indiv": perc,
-                "total_chamados_tec": int(tot or 0),
-                "chamados_dentro": int(dentro or 0)
+                "total_chamados_tec": tot,
+                "chamados_dentro": dentro
             }
         return resultado
 
@@ -319,14 +372,11 @@ class CalculoPontuacaoService:
             f"AND UPPER(COALESCE({col_equip}, '')) LIKE '%SERVIDOR%'))"
         )
 
+        base_perda_expr = self._sql_base_atp_expr(ct_norm_p, "c.detentor_uf", base_alias="b")
+
         query = f"""
             SELECT 
-                {ct_norm_p} AS ct_codigo,
-                CASE 
-                    WHEN b.uf IN ('PE', 'AL') THEN 'PE'
-                    WHEN b.uf IN ('RO', 'AC') THEN 'RO'
-                    ELSE COALESCE(b.atp_resumidas, b.uf)
-                END AS base_atp,
+                {base_perda_expr} AS base_atp,
                 COUNT(*) AS total_chamados_base,
                 COUNT(*) FILTER (WHERE {cond_perda}) AS chamados_perda,
                 ROUND((COUNT(*) FILTER (WHERE {cond_perda})::numeric / NULLIF(COUNT(*), 0)::numeric) * 100, 2) AS perc_perdas
@@ -336,19 +386,14 @@ class CalculoPontuacaoService:
                 FROM tb_base_atp
             ) b ON {ct_norm_p} = b.ct_codigo
             WHERE TO_CHAR(c.ft, 'YYYY-MM') = '{ano_mes_str}'
-            GROUP BY 
-                {ct_norm_p},
-                CASE 
-                    WHEN b.uf IN ('PE', 'AL') THEN 'PE'
-                    WHEN b.uf IN ('RO', 'AC') THEN 'RO'
-                    ELSE COALESCE(b.atp_resumidas, b.uf)
-                END;
+            GROUP BY {base_perda_expr};
         """
         cur.execute(query)
         resultado = {}
         for row in cur.fetchall():
-            base = row["base_atp"]
-            ct = str(row.get("ct_codigo") or "").strip()
+            base = str(row["base_atp"] or "").strip().upper()
+            if not base:
+                continue
             perc = float(row["perc_perdas"] or 0.0)
             if perc <= 1.0:
                 pontos = 20.0
@@ -356,41 +401,13 @@ class CalculoPontuacaoService:
                 pontos = 15.0
             else:
                 pontos = 0.0
-            dados_perda = {
+            resultado[base] = {
                 "perc_perdas": perc,
                 "pontos_perdas": pontos,
                 "total_perdas": int(row["chamados_perda"] or 0)
             }
-            if base:
-                resultado[base] = dados_perda
-            if ct:
-                resultado[ct] = dados_perda
 
-        aliases_ct = {
-            "2791040": ["SP"],
-            "2791005": ["PR"],
-            "2791006": ["MG"],
-            "8788160": ["BA"],
-            "89001630": ["RJ"],
-            "89009670": ["SC"],
-            "7812231": ["RS"],
-            "89007090": ["PE"],
-            "7004722": ["DF"],
-            "8788601": ["GO"],
-            "89009100": ["PB"],
-            "89009160": ["RN"],
-            "89009511": ["MT"],
-            "89000940": ["CE"],
-            "89001910": ["RO"],
-            "89000650": ["AM"],
-            "89009120": ["TO"]
-        }
-        for ct_key, alias_list in aliases_ct.items():
-            if ct_key in resultado:
-                for al in alias_list:
-                    if al not in resultado:
-                        resultado[al] = resultado[ct_key]
-        return resultado
+        return self._aplicar_aliases_equipe(resultado)
 
     # =========================================================================
     # 3. KPI 3: REINCIDÊNCIA DA EQUIPE (Peso: 16.0 pts)
@@ -409,6 +426,7 @@ class CalculoPontuacaoService:
             SELECT COUNT(*) AS total
             FROM tb_encerrados_rrc
             WHERE TO_CHAR(COALESCE(encerramento, ft), 'YYYY-MM') = '{ano_mes_str}'
+              AND UPPER(COALESCE(encerramento_desc, 'ENCERRAMENTO')) = 'ENCERRAMENTO'
               AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'));
         """)
         row_enc = cur.fetchone()
@@ -421,34 +439,36 @@ class CalculoPontuacaoService:
         ct_norm_reinc = self._sql_normalizar_ct_proprio("r.ct_anterior", "r.tecnico_nome_anterior", "r.encerramento_rrc")
 
         if has_encerrados:
+            base_enc_tb_expr = self._sql_base_atp_expr(
+                ct_norm_enc_tb,
+                "COALESCE(NULLIF(TRIM(tc.detentor_uf), ''), NULLIF(TRIM(ch.detentor_uf), ''), NULLIF(TRIM(e.cliente_uf), ''), NULLIF(TRIM(e.assistencia_uf), ''))",
+                base_alias="b",
+                fallback_uf_expr="e.assistencia_uf",
+            )
             cur.execute(f"""
                 SELECT 
-                    CASE 
-                        WHEN COALESCE(b.uf, e.assistencia_uf) IN ('PE', 'AL') THEN 'PE'
-                        WHEN COALESCE(b.uf, e.assistencia_uf) IN ('RO', 'AC') THEN 'RO'
-                        ELSE COALESCE(b.atp_resumidas, b.uf, e.assistencia_uf)
-                    END AS base_atp,
+                    {base_enc_tb_expr} AS base_atp,
                     COUNT(*) AS tcac
                 FROM tb_encerrados_rrc e
+                LEFT JOIN tb_chamado tc ON tc.chamado::text = e.chamado::text
+                LEFT JOIN chamados ch ON ch.chamado = e.chamado::text
                 LEFT JOIN (
                     SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf 
                     FROM tb_base_atp
                 ) b ON {ct_norm_enc_tb} = b.ct_codigo
                 WHERE TO_CHAR(COALESCE(e.encerramento, e.ft), 'YYYY-MM') = '{ano_mes_str}'
+                  AND UPPER(COALESCE(e.encerramento_desc, 'ENCERRAMENTO')) = 'ENCERRAMENTO'
                   AND NOT (UPPER(COALESCE(e.equipamento, '')) LIKE '%URNA%' OR e.projeto IN ('H3-02956', 'H3-03509'))
                 GROUP BY 1;
             """)
-            tcac_dict = {r["base_atp"]: int(r["tcac"] or 0) for r in cur.fetchall()}
+            tcac_dict = {r["base_atp"]: int(r["tcac"] or 0) for r in cur.fetchall() if r.get("base_atp")}
             fonte_rrc_denominador = "PLANILHA_BI"
         else:
             # Fallback inteligente: utiliza a base chamados do Databricks com o filtro homologado (excluindo urnas)
+            base_enc_ch_expr = self._sql_base_atp_expr(ct_norm_enc_ch, "c.detentor_uf", base_alias="b")
             cur.execute(f"""
                 SELECT 
-                    CASE 
-                        WHEN b.uf IN ('PE', 'AL') THEN 'PE'
-                        WHEN b.uf IN ('RO', 'AC') THEN 'RO'
-                        ELSE COALESCE(b.atp_resumidas, b.uf)
-                    END AS base_atp,
+                    {base_enc_ch_expr} AS base_atp,
                     COUNT(*) AS tcac
                 FROM chamados c
                 LEFT JOIN (
@@ -467,7 +487,7 @@ class CalculoPontuacaoService:
                   AND NOT (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR c.projeto IN ('H3-02956', 'H3-03509'))
                 GROUP BY 1;
             """)
-            tcac_db = {r["base_atp"]: int(r["tcac"] or 0) for r in cur.fetchall()}
+            tcac_db = {r["base_atp"]: int(r["tcac"] or 0) for r in cur.fetchall() if r.get("base_atp")}
             if tcac_db:
                 tcac_dict = tcac_db
                 fonte_rrc_denominador = "DATABRICKS_CHAMADOS"
@@ -477,15 +497,18 @@ class CalculoPontuacaoService:
                 fonte_rrc_denominador = "FALLBACK"
 
         # 2. Obter TCBCT (Numerador oficial de reincidências por Base CT a partir de reincidentes.ct_anterior)
+        base_reinc_eq_expr = self._sql_base_atp_expr(
+            ct_norm_reinc,
+            "COALESCE(NULLIF(TRIM(tc.detentor_uf), ''), NULLIF(TRIM(ch.detentor_uf), ''), NULLIF(TRIM(r.cliente_uf_rrc), ''))",
+            base_alias="b",
+        )
         query_reinc = f"""
             SELECT 
-                CASE 
-                    WHEN b.uf IN ('PE', 'AL') THEN 'PE'
-                    WHEN b.uf IN ('RO', 'AC') THEN 'RO'
-                    ELSE COALESCE(b.atp_resumidas, b.uf)
-                END AS base_atp,
-                COUNT(*) AS tcbct
+                {base_reinc_eq_expr} AS base_atp,
+                COUNT(DISTINCT (r.chamado_anterior, r.chamado_rrc)) AS tcbct
             FROM reincidentes r
+            LEFT JOIN tb_chamado tc ON tc.chamado::text = r.chamado_anterior::text
+            LEFT JOIN chamados ch ON ch.chamado = r.chamado_anterior::text
             LEFT JOIN (
                 SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf 
                 FROM tb_base_atp
@@ -600,7 +623,7 @@ class CalculoPontuacaoService:
                 "total_chamados_base": tcac
             }
 
-        return resultado, tcac_dict, fonte_rrc_denominador
+        return self._aplicar_aliases_equipe(resultado), tcac_dict, fonte_rrc_denominador
 
     # =========================================================================
     # 4. KPI 4: REINCIDÊNCIA INDIVIDUAL (Peso: 15.0 pts)
@@ -621,16 +644,21 @@ class CalculoPontuacaoService:
         Exclui reincidências sem peça com defeito não localizado/cancelamento/sem defeito e reincidências de Urnas.
         """
         ct_norm_reinc_ind = self._sql_normalizar_ct_proprio("r.ct_anterior", "r.tecnico_nome_anterior", "r.encerramento_rrc")
+        tec_norm_expr = self._sql_norm_nome("r.tecnico_nome_anterior")
+        base_reinc_ind_expr = self._sql_base_atp_expr(
+            ct_norm_reinc_ind,
+            "COALESCE(NULLIF(TRIM(tc.detentor_uf), ''), NULLIF(TRIM(ch.detentor_uf), ''), NULLIF(TRIM(r.cliente_uf_rrc), ''))",
+            base_alias="b",
+            fallback_uf_expr="r.cliente_uf_rrc",
+        )
         query = f"""
             SELECT 
-                UPPER(TRIM(r.tecnico_nome_anterior)) AS tecnico_nome,
-                CASE 
-                    WHEN b.uf IN ('PE', 'AL') THEN 'PE'
-                    WHEN b.uf IN ('RO', 'AC') THEN 'RO'
-                    ELSE COALESCE(b.atp_resumidas, b.uf, r.cliente_uf_rrc)
-                END AS base_atp,
-                COUNT(*) AS total_reinc_tec
+                {tec_norm_expr} AS tecnico_nome,
+                MAX({base_reinc_ind_expr}) AS base_atp,
+                COUNT(DISTINCT (r.chamado_anterior, r.chamado_rrc)) AS total_reinc_tec
             FROM reincidentes r
+            LEFT JOIN tb_chamado tc ON tc.chamado::text = r.chamado_anterior::text
+            LEFT JOIN chamados ch ON ch.chamado = r.chamado_anterior::text
             LEFT JOIN (
                 SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf 
                 FROM tb_base_atp
@@ -716,17 +744,27 @@ class CalculoPontuacaoService:
                   -- 10. Janela regulamentar de até 90 dias (3 meses)
                   OR (r.meses_rrc IS NOT NULL AND r.meses_rrc NOT IN (1, 2, 3))
               )
-            GROUP BY 1, 2;
+            GROUP BY 1;
         """
         cur.execute(query)
-        resultado = {}
+        agregado_reinc: Dict[str, Dict[str, Any]] = {}
         for row in cur.fetchall():
             tec = row["tecnico_nome"]
-            base = row["base_atp"]
-            total_reinc = int(row["total_reinc_tec"] or 0)
+            tec_clean = self._norm_name(tec)
+            if not tec_clean:
+                continue
+            entry = agregado_reinc.setdefault(tec_clean, {"total": 0, "base": row.get("base_atp")})
+            entry["total"] += int(row["total_reinc_tec"] or 0)
+            if not entry["base"] and row.get("base_atp"):
+                entry["base"] = row.get("base_atp")
+
+        resultado = {}
+        for tec_clean, entry in agregado_reinc.items():
+            total_reinc = entry["total"]
+            base = entry["base"]
             
             # Denominador oficial da Reincidência Individual: chamados atendidos do próprio técnico
-            ch_tec = tec_chamados_dict.get(tec, 0) or tec_chamados_dict.get(self._norm_name(tec), 0)
+            ch_tec = tec_chamados_dict.get(tec_clean, 0)
             perc = round((total_reinc / ch_tec * 100), 2) if ch_tec > 0 else 0.0
 
             if ch_tec == 0:
@@ -738,16 +776,13 @@ class CalculoPontuacaoService:
             else:
                 pontos = 0.0
 
-            resultado[tec] = {
+            resultado[tec_clean] = {
                 "perc_reinc_indiv": perc,
                 "pontos_reinc_indiv": pontos,
                 "total_reinc_tec": total_reinc,
                 "tcac": ch_tec,
                 "base": base
             }
-            tec_clean = self._norm_name(tec)
-            if tec_clean and tec_clean not in resultado:
-                resultado[tec_clean] = resultado[tec]
         return resultado
 
     # =========================================================================
@@ -769,12 +804,13 @@ class CalculoPontuacaoService:
         if has_tb_consumo:
             query = f"""
                 SELECT 
-                    UPPER(TRIM(p.tecnico_nome)) AS tecnico_nome,
+                    {self._sql_norm_nome("p.tecnico_nome")} AS tecnico_nome,
                     COUNT(*) AS total_pecas_consumidas
                 FROM tb_consumo_peca p
                 JOIN chamados ch ON p.chamado = ch.chamado
                 LEFT JOIN tb_chamado c ON p.chamado = c.chamado::text
                 WHERE TO_CHAR(p.ft, 'YYYY-MM') = '{ano_mes_str}'
+                  AND p.tecnico_nome IS NOT NULL AND TRIM(p.tecnico_nome) != ''
                   AND UPPER(COALESCE(ch.tipo, p.tipo, '')) = 'ATENDIMENTO ON SITE'
                   AND UPPER(COALESCE(ch.encdesc, '')) NOT IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
                   AND NOT (
@@ -801,6 +837,7 @@ class CalculoPontuacaoService:
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%SEM NECESSIDADE%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%A009%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORÇAMENTO%'
+                  AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORCAMENTO%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%RMDF%'
                   AND UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
                   AND UPPER(COALESCE(NULLIF(TRIM(p.codigo_aplicado_desc), ''), p.codigo_solicitado_desc, '')) !~ '{self.REGEX_PECAS_ESTRUTURAIS_NAO_ELEGIVEIS}'
@@ -840,18 +877,19 @@ class CalculoPontuacaoService:
                       OR (p.codigo_aplicado_desc ILIKE 'LCD %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND p.codigo_aplicado_desc NOT ILIKE 'CABO%' AND p.codigo_aplicado_desc NOT ILIKE 'ADES%')
                       OR (p.codigo_aplicado_desc ILIKE 'DISPLAY %' AND p.equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
                   )
-                GROUP BY UPPER(TRIM(p.tecnico_nome));
+                GROUP BY 1;
             """
         else:
             # Fallback de resiliência: tabela legada pecas (excluindo peças de urnas e terminais Cielo/POS)
             query = f"""
                 SELECT 
-                    UPPER(TRIM(p.tecnico_nome)) AS tecnico_nome,
+                    {self._sql_norm_nome("p.tecnico_nome")} AS tecnico_nome,
                     COUNT(*) AS total_pecas_consumidas
                 FROM pecas p
                 LEFT JOIN chamados ch ON p.chamado::text = ch.chamado::text
-                LEFT JOIN tb_chamado c ON p.chamado = c.chamado::text
+                LEFT JOIN tb_chamado c ON p.chamado::text = c.chamado::text
                 WHERE TO_CHAR(p.ft, 'YYYY-MM') = '{ano_mes_str}'
+                  AND p.tecnico_nome IS NOT NULL AND TRIM(p.tecnico_nome) != ''
                   AND (ch.chamado IS NOT NULL OR c.chamado IS NOT NULL)
                   AND UPPER(COALESCE(ch.tipo, CASE WHEN c.chamado IS NOT NULL THEN 'ATENDIMENTO ON SITE' ELSE '' END)) = 'ATENDIMENTO ON SITE'
                   AND UPPER(COALESCE(ch.encdesc, '')) NOT IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
@@ -879,6 +917,7 @@ class CalculoPontuacaoService:
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%SEM NECESSIDADE%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%A009%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORÇAMENTO%'
+                  AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORCAMENTO%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%RMDF%'
                   AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
                   AND UPPER(COALESCE(NULLIF(TRIM(p.cod_aplic_desc), ''), p.cod_solic_desc, '')) !~ '{self.REGEX_PECAS_ESTRUTURAIS_NAO_ELEGIVEIS}'
@@ -918,16 +957,20 @@ class CalculoPontuacaoService:
                       OR (p.cod_aplic_desc ILIKE 'LCD %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
                       OR (p.cod_aplic_desc ILIKE 'DISPLAY %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
                   )
-                GROUP BY UPPER(TRIM(p.tecnico_nome));
+                GROUP BY 1;
             """
 
         cur.execute(query)
-        resultado = {}
+        agregado_pecas: Dict[str, int] = {}
         for row in cur.fetchall():
-            tec = row["tecnico_nome"]
-            tec_clean = self._norm_name(tec)
-            total_pecas = int(row["total_pecas_consumidas"] or 0)
-            total_ch = tec_chamados_dict.get(tec, 0) or tec_chamados_dict.get(tec_clean, 0)
+            tec_clean = self._norm_name(row["tecnico_nome"])
+            if not tec_clean:
+                continue
+            agregado_pecas[tec_clean] = agregado_pecas.get(tec_clean, 0) + int(row["total_pecas_consumidas"] or 0)
+
+        resultado = {}
+        for tec_clean, total_pecas in agregado_pecas.items():
+            total_ch = tec_chamados_dict.get(tec_clean, 0)
             perc = round((total_pecas / total_ch * 100), 2) if total_ch > 0 else 0.0
 
             if total_ch == 0:
@@ -937,13 +980,11 @@ class CalculoPontuacaoService:
             else:
                 pontos = 0.0
 
-            resultado[tec] = {
+            resultado[tec_clean] = {
                 "perc_pecas_indiv": perc,
                 "pontos_pecas_indiv": pontos,
                 "total_chamados_com_peca": total_pecas
             }
-            if tec_clean and tec_clean not in resultado:
-                resultado[tec_clean] = resultado[tec]
         return resultado, fonte_pecas
 
     # =========================================================================
@@ -964,10 +1005,50 @@ class CalculoPontuacaoService:
 
         conn = self.pg_client._get_connection()
         with _get_dict_cursor(conn) as cur:
+            tec_chamados: Dict[str, int] = {}
+            tec_chamados_comp: Dict[str, int] = {}
+            raw_aliases_by_norm: Dict[str, set] = {}
+
+            def _absorver_fonte_chamados(rows: List[Dict[str, Any]], has_comp: bool = True) -> None:
+                src_ch: Dict[str, int] = {}
+                src_comp: Dict[str, int] = {}
+                for r in rows:
+                    t_name = r["tecnico_nome"]
+                    t_norm = self._norm_name(t_name)
+                    if not t_norm:
+                        continue
+                    cnt = int(r["total_chamados"] or 0)
+                    src_ch[t_norm] = src_ch.get(t_norm, 0) + cnt
+                    if has_comp:
+                        cnt_comp = int(r["chamados_computacionais"] or r["total_chamados"] or 0)
+                        src_comp[t_norm] = src_comp.get(t_norm, 0) + cnt_comp
+                    aliases_set = raw_aliases_by_norm.setdefault(t_norm, set())
+                    if t_name:
+                        aliases_set.add(t_name)
+                    for raw_n in (r.get("raw_nomes") or []):
+                        if raw_n:
+                            aliases_set.add(raw_n)
+
+                for t_norm, cnt in src_ch.items():
+                    if cnt > tec_chamados.get(t_norm, 0):
+                        tec_chamados[t_norm] = cnt
+                    best_ch = tec_chamados.get(t_norm, 0)
+                    for alias_n in raw_aliases_by_norm.get(t_norm, ()):
+                        tec_chamados[alias_n] = best_ch
+
+                if has_comp:
+                    for t_norm, cnt_comp in src_comp.items():
+                        if cnt_comp > tec_chamados_comp.get(t_norm, 0):
+                            tec_chamados_comp[t_norm] = cnt_comp
+                        best_comp = tec_chamados_comp.get(t_norm, 0)
+                        for alias_n in raw_aliases_by_norm.get(t_norm, ()):
+                            tec_chamados_comp[alias_n] = best_comp
+
             # 1. Total de Chamados por Técnico (alimentado com prioridade por chamados_sla, excluindo urnas)
             cur.execute(f"""
                 SELECT 
-                    UPPER(TRIM(tecnico_nome)) AS tecnico_nome,
+                    {self._sql_norm_nome("tecnico_nome")} AS tecnico_nome,
+                    ARRAY_AGG(DISTINCT UPPER(TRIM(tecnico_nome))) AS raw_nomes,
                     COUNT(*) AS total_chamados,
                     COUNT(*) FILTER (WHERE UPPER(COALESCE(equipamento, '')) IN ('DESKTOP', 'NOTEBOOK', 'ALL IN ONE', 'DESKTOP AIO', 'MINIPRO', '')) AS chamados_computacionais
                 FROM chamados_sla
@@ -975,87 +1056,58 @@ class CalculoPontuacaoService:
                   AND tecnico_nome IS NOT NULL AND TRIM(tecnico_nome) != ''
                   AND UPPER(COALESCE(tipo, '')) = 'ATENDIMENTO ON SITE'
                   AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'))
-                GROUP BY UPPER(TRIM(tecnico_nome));
+                GROUP BY 1;
             """)
-            tec_chamados = {}
-            tec_chamados_comp = {}
-            for r in cur.fetchall():
-                t_name = r["tecnico_nome"]
-                t_norm = self._norm_name(t_name)
-                cnt = int(r["total_chamados"] or 0)
-                cnt_comp = int(r["chamados_computacionais"] or r["total_chamados"] or 0)
-                tec_chamados[t_name] = cnt
-                tec_chamados[t_norm] = cnt
-                tec_chamados_comp[t_name] = cnt_comp
-                tec_chamados_comp[t_norm] = cnt_comp
+            _absorver_fonte_chamados(cur.fetchall(), has_comp=True)
 
             # Complementa com tb_chamado caso haja registros adicionais (excluindo urnas da campanha)
             cur.execute(f"""
                 SELECT 
-                    UPPER(TRIM(tecnico_nome)) AS tecnico_nome,
+                    {self._sql_norm_nome("tecnico_nome")} AS tecnico_nome,
+                    ARRAY_AGG(DISTINCT UPPER(TRIM(tecnico_nome))) AS raw_nomes,
                     COUNT(*) AS total_chamados,
                     COUNT(*) FILTER (WHERE UPPER(COALESCE(equipamento, '')) IN ('DESKTOP', 'NOTEBOOK', 'ALL IN ONE', 'DESKTOP AIO', 'MINIPRO', '')) AS chamados_computacionais
                 FROM tb_chamado
                 WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
                   AND tecnico_nome IS NOT NULL AND TRIM(tecnico_nome) != ''
                   AND NOT COALESCE(is_urna, false)
-                GROUP BY UPPER(TRIM(tecnico_nome));
+                GROUP BY 1;
             """)
-            for r in cur.fetchall():
-                t_name = r["tecnico_nome"]
-                t_norm = self._norm_name(t_name)
-                cnt = int(r["total_chamados"] or 0)
-                cnt_comp = int(r["chamados_computacionais"] or r["total_chamados"] or 0)
-                if cnt > tec_chamados.get(t_name, 0):
-                    tec_chamados[t_name] = cnt
-                    tec_chamados[t_norm] = cnt
-                if cnt_comp > tec_chamados_comp.get(t_name, 0):
-                    tec_chamados_comp[t_name] = cnt_comp
-                    tec_chamados_comp[t_norm] = cnt_comp
+            _absorver_fonte_chamados(cur.fetchall(), has_comp=True)
 
-            # Fallback para chamados (Databricks) caso necessário (excluindo urnas)
+            # Fallback para chamados (Databricks) caso necessário (excluindo urnas e encerramentos inválidos Base DL)
             if not tec_chamados:
                 cur.execute(f"""
                     SELECT 
-                        UPPER(TRIM(tecnico_nome)) AS tecnico_nome,
+                        {self._sql_norm_nome("tecnico_nome")} AS tecnico_nome,
+                        ARRAY_AGG(DISTINCT UPPER(TRIM(tecnico_nome))) AS raw_nomes,
                         COUNT(*) AS total_chamados,
                         COUNT(*) FILTER (WHERE UPPER(COALESCE(tipo_equipamento, '')) IN ('DESKTOP', 'NOTEBOOK', 'ALL IN ONE', 'DESKTOP AIO', 'MINIPRO', '')) AS chamados_computacionais
                     FROM chamados
                     WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}'
                       AND tecnico_nome IS NOT NULL AND TRIM(tecnico_nome) != ''
                       AND UPPER(COALESCE(tipo, '')) = 'ATENDIMENTO ON SITE'
+                      AND UPPER(COALESCE(encdesc, '')) NOT IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
+                      AND (texto_encerrado IS NULL OR (texto_encerrado NOT ILIKE '%CANCELAD%' AND texto_encerrado NOT ILIKE '%IMPRODUTIV%'))
                       AND NOT (UPPER(COALESCE(tipo_equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'))
-                    GROUP BY UPPER(TRIM(tecnico_nome));
+                    GROUP BY 1;
                 """)
-                for r in cur.fetchall():
-                    tec_name = r["tecnico_nome"]
-                    tec_norm = self._norm_name(tec_name)
-                    cnt = int(r["total_chamados"] or 0)
-                    cnt_comp = int(r["chamados_computacionais"] or r["total_chamados"] or 0)
-                    tec_chamados[tec_name] = cnt
-                    tec_chamados[tec_norm] = cnt
-                    tec_chamados_comp[tec_name] = cnt_comp
-                    tec_chamados_comp[tec_norm] = cnt_comp
+                _absorver_fonte_chamados(cur.fetchall(), has_comp=True)
 
-            # Complementa chamados com tb_encerrados_rrc se houver registros (excluindo urnas)
+            # Complementa chamados com tb_encerrados_rrc se houver registros (critério Rone: apenas ENCERRAMENTO, excluindo urnas)
             cur.execute(f"""
                 SELECT 
-                    UPPER(TRIM(tecnico_nome)) AS tecnico_nome,
+                    {self._sql_norm_nome("tecnico_nome")} AS tecnico_nome,
+                    ARRAY_AGG(DISTINCT UPPER(TRIM(tecnico_nome))) AS raw_nomes,
                     COUNT(*) AS total_chamados
                 FROM tb_encerrados_rrc
                 WHERE TO_CHAR(COALESCE(encerramento, ft), 'YYYY-MM') = '{ano_mes_str}'
+                  AND UPPER(COALESCE(encerramento_desc, 'ENCERRAMENTO')) = 'ENCERRAMENTO'
                   AND tecnico_nome IS NOT NULL AND TRIM(tecnico_nome) != ''
                   AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'))
-                GROUP BY UPPER(TRIM(tecnico_nome));
+                GROUP BY 1;
             """)
-            for r in cur.fetchall():
-                t_name = r["tecnico_nome"]
-                t_norm = self._norm_name(t_name)
-                cnt = int(r["total_chamados"] or 0)
-                if cnt > tec_chamados.get(t_name, 0):
-                    tec_chamados[t_name] = cnt
-                    tec_chamados[t_norm] = cnt
-                    tec_chamados[t_norm] = cnt
+            _absorver_fonte_chamados(cur.fetchall(), has_comp=False)
 
             # 1b. Carrega técnicos cadastrados + proteção anti-colisão para aliases explícitos (nome_databricks)
             mes_ini_date = mes_ano_ref
@@ -1141,7 +1193,7 @@ class CalculoPontuacaoService:
             # 1c. Mapa de Base predominante de atendimento por técnico no mês (para garantir vínculo de Equipe do Atendimento)
             tec_ct_atendimento: Dict[str, str] = {}
             cur.execute(f"""
-                SELECT UPPER(TRIM(tecnico_nome)) AS tec_nome,
+                SELECT {self._sql_norm_nome("tecnico_nome")} AS tec_nome,
                        TRIM(assistencia_centro_trabalho) AS ct_codigo,
                        COUNT(*) AS qtd
                 FROM tb_chamado
@@ -1152,12 +1204,16 @@ class CalculoPontuacaoService:
                 GROUP BY 1, 2
                 ORDER BY 1, 3 DESC;
             """)
+            ct_counts_by_tec: Dict[str, Dict[str, int]] = {}
             for rct in cur.fetchall():
-                tn = rct["tec_nome"]
-                if tn and tn not in tec_ct_atendimento:
-                    ct_val = str(rct["ct_codigo"]).strip()
-                    tec_ct_atendimento[tn] = ct_val
-                    tec_ct_atendimento[self._norm_name(tn)] = ct_val
+                t_norm = self._norm_name(rct["tec_nome"])
+                ct_val = str(rct["ct_codigo"] or "").strip()
+                if not t_norm or not ct_val:
+                    continue
+                by_ct = ct_counts_by_tec.setdefault(t_norm, {})
+                by_ct[ct_val] = by_ct.get(ct_val, 0) + int(rct["qtd"] or 0)
+            for t_norm, by_ct in ct_counts_by_tec.items():
+                tec_ct_atendimento[t_norm] = max(by_ct.items(), key=lambda item: item[1])[0]
 
             # Carrega lookup completo de tb_base_atp por ct_codigo
             cur.execute("SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf, cidade FROM tb_base_atp WHERE ct_codigo IS NOT NULL;")
@@ -1190,7 +1246,7 @@ class CalculoPontuacaoService:
                 status_colab = (tec.get("status_colaborador") or "Ativo").strip()
                 tipo_contrato = (tec.get("tipo_contrato") or "proprio").strip().lower()
 
-                total_ch = next((tec_chamados[a] for a in aliases_tec if tec_chamados.get(a, 0) > 0), 0)
+                total_ch = max((tec_chamados.get(a, 0) for a in aliases_tec), default=0)
                 if status_colab == "Férias" and total_ch == 0:
                     continue
 

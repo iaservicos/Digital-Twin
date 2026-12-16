@@ -262,33 +262,6 @@ def resolver_cts_equipe(cur, equipe_input: Any) -> List[str]:
     row = cur.fetchone()
     if row:
         atp = (row.get("atp_resumidas") or "").strip().upper()
-        uf = (row.get("uf") or "").strip().upper()
-        if atp in ("PE", "AL") or (not atp and uf in ("PE", "AL")):
-            cur.execute("""
-                SELECT DISTINCT ct_codigo
-                FROM tb_base_atp
-                WHERE COALESCE(ativa, true) = true
-                  AND ct_codigo IS NOT NULL
-                  AND uf IN ('PE', 'AL')
-                  AND UPPER(TRIM(COALESCE(atp_resumidas, ''))) IN ('PE', 'AL')
-                ORDER BY ct_codigo;
-            """)
-            cts = [str(r["ct_codigo"]).strip() for r in cur.fetchall() if r.get("ct_codigo")]
-            if cts:
-                return cts
-        if atp in ("RO", "AC") or (not atp and uf in ("RO", "AC")):
-            cur.execute("""
-                SELECT DISTINCT ct_codigo
-                FROM tb_base_atp
-                WHERE COALESCE(ativa, true) = true
-                  AND ct_codigo IS NOT NULL
-                  AND uf IN ('RO', 'AC')
-                  AND UPPER(TRIM(COALESCE(atp_resumidas, ''))) IN ('RO', 'AC')
-                ORDER BY ct_codigo;
-            """)
-            cts = [str(r["ct_codigo"]).strip() for r in cur.fetchall() if r.get("ct_codigo")]
-            if cts:
-                return cts
         if atp:
             cur.execute("""
                 SELECT DISTINCT ct_codigo
@@ -312,11 +285,9 @@ def resolver_cts_equipe(cur, equipe_input: Any) -> List[str]:
               UPPER(TRIM(atp_resumidas)) = UPPER(TRIM(%s))
               OR UPPER(TRIM(uf)) = UPPER(TRIM(%s))
               OR UPPER(TRIM(nome_atp)) ILIKE UPPER(TRIM(%s))
-              OR (UPPER(TRIM(%s)) IN ('PE', 'AL') AND uf IN ('PE', 'AL') AND UPPER(TRIM(COALESCE(atp_resumidas, ''))) IN ('PE', 'AL'))
-              OR (UPPER(TRIM(%s)) IN ('RO', 'AC') AND uf IN ('RO', 'AC') AND UPPER(TRIM(COALESCE(atp_resumidas, ''))) IN ('RO', 'AC'))
           )
         ORDER BY ct_codigo;
-    """, (val, val, f"%{val}%", val, val))
+    """, (val, val, f"%{val}%"))
     cts = [str(r["ct_codigo"]).strip() for r in cur.fetchall() if r.get("ct_codigo")]
     return cts if cts else [val]
 
@@ -586,6 +557,91 @@ def agrupar_eventos_por_semana_periodo(
     return semanas
 
 
+def _coletar_chaves_tecnicos(cur, tec_rows: List[Dict[str, Any]]) -> List[str]:
+    """Coleta aliases exatos e matrículas normalizadas (ASCII) de uma lista de técnicos."""
+    chaves: List[str] = []
+    for tr in tec_rows:
+        if tr.get("id_tecnico"):
+            _, al_tr = resolver_nomes_exatos_tecnico(cur, int(tr["id_tecnico"]))
+            for a in al_tr:
+                if a not in chaves:
+                    chaves.append(a)
+        elif tr.get("nome_completo") and tr["nome_completo"].strip():
+            n_a = normalizar_nome_ascii(tr["nome_completo"])
+            if n_a and n_a not in chaves:
+                chaves.append(n_a)
+        if tr.get("matricula") and tr["matricula"].strip():
+            m_a = normalizar_nome_ascii(tr["matricula"])
+            if m_a and m_a not in chaves:
+                chaves.append(m_a)
+    return chaves
+
+
+MULTI_UF_PAIRED_CTS = frozenset(
+    {"89009780", "89007090", "89007091", "89000650", "89000651", "89001910", "89001911"}
+)
+
+
+def sql_ct_efetivo_expr(ct_expr: str, uf_expr: str) -> str:
+    """
+    Mapeia CT fisico multi-UF + UF do chamado para o CT logico da Base ATP.
+    Mantem separacao estrita entre PE/AL, AM/AP e RO/AC sem depender de CT sintetico no Databricks.
+    """
+    ct_clean = f"TRIM(COALESCE({ct_expr}, ''))"
+    uf_norm = f"UPPER(TRIM(COALESCE({uf_expr}, '')))"
+    return (
+        f"CASE "
+        f"WHEN {ct_clean} IN ('89009780', '89007090') AND {uf_norm} = 'AL' THEN '89007091' "
+        f"WHEN {ct_clean} = '89000650' AND {uf_norm} = 'AP' THEN '89000651' "
+        f"WHEN {ct_clean} = '89001910' AND {uf_norm} = 'AC' THEN '89001911' "
+        f"ELSE {ct_clean} "
+        f"END"
+    )
+
+
+def sql_ct_efetivo_chamado_expr(alias_c: str = "c") -> str:
+    """Expressao SQL de CT efetivo para tb_chamado / chamados usando detentor_uf."""
+    return sql_ct_efetivo_expr(f"{alias_c}.assistencia_centro_trabalho", f"{alias_c}.detentor_uf")
+
+
+def construir_filtro_cts_chamado_multi_uf(
+    cts: List[str],
+    ct_expr: Optional[str] = None,
+    uf_expr: Optional[str] = None,
+    alias_c: str = "c",
+) -> Tuple[str, List[Any]]:
+    """Constroi predicado SQL para lista de CTs considerando o desmembramento PE/AL, AM/AP e RO/AC."""
+    clean_cts = [str(ct).strip() for ct in (cts or []) if str(ct).strip()]
+    if not clean_cts:
+        return "1 = 0", []
+    target_ct = ct_expr or f"{alias_c}.assistencia_centro_trabalho"
+    target_uf = uf_expr or f"{alias_c}.detentor_uf"
+    if not (set(clean_cts) & MULTI_UF_PAIRED_CTS):
+        if len(clean_cts) == 1:
+            return f"TRIM(COALESCE({target_ct}, '')) = %s", [clean_cts[0]]
+        return f"TRIM(COALESCE({target_ct}, '')) = ANY(%s)", [clean_cts]
+    eff_expr = sql_ct_efetivo_expr(target_ct, target_uf)
+    return f"{eff_expr} = ANY(%s)", [clean_cts]
+
+
+def construir_filtro_reincidente_cts_multi_uf(cts: List[str], alias_r: str = "r") -> Tuple[str, List[Any]]:
+    """Constroi predicado SQL para reincidentes.ct_anterior com desmembramento multi-UF via detentor_uf."""
+    clean_cts = [str(ct).strip() for ct in (cts or []) if str(ct).strip()]
+    if not clean_cts:
+        return "1 = 0", []
+    if not (set(clean_cts) & MULTI_UF_PAIRED_CTS):
+        return f"{alias_r}.ct_anterior = ANY(%s)", [clean_cts]
+    uf_lookup = (
+        f"COALESCE("
+        f"(SELECT NULLIF(TRIM(tc_uf.detentor_uf), '') FROM tb_chamado tc_uf WHERE tc_uf.chamado::text = {alias_r}.chamado_anterior::text LIMIT 1), "
+        f"(SELECT NULLIF(TRIM(ch_uf.detentor_uf), '') FROM chamados ch_uf WHERE ch_uf.chamado = {alias_r}.chamado_anterior::text LIMIT 1), "
+        f"NULLIF(TRIM({alias_r}.cliente_uf_rrc), '')"
+        f")"
+    )
+    eff_expr = sql_ct_efetivo_expr(f"{alias_r}.ct_anterior", uf_lookup)
+    return f"{eff_expr} = ANY(%s)", [clean_cts]
+
+
 def aplicar_escopo_reincidentes(
     cur,
     where_conds: List[str],
@@ -626,13 +682,15 @@ def aplicar_escopo_reincidentes(
                     cts_polo = resolver_cts_equipe(cur, ct_tec)
 
             if cts_polo:
-                where_conds.append("r.ct_anterior = ANY(%s)")
-                params.append(cts_polo)
+                pred_reinc, p_reinc = construir_filtro_reincidente_cts_multi_uf(cts_polo, alias_r="r")
+                where_conds.append(pred_reinc)
+                params.extend(p_reinc)
             elif sup_id:
                 cts_sup = resolver_cts_supervisor(cur, sup_id)
                 if cts_sup:
-                    where_conds.append("r.ct_anterior = ANY(%s)")
-                    params.append(cts_sup)
+                    pred_reinc, p_reinc = construir_filtro_reincidente_cts_multi_uf(cts_sup, alias_r="r")
+                    where_conds.append(pred_reinc)
+                    params.extend(p_reinc)
                 else:
                     where_conds.append("1=0")
             else:
@@ -671,22 +729,7 @@ def aplicar_escopo_reincidentes(
                   AND COALESCE(status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado')
                   AND (id_supervisor = %s OR id_supervisor_emprestimo = %s);
             """, (sup_id, sup_id))
-        tec_rows = cur.fetchall()
-        chaves = []
-        for tr in tec_rows:
-            if tr.get("id_tecnico"):
-                _, al_tr = resolver_nomes_exatos_tecnico(cur, int(tr["id_tecnico"]))
-                for a in al_tr:
-                    if a not in chaves:
-                        chaves.append(a)
-            elif tr.get("nome_completo") and tr["nome_completo"].strip():
-                n_a = normalizar_nome_ascii(tr["nome_completo"])
-                if n_a and n_a not in chaves:
-                    chaves.append(n_a)
-            if tr.get("matricula") and tr["matricula"].strip():
-                m_a = normalizar_nome_ascii(tr["matricula"])
-                if m_a and m_a not in chaves:
-                    chaves.append(m_a)
+        chaves = _coletar_chaves_tecnicos(cur, cur.fetchall())
         if chaves:
             where_conds.append(f"{sql_norm_nome_expr('r.tecnico_nome_anterior')} = ANY(%s)")
             params.append(chaves)
@@ -697,20 +740,25 @@ def aplicar_escopo_reincidentes(
     if equipe_val:
         cts_polo = resolver_cts_equipe(cur, equipe_val)
         if cts_polo:
-            where_conds.append("r.ct_anterior = ANY(%s)")
-            params.append(cts_polo)
+            pred_reinc, p_reinc = construir_filtro_reincidente_cts_multi_uf(cts_polo, alias_r="r")
+            where_conds.append(pred_reinc)
+            params.extend(p_reinc)
         else:
             where_conds.append("1=0")
     elif sup_id:
         cts_sup = resolver_cts_supervisor(cur, sup_id)
         if cts_sup:
-            where_conds.append("r.ct_anterior = ANY(%s)")
-            params.append(cts_sup)
+            pred_reinc, p_reinc = construir_filtro_reincidente_cts_multi_uf(cts_sup, alias_r="r")
+            where_conds.append(pred_reinc)
+            params.extend(p_reinc)
         else:
-            cur.execute("SELECT nome_completo FROM tb_tecnico WHERE id_supervisor = %s OR id_supervisor_emprestimo = %s;", (sup_id, sup_id))
-            nomes_tecs = [r["nome_completo"].strip().upper() for r in cur.fetchall() if r.get("nome_completo")]
+            cur.execute(
+                "SELECT id_tecnico, nome_completo, matricula FROM tb_tecnico WHERE id_supervisor = %s OR id_supervisor_emprestimo = %s;",
+                (sup_id, sup_id),
+            )
+            nomes_tecs = _coletar_chaves_tecnicos(cur, cur.fetchall())
             if nomes_tecs:
-                where_conds.append("UPPER(TRIM(r.tecnico_nome_anterior)) = ANY(%s)")
+                where_conds.append(f"{sql_norm_nome_expr('r.tecnico_nome_anterior')} = ANY(%s)")
                 params.append(nomes_tecs)
             else:
                 where_conds.append("1=0")
@@ -978,10 +1026,11 @@ def obter_contexto_supervisor_por_id(cur, sup_id: int) -> Dict[str, Any]:
                 bases_autorizadas=ct_codigos,
             )
             norm_cid = sql_norm_expr("tc.detentor_cidade")
+            ct_eff_tc = sql_ct_efetivo_chamado_expr("tc")
             cur.execute(
                 f"""
                 SELECT
-                    tc.assistencia_centro_trabalho AS ct_codigo,
+                    {ct_eff_tc} AS ct_codigo,
                     MAX(UPPER(TRIM(tc.detentor_cidade))) AS cidade_display,
                     {norm_cid} AS cidade_norm,
                     COUNT(*) AS qtd
@@ -989,8 +1038,8 @@ def obter_contexto_supervisor_por_id(cur, sup_id: int) -> Dict[str, Any]:
                 WHERE tc.ft >= (SELECT COALESCE(MAX(ft), CURRENT_DATE) - INTERVAL '60 days' FROM public.tb_chamado)
                   AND NULLIF(TRIM(tc.detentor_cidade), '') IS NOT NULL
                   AND {where_sup}
-                GROUP BY tc.assistencia_centro_trabalho, {norm_cid}
-                ORDER BY tc.assistencia_centro_trabalho ASC, qtd DESC;
+                GROUP BY {ct_eff_tc}, {norm_cid}
+                ORDER BY ct_codigo ASC, qtd DESC;
                 """,
                 tuple(params_sup),
             )
@@ -1038,7 +1087,7 @@ def construir_filtro_escopo_supervisor_chamado(
 
     if not is_supervisor_restricted or not sup_id:
         if ct_clean:
-            return f"{alias_c}.assistencia_centro_trabalho = %s", [ct_clean]
+            return construir_filtro_cts_chamado_multi_uf([ct_clean], alias_c=alias_c)
         return f"COALESCE({alias_c}.assistencia_centro_trabalho, '') <> 'TESTE-SUP17'", []
 
     if bases_autorizadas is None:
@@ -1061,15 +1110,16 @@ def construir_filtro_escopo_supervisor_chamado(
             return "1 = 0", []
         if ct_clean == "2791040":
             return _construir_predicado_sp_torre(int(sup_id), alias_c=alias_c, alias_ch=alias_ch)
-        return f"{alias_c}.assistencia_centro_trabalho = %s", [ct_clean]
+        return construir_filtro_cts_chamado_multi_uf([ct_clean], alias_c=alias_c)
 
     other_cts = sorted(ct for ct in bases_set if ct != "2791040")
     clauses: List[str] = []
     params: List[Any] = []
 
     if other_cts:
-        clauses.append(f"{alias_c}.assistencia_centro_trabalho = ANY(%s)")
-        params.append(other_cts)
+        other_sql, other_params = construir_filtro_cts_chamado_multi_uf(other_cts, alias_c=alias_c)
+        clauses.append(other_sql)
+        params.extend(other_params)
 
     if "2791040" in bases_set:
         sp_sql, sp_params = _construir_predicado_sp_torre(int(sup_id), alias_c=alias_c, alias_ch=alias_ch)

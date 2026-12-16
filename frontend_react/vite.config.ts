@@ -20,7 +20,7 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         navigateFallbackDenylist: [/^\/api/],
       },
-      includeAssets: ['favicon.png', 'Logo/*.svg', 'Logo/*-natal.png'],
+      includeAssets: ['favicon.png', 'favicon-32x32.png', 'apple-touch-icon.png', 'icon.png', 'Logo/*.svg', 'Logo/*-natal.png'],
       manifest: {
         name: 'Brilha Mais Positivo',
         short_name: 'Brilha Mais',

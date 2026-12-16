@@ -116,8 +116,11 @@ backend/revert_*.py
 *.tsbuildinfo
 output.css
 
-# Arquivos temporários do projeto
+# Arquivos temporários e caches do projeto
 scratch/
+.pytest_cache/
+.ruff_cache/
+~$*
 
 # Dados / Ingestão
 *.csv

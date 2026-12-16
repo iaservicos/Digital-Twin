@@ -31,6 +31,7 @@ class PostgreSQLClient:
             password=self.password,
             sslmode="require",
             autocommit=True,
+            prepare_threshold=None,
             connect_timeout=15,
         )
         with conn.cursor() as cur:
@@ -72,8 +73,15 @@ class PostgreSQLClient:
             elif dtype == pl.Date:
                 formatted_df = formatted_df.with_columns(pl.col(col).dt.to_string("%Y-%m-%d").alias(col))
 
-        if conflict_column and conflict_column in formatted_df.columns:
-            formatted_df = formatted_df.unique(subset=[conflict_column], keep="first")
+        if isinstance(conflict_column, str):
+            conflict_cols = [c.strip() for c in conflict_column.split(",") if c.strip()]
+        elif isinstance(conflict_column, (list, tuple)):
+            conflict_cols = [str(c).strip() for c in conflict_column if str(c).strip()]
+        else:
+            conflict_cols = []
+
+        if conflict_cols and all(c in formatted_df.columns for c in conflict_cols):
+            formatted_df = formatted_df.unique(subset=conflict_cols, keep="last")
             rows_count = len(formatted_df)
         elif table_name == "pecas":
             pecas_unique_cols = [c for c in ["chamado", "cod_aplic_desc", "acao", "ft"] if c in formatted_df.columns]
@@ -113,8 +121,12 @@ class PostgreSQLClient:
                         elif dtype == pl.Date:
                             pg_type = "DATE"
 
-                        pk_clause = " PRIMARY KEY" if conflict_column and col == conflict_column else ""
+                        pk_clause = " PRIMARY KEY" if len(conflict_cols) == 1 and col == conflict_cols[0] else ""
                         col_defs.append(f'"{col}" {pg_type}{pk_clause}')
+
+                    if len(conflict_cols) > 1 and all(c in df.columns for c in conflict_cols):
+                        pk_cols_sql = ", ".join(f'"{c}"' for c in conflict_cols)
+                        col_defs.append(f"PRIMARY KEY ({pk_cols_sql})")
 
                     create_table_sql = f"CREATE TABLE IF NOT EXISTS {target_table} ({', '.join(col_defs)});"
                     cur.execute(create_table_sql)
@@ -144,7 +156,7 @@ class PostgreSQLClient:
                     """
                     cur.execute(merge_sql)
                     conn.commit()
-                elif not conflict_column:
+                elif not conflict_cols:
                     # Carregamento direto ultra-rápido via COPY sem necessidade de tabela temporária
                     copy_query = f"COPY {target_table} ({columns_formatted}) FROM STDIN WITH (FORMAT csv, HEADER true, NULL '')"
                     with cur.copy(copy_query) as copy:
@@ -162,16 +174,22 @@ class PostgreSQLClient:
                         while data := buffer.read(65536):
                             copy.write(data)
 
-                    # Transferência com ON CONFLICT e DISTINCT ON para eliminar CardinalityViolation
-                    non_conflict_cols = [c for c in formatted_df.columns if c != conflict_column]
+                    # Transferência com ON CONFLICT e DISTINCT ON para eliminar CardinalityViolation e duplicatas
+                    conflict_cols_sql = ", ".join(f'"{c}"' for c in conflict_cols)
+                    non_conflict_cols = [c for c in formatted_df.columns if c not in conflict_cols]
                     update_assignments = ", ".join([f'"{c}" = EXCLUDED."{c}"' for c in non_conflict_cols])
-                    
+                    on_conflict_clause = (
+                        f"DO UPDATE SET {update_assignments}"
+                        if update_assignments
+                        else "DO NOTHING"
+                    )
+
                     merge_sql = f"""
                         INSERT INTO {target_table} ({columns_formatted})
-                        SELECT DISTINCT ON ("{conflict_column}") {columns_formatted} 
+                        SELECT DISTINCT ON ({conflict_cols_sql}) {columns_formatted} 
                         FROM {temp_table}
-                        ORDER BY "{conflict_column}"
-                        ON CONFLICT ("{conflict_column}") DO UPDATE SET {update_assignments};
+                        ORDER BY {conflict_cols_sql}
+                        ON CONFLICT ({conflict_cols_sql}) {on_conflict_clause};
                     """
                     cur.execute(merge_sql)
                     conn.commit()
