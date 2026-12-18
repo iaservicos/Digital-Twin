@@ -1,0 +1,79 @@
+@startuml 02-fluxos-criticos-digitaltwin
+title Digital Twin (Brilha+) — Fluxos Críticos, Pontos de Falha e SLAs (Alvo Positivo)
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+skinparam maxMessageSize 220
+autonumber
+
+actor "Usuário\n(Técnico, Supervisor,\nGerente ou Moderador)" as U
+participant "Cloudflare WAF\n(PRD) / VPN (QA)" as EDGE
+participant "app — PWA\n(React/nginx)" as SPA
+participant "api — FastAPI\nUnificado" as API
+database "PostgreSQL\n(schema public)" as DB
+participant "Entra ID\n(SSO)" as IDP
+participant "Databricks\n(Data Lake)" as DL
+participant "Collector OTel\n(4317)" as OTEL
+
+== Fluxo 1 — Autenticação SSO Microsoft e Sessão ==
+U -> EDGE : abre aplicação
+EDGE -> SPA : encaminha requisição filtrada (TLS >= 1.2)
+SPA -> IDP : OAuth 2.0 Authorization Code + PKCE (MSAL.js)
+IDP --> SPA : token RS256 (claim roles)
+SPA -> API : GET/POST /api/v1/* (Authorization: Bearer)
+API -> IDP : consulta/cache JWKS
+API -> API : valida assinatura, issuer, audience, exp e App Role
+API -> DB : registra sessão (sem sessões simultâneas; timeout 15 min)
+API -> OTEL : emite span + log JSON com trace_id (sem PII/token)
+API --> SPA : resposta autorizada por perfil
+note right of API
+  Falha: Entra ID indisponível bloqueia novos logins (401 para expirados).
+  Borda PRD: rate limit 100/min em auth no Cloudflare WAF.
+  Exceção transitória E02: login local apenas em QA até entrega do App Reg SPA.
+end note
+
+== Fluxo 2 — Dashboard, Ranking e Visão Gerencial ==
+U -> EDGE : acessa painel ou ranking
+EDGE -> API : GET /api/v1/dashboard/* (Bearer JWT)
+API -> API : aplica escopo RBAC\n(PADRAO=próprio | SUPERVISOR=suas bases | GERENTE=global leitura | MODERADOR=tudo)
+API -> DB : query parametrizada
+DB --> API : resultado
+API --> SPA : JSON (sem stack trace em erros)
+note right of API
+  Meta: p95 < 500 ms.
+  Indisponibilidade de 1h tolerável (Tier 2).
+end note
+
+== Fluxo 3 — Sincronização Databricks e Recálculo (Moderador) ==
+U -> API : POST /api/v1/sync/campanha/* (Bearer MODERADOR — sem X-API-Key no browser)
+API -> DB : registra job em tb_sync_status
+API --> SPA : 202/200 aceito
+API -> DL : query parametrizada (datalake_prod.indicadores_servicos)
+DL --> API : lotes PyArrow
+API -> DB : COPY em staging + upsert idempotente + recálculo
+loop acompanhamento
+  SPA -> API : GET /api/v1/sync/status
+  API -> DB : lê tb_sync_status
+  API --> SPA : progresso e status
+end
+note right of API
+  Falha: erro Databricks marca status de erro sem derrubar API.
+  Reinício do pod interrompe carga; upsert garante reexecução segura.
+  Futuro: isolar rotina diária agendada em CronJob K8s (UTC).
+end note
+
+== Fluxo 4 — Upload de Planilha Operacional (Moderador) ==
+U -> API : POST /api/v1/ingestion/upload?type=... (Bearer MODERADOR, multipart .xlsx)
+API -> API : valida extensão, MIME, tamanho e assinatura
+API -> DB : grava progresso persistido (evita perda entre réplicas)
+API --> SPA : task_id
+API -> DB : grava dados e atualiza progresso
+loop acompanhamento
+  SPA -> API : GET /api/v1/ingestion/progress/{task_id}
+  API -> DB : lê progresso
+  API --> SPA : status
+end
+note right of API
+  Falha: arquivo inválido rejeitado com 400 genérico.
+  Nenhuma chave de API exposta ao navegador.
+end note
+@enduml

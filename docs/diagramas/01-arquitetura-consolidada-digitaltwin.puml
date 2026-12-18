@@ -1,0 +1,45 @@
+@startuml 01-arquitetura-consolidada-digitaltwin
+!include <C4/C4_Container>
+LAYOUT_WITH_LEGEND()
+
+title Digital Twin (Brilha+) — Arquitetura Consolidada (C4: Contexto e Contêineres) — Alvo Positivo (Tier 2)
+footer Repo/Namespace: ser-digitaltwin (mono: app + api, porta 8080, UBI 9, UID 1001). PRD: Acesso B (Internet + Cloudflare WAF). QA: Interno/VPN.
+
+Person(tecnico, "Técnico de campo", "Consulta indicadores, ranking, chamados e perfil via PWA")
+Person(supervisor, "Supervisor", "Acompanha e gerencia equipes das bases ATP vinculadas")
+Person(gerente, "Gerente", "Visão global de supervisão e leitura global de usuários")
+Person(moderador, "Moderador", "Gerencia campanhas, regras, técnicos, sync Databricks, uploads e auditoria")
+
+System_Ext(waf, "Cloudflare WAF (PRD)", "TLS Full strict, OWASP, DDoS e rate limit 100/min em auth (Acesso B: Internet pública)")
+System_Ext(vpn, "Rede Interna / VPN (QA)", "Acesso restrito de homologação (Perímetro 6.3.1-5)")
+
+System_Boundary(dt, "Digital Twin (ser-digitaltwin) — Kubernetes Corporativo") {
+    Container(ingress, "Ingress Controller (nginx)", "INGRESS_CLASS=nginx", "Host único: / -> app:8080 | /api e /health -> api:8080")
+    Container(spa, "app — Interface Web / PWA", "React 18, TypeScript, Vite, Tailwind, nginx (UBI 9, UID 1001)", "Dashboard, Ranking, Supervisão, Gerente, Ajuda, Perfil e Gestão")
+    Container(api, "api — Backend Unificado", "Python 3.12, FastAPI, Polars, PyArrow (UBI 9, UID 1001)", "Negócio + Ingestão Databricks + Upload .xlsx + Motor de Pontuação + Auditoria (/api/v1)")
+    ContainerDb(db, "PostgreSQL Corporativo", "PostgreSQL 15+ (Primeiro Deploy, schema public)", "Colaboradores, usuários, sessões, chamados, peças, reincidências, campanhas, alertas e logs")
+}
+
+System_Ext(entra, "Microsoft Entra ID (Azure AD)", "SSO OAuth 2.0 / OIDC + PKCE + MFA + App Roles (claim roles)")
+System_Ext(lake, "Data Lake Positivo", "Databricks SQL Warehouse (datalake_prod.indicadores_servicos — autorizado)")
+System_Ext(planilhas, "Planilhas Operacionais", "BaseDL, Parts, Reincidência e EncerradosRRC (.xlsx)")
+System_Ext(otel, "Collector OpenTelemetry", "grpc-collector-cjb-otel.positivo.corp:4317 (Loki, Tempo, Prometheus, Grafana / SIEM)")
+
+Rel(tecnico, waf, "Acessa PWA (PRD)", "HTTPS / TLS >= 1.2 (443)")
+Rel(supervisor, waf, "Acessa (PRD)", "HTTPS / TLS >= 1.2 (443)")
+Rel(gerente, waf, "Acessa (PRD)", "HTTPS / TLS >= 1.2 (443)")
+Rel(moderador, waf, "Administra (PRD)", "HTTPS / TLS >= 1.2 (443)")
+Rel(moderador, vpn, "Valida (QA)", "HTTPS / TLS >= 1.2 (443)")
+Rel(planilhas, spa, "Upload autenticado (Moderador)", "Multipart HTTPS")
+
+Rel(waf, ingress, "Encaminha tráfego filtrado", "HTTPS Full strict (443)")
+Rel(vpn, ingress, "Encaminha tráfego interno (QA)", "HTTPS (443)")
+Rel(ingress, spa, "Rota /", "HTTP 8080 (in-cluster)")
+Rel(ingress, api, "Rotas /api e /health", "HTTP 8080 (in-cluster)")
+
+Rel(spa, entra, "Login SSO (MSAL.js + PKCE)", "HTTPS (443)")
+Rel(api, entra, "Valida JWT RS256 (JWKS)", "HTTPS (443)")
+Rel(api, db, "Lê/grava e roda migrations (initContainer)", "SQL, TCP 5432 (TLS)")
+Rel(api, lake, "Extrai dados em lotes (Arrow)", "HTTPS (443)")
+Rel(api, otel, "Exporta traces, métricas e logs JSON", "OTLP gRPC (4317)")
+@enduml
