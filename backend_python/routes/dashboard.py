@@ -16,12 +16,13 @@ try:
         resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
         resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
         agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
-        sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia,
+        sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, sql_exclusao_a008_duplicada_pecas, agora_brasilia,
         obter_contexto_supervisor_detalhado, obter_contexto_supervisor_por_id, construir_filtro_escopo_supervisor_chamado,
         sql_norm_expr, sql_expr_localidade_bi, gerar_dados_sandbox_teste, montar_serie_acumulada_mes,
         carregar_mapas_validacao_e_ferias, resolver_validacao_supervisao_premio, PARECER_VALIDACAO_LABELS,
         resolver_nomes_exatos_tecnico, sql_norm_nome_expr,
-        sql_ct_efetivo_chamado_expr, construir_filtro_cts_chamado_multi_uf
+        sql_ct_efetivo_chamado_expr, construir_filtro_cts_chamado_multi_uf,
+        calcular_campos_faltantes_chamado, carregar_catalogos_ajuste_chamado, aplicar_ajuste_manual_chamado
     )
     from routes.export_ranking_helper import gerar_workbook_ranking_xlsx
 except ImportError:
@@ -34,12 +35,13 @@ except ImportError:
             resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
             resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
             agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
-            sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia,
+            sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, sql_exclusao_a008_duplicada_pecas, agora_brasilia,
             obter_contexto_supervisor_detalhado, obter_contexto_supervisor_por_id, construir_filtro_escopo_supervisor_chamado,
             sql_norm_expr, sql_expr_localidade_bi, gerar_dados_sandbox_teste, montar_serie_acumulada_mes,
             carregar_mapas_validacao_e_ferias, resolver_validacao_supervisao_premio, PARECER_VALIDACAO_LABELS,
             resolver_nomes_exatos_tecnico, sql_norm_nome_expr,
-            sql_ct_efetivo_chamado_expr, construir_filtro_cts_chamado_multi_uf
+            sql_ct_efetivo_chamado_expr, construir_filtro_cts_chamado_multi_uf,
+            calcular_campos_faltantes_chamado, carregar_catalogos_ajuste_chamado, aplicar_ajuste_manual_chamado
         )
         from backend_python.routes.export_ranking_helper import gerar_workbook_ranking_xlsx
     except ImportError:
@@ -51,12 +53,13 @@ except ImportError:
             resolver_codigo_atp, resolver_cts_equipe, extrair_componente_laudo, resolver_cts_supervisor,
             resolver_ct_codigos_perdas, SQL_EXCLUSAO_REINCIDENTES_INVALIDOS,
             agrupar_eventos_por_semana_periodo, aplicar_escopo_reincidentes,
-            sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, agora_brasilia,
+            sql_exclusao_pecas_estruturais, sql_exclusao_ssd_pep_3413, sql_exclusao_a008_duplicada_pecas, agora_brasilia,
             obter_contexto_supervisor_detalhado, obter_contexto_supervisor_por_id, construir_filtro_escopo_supervisor_chamado,
             sql_norm_expr, sql_expr_localidade_bi, gerar_dados_sandbox_teste, montar_serie_acumulada_mes,
             carregar_mapas_validacao_e_ferias, resolver_validacao_supervisao_premio, PARECER_VALIDACAO_LABELS,
             resolver_nomes_exatos_tecnico, sql_norm_nome_expr,
-            sql_ct_efetivo_chamado_expr, construir_filtro_cts_chamado_multi_uf
+            sql_ct_efetivo_chamado_expr, construir_filtro_cts_chamado_multi_uf,
+            calcular_campos_faltantes_chamado, carregar_catalogos_ajuste_chamado, aplicar_ajuste_manual_chamado
         )
         from api.routes.export_ranking_helper import gerar_workbook_ranking_xlsx
 
@@ -1800,7 +1803,11 @@ def get_tecnico_pecas(
             AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%SEM NECESSIDADE%%'
             AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A009%%'
             AND {SQL_EXCLUSAO_ACAO_ORCAMENTO}
-            AND UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
+            AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A028%%'
+            AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A027%%'
+            AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%RMDF%%'
+            AND {sql_exclusao_a008_duplicada_pecas('tb_consumo_peca', 'p', 'codigo_aplicado_desc', 'codigo_solicitado_desc')}
+            AND UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'MINIPRO', 'AIO')
             AND {sql_exclusao_pecas_estruturais('p.codigo_aplicado_desc', 'p.codigo_solicitado_desc')}
             AND {sql_exclusao_ssd_pep_3413('c.projeto, ch.projeto, p.projeto', 'p.codigo_aplicado_desc')}
             AND NOT (
@@ -1925,7 +1932,11 @@ def get_tecnico_pecas(
                 AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%SEM NECESSIDADE%%'
                 AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A009%%'
                 AND {SQL_EXCLUSAO_ACAO_ORCAMENTO}
-                AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
+                AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A028%%'
+                AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A027%%'
+                AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%%RMDF%%'
+                AND {sql_exclusao_a008_duplicada_pecas('pecas', 'p', 'cod_aplic_desc', 'cod_solic_desc')}
+                AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'MINIPRO', 'AIO')
                 AND {sql_exclusao_pecas_estruturais('p.cod_aplic_desc', 'p.cod_solic_desc')}
                 AND {sql_exclusao_ssd_pep_3413('c.projeto, ch.projeto', 'p.cod_aplic_desc')}
                 AND NOT (
@@ -2911,8 +2922,10 @@ def get_tecnico_pecas_distribuicao(
             "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A009%%'",
             SQL_EXCLUSAO_ACAO_ORCAMENTO,
             "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A028%%'",
+            "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A027%%'",
             "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%RMDF%%'",
-            "UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')",
+            sql_exclusao_a008_duplicada_pecas('tb_consumo_peca', 'p', 'codigo_aplicado_desc', 'codigo_solicitado_desc'),
+            "UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'MINIPRO', 'AIO')",
             sql_exclusao_pecas_estruturais('p.codigo_aplicado_desc', 'p.codigo_solicitado_desc'),
             sql_exclusao_ssd_pep_3413('c.projeto, ch.projeto, p.projeto', 'p.codigo_aplicado_desc'),
             SQL_EXCLUSAO_ENCDESC_NAO_GARANTIA
@@ -3044,8 +3057,10 @@ def get_tecnico_pecas_distribuicao(
                 "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A009%%'",
                 SQL_EXCLUSAO_ACAO_ORCAMENTO,
                 "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A028%%'",
+                "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%A027%%'",
                 "UPPER(COALESCE(p.acao, '')) NOT LIKE '%%RMDF%%'",
-                "UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')",
+                sql_exclusao_a008_duplicada_pecas('pecas', 'p', 'cod_aplic_desc', 'cod_solic_desc'),
+                "UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'MINIPRO', 'AIO')",
                 sql_exclusao_pecas_estruturais('p.cod_aplic_desc', 'p.cod_solic_desc'),
                 sql_exclusao_ssd_pep_3413('c.projeto, ch.projeto', 'p.cod_aplic_desc'),
                 "NOT (COALESCE(c.projeto, ch.projeto, '') LIKE '%%4328%%')",
@@ -3501,21 +3516,62 @@ def get_tecnico_chamados(
             "totalChamados": sum(atendimentos_por_dia.values())
         }
 
+class ChamadoSemTecnicoPatchRequest(BaseModel):
+    idTecnico: Optional[int] = None
+    tecnicoNome: Optional[str] = None
+    ctCodigo: Optional[str] = None
+    assistenciaNome: Optional[str] = None
+    equipamento: Optional[str] = None
+    projeto: Optional[str] = None
+    slaStatus: Optional[str] = None
+    classificaChamado: Optional[str] = None
+    uf: Optional[str] = None
+    cidade: Optional[str] = None
+    textoEncerrado: Optional[str] = None
+    motivoAjuste: Optional[str] = None
+    desconsiderarAuditoria: bool = False
+
+
 @router.get("/dashboard/chamados-sem-tecnico")
 def get_chamados_sem_tecnico(
     mesAno: Optional[str] = Query(None),
     dataInicio: Optional[str] = Query(None),
     dataFim: Optional[str] = Query(None),
     campanhaId: Optional[int] = Query(None),
-    idSupervisor: Optional[int] = Query(None)
+    idSupervisor: Optional[int] = Query(None),
+    resumoOnly: bool = Query(False),
+    includeCatalogs: bool = Query(False),
 ):
     with get_db_cursor() as cur:
         d_ini, d_fim = resolver_intervalo_datas(cur, mesAno=mesAno, dataInicio=dataInicio, dataFim=dataFim, campanhaId=campanhaId)
         ct_eff_cst = sql_ct_efetivo_chamado_expr("c")
-        sql = f"""
-            SELECT 
-                COALESCE(b.uf, 'OUTROS') AS uf,
-                COALESCE(b.atp_resumidas, b.nome_atp, 'BASE INDEFINIDA') AS atp_nome,
+        where_parts = [
+            """(
+                c.tecnico_nome IS NULL
+                OR TRIM(c.tecnico_nome) = ''
+                OR UPPER(TRIM(c.tecnico_nome)) IN ('NÃO DEFINIDO', 'NAO DEFINIDO', 'SEM TECNICO', 'SEM TÉCNICO', 'PENDENTE')
+            )""",
+            "NOT EXISTS (SELECT 1 FROM public.tb_chamado_correcao_manual m WHERE m.chamado = c.chamado AND COALESCE(m.desconsiderar_auditoria, FALSE) = TRUE)",
+        ]
+        params: List[Any] = []
+        sup_id = safe_int(idSupervisor)
+        if sup_id:
+            cts_sup = resolver_cts_supervisor(cur, sup_id)
+            if cts_sup:
+                pred_cst, p_cst = construir_filtro_cts_chamado_multi_uf(cts_sup, alias_c="c")
+                where_parts.append(pred_cst)
+                params.extend(p_cst)
+            else:
+                where_parts.append("1=0")
+
+        where_parts.append("c.ft >= %s AND c.ft <= %s")
+        params.extend([d_ini, d_fim])
+        where_sql = " AND ".join(where_parts)
+
+        sql_regioes = f"""
+            SELECT
+                COALESCE(NULLIF(TRIM(c.detentor_uf), ''), NULLIF(TRIM(b.uf), ''), 'OUTROS') AS uf,
+                COALESCE(NULLIF(TRIM(b.nome_atp), ''), NULLIF(TRIM(b.atp_resumidas), ''), NULLIF(TRIM(c.assistencia_nome), ''), 'BASE INDEFINIDA') AS atp_nome,
                 {ct_eff_cst} AS ct_codigo,
                 COUNT(*) AS total_chamados,
                 COUNT(*) FILTER (WHERE UPPER(TRIM(c.sla_status)) = 'DENTRO') AS dentro_sla,
@@ -3523,37 +3579,88 @@ def get_chamados_sem_tecnico(
                 ROUND((COUNT(*) FILTER (WHERE UPPER(TRIM(c.sla_status)) = 'DENTRO')::numeric / NULLIF(COUNT(*), 0)::numeric) * 100, 1) AS perc_sla
             FROM tb_chamado c
             LEFT JOIN tb_base_atp b ON b.ct_codigo = {ct_eff_cst}
-            WHERE (
-                c.tecnico_nome IS NULL 
-                OR TRIM(c.tecnico_nome) = '' 
-                OR UPPER(TRIM(c.tecnico_nome)) IN ('NÃO DEFINIDO', 'NAO DEFINIDO', 'SEM TECNICO', 'SEM TÉCNICO', 'PENDENTE')
-            )
-        """
-        params = []
-        sup_id = safe_int(idSupervisor)
-        if sup_id:
-            cts_sup = resolver_cts_supervisor(cur, sup_id)
-            if cts_sup:
-                pred_cst, p_cst = construir_filtro_cts_chamado_multi_uf(cts_sup, alias_c="c")
-                sql += f" AND {pred_cst}"
-                params.extend(p_cst)
-            else:
-                sql += " AND 1=0"
-
-        sql += " AND c.ft >= %s AND c.ft <= %s"
-        params.extend([d_ini, d_fim])
-
-        sql += f"""
-            GROUP BY b.uf, b.atp_resumidas, b.nome_atp, {ct_eff_cst}
+            WHERE {where_sql}
+            GROUP BY 1, 2, 3
             ORDER BY total_chamados DESC;
         """
-        cur.execute(sql, tuple(params))
+        cur.execute(sql_regioes, tuple(params))
         regioes = cur.fetchall()
 
         total_geral = sum(r["total_chamados"] for r in regioes)
         total_bases = len(regioes)
 
-        return {
+        chamados_out: List[Dict[str, Any]] = []
+        if not resumoOnly and total_geral > 0:
+            sql_chamados = f"""
+                SELECT
+                    c.chamado::text AS chamado,
+                    c.ft,
+                    c.id_tecnico,
+                    c.tecnico_nome,
+                    {ct_eff_cst} AS ct_codigo,
+                    COALESCE(NULLIF(TRIM(b.nome_atp), ''), NULLIF(TRIM(c.assistencia_nome), ''), 'BASE INDEFINIDA') AS atp_nome,
+                    COALESCE(NULLIF(TRIM(c.assistencia_nome), ''), NULLIF(TRIM(b.nome_atp), ''), 'BASE INDEFINIDA') AS assistencia_nome,
+                    COALESCE(NULLIF(TRIM(c.detentor_uf), ''), NULLIF(TRIM(b.uf), ''), 'OUTROS') AS uf,
+                    c.detentor_cidade AS cidade,
+                    c.detentor_bairro AS bairro,
+                    c.equipamento,
+                    c.projeto,
+                    c.material_descricao,
+                    c.sla_status,
+                    c.classifica_chamado,
+                    c.texto_encerrado,
+                    ch.encdesc,
+                    ch.ocorrencia_chamado,
+                    ch.serie,
+                    ch.gp_segmento,
+                    ch.gp_desc,
+                    ch.encerramento,
+                    (m.chamado IS NOT NULL) AS ajuste_manual,
+                    m.motivo_ajuste
+                FROM tb_chamado c
+                LEFT JOIN tb_base_atp b ON b.ct_codigo = {ct_eff_cst}
+                LEFT JOIN chamados ch ON ch.chamado = c.chamado::text
+                LEFT JOIN public.tb_chamado_correcao_manual m ON m.chamado = c.chamado
+                WHERE {where_sql}
+                ORDER BY c.ft DESC NULLS LAST, c.chamado DESC
+                LIMIT 500;
+            """
+            cur.execute(sql_chamados, tuple(params))
+            for ch in (cur.fetchall() or []):
+                chamados_out.append({
+                    "chamado": ch["chamado"],
+                    "dataFt": ch["ft"].isoformat() if ch.get("ft") else None,
+                    "encerramento": ch["encerramento"].isoformat() if ch.get("encerramento") else None,
+                    "idTecnico": ch.get("id_tecnico"),
+                    "tecnicoNome": ch.get("tecnico_nome") or "",
+                    "ctCodigo": ch.get("ct_codigo") or "",
+                    "atpNome": ch.get("atp_nome") or "",
+                    "assistenciaNome": ch.get("assistencia_nome") or "",
+                    "uf": ch.get("uf") or "",
+                    "cidade": ch.get("cidade") or "",
+                    "bairro": ch.get("bairro") or "",
+                    "equipamento": ch.get("equipamento") or "",
+                    "projeto": ch.get("projeto") or "",
+                    "serie": ch.get("serie") or "",
+                    "segmento": ch.get("gp_segmento") or ch.get("gp_desc") or "",
+                    "materialDescricao": ch.get("material_descricao") or "",
+                    "slaStatus": ch.get("sla_status") or "",
+                    "classificaChamado": ch.get("classifica_chamado") or "",
+                    "causaPerda": ch.get("classifica_chamado") or "",
+                    "encdesc": ch.get("encdesc") or "",
+                    "ocorrenciaChamado": ch.get("ocorrencia_chamado") or "",
+                    "textoEncerramento": ch.get("texto_encerrado") or "",
+                    "ajusteManual": bool(ch.get("ajuste_manual")),
+                    "motivoAjuste": ch.get("motivo_ajuste") or "",
+                    "camposFaltantes": calcular_campos_faltantes_chamado(ch),
+                })
+
+        tecnicos_disp: List[Dict[str, Any]] = []
+        bases_disp: List[Dict[str, Any]] = []
+        if includeCatalogs and not resumoOnly:
+            tecnicos_disp, bases_disp = carregar_catalogos_ajuste_chamado(cur)
+
+        resp: Dict[str, Any] = {
             "totalGeral": total_geral,
             "totalBasesAfetadas": total_bases,
             "regioes": [
@@ -3564,9 +3671,34 @@ def get_chamados_sem_tecnico(
                     "totalChamados": r["total_chamados"],
                     "dentroSla": r["dentro_sla"],
                     "foraSla": r["fora_sla"],
-                    "percSla": float(r["perc_sla"] or 0)
+                    "percSla": float(r["perc_sla"] or 0),
                 }
                 for r in regioes
             ],
-            "chamados": []
+            "chamados": chamados_out,
         }
+        if includeCatalogs and not resumoOnly:
+            resp["tecnicosDisponiveis"] = tecnicos_disp
+            resp["basesDisponiveis"] = bases_disp
+        return resp
+
+
+@router.patch("/dashboard/chamados-sem-tecnico/{chamado}")
+def patch_chamado_sem_tecnico(
+    chamado: str,
+    req: ChamadoSemTecnicoPatchRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    role_up = (current_user.get("role") or "").strip().upper()
+    cargo_up = (current_user.get("cargo") or "").strip().upper()
+    if role_up not in ("MODERADOR", "ROLE_MODERADOR") and "MODERADOR" not in cargo_up:
+        raise HTTPException(
+            status_code=403,
+            detail="Apenas usuários com perfil Moderador podem ajustar chamados na auditoria.",
+        )
+    ch_clean = (chamado or "").strip()
+    if not ch_clean.isdigit():
+        raise HTTPException(status_code=400, detail="Número de chamado inválido.")
+
+    with get_db_cursor(commit=True) as cur:
+        return aplicar_ajuste_manual_chamado(cur, int(ch_clean), req.model_dump(), current_user)

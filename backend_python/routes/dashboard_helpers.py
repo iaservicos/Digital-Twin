@@ -1,9 +1,11 @@
+import json
 import logging
 import re
 import calendar
 import unicodedata
 from typing import Optional, List, Dict, Any, Tuple
 from datetime import date, datetime, timedelta, timezone
+from fastapi import HTTPException
 
 try:
     from zoneinfo import ZoneInfo
@@ -789,6 +791,35 @@ def sql_exclusao_ssd_pep_3413(proj_expr: str, col_aplic: str) -> str:
         f"OR UPPER(COALESCE(p.subgrupo, '')) = 'SSD' "
         f"OR (UPPER(COALESCE({col_aplic}, '')) ~ '^SSD ' AND UPPER(COALESCE({col_aplic}, '')) !~ '^SUPORTE')"
         f"))"
+    )
+
+
+def sql_exclusao_a008_duplicada_pecas(
+    table_name: str = "pecas",
+    alias_p: str = "p",
+    col_aplic: str = "cod_aplic_desc",
+    col_solic: str = "cod_solic_desc",
+    pct: str = "%%",
+) -> str:
+    """Exclui A008 cancelada por A009 da mesma peça ou pareada com A011 idêntica no mesmo chamado."""
+    norm_dup = f"UPPER(TRIM(COALESCE(NULLIF(p_dup.{col_aplic}, ''), p_dup.{col_solic}, '')))"
+    norm_cur = f"UPPER(TRIM(COALESCE(NULLIF({alias_p}.{col_aplic}, ''), {alias_p}.{col_solic}, '')))"
+    return (
+        f"NOT ("
+        f"UPPER(COALESCE({alias_p}.acao, '')) LIKE '{pct}A008{pct}' "
+        f"AND EXISTS ("
+        f"SELECT 1 FROM {table_name} p_dup "
+        f"WHERE p_dup.chamado = {alias_p}.chamado "
+        f"AND (("
+        f"(UPPER(COALESCE(p_dup.acao, '')) LIKE '{pct}A009{pct}' OR UPPER(COALESCE(p_dup.acao, '')) LIKE '{pct}SEM NECESSIDADE{pct}') "
+        f"AND {norm_dup} = {norm_cur}"
+        f") OR ("
+        f"UPPER(COALESCE(p_dup.acao, '')) LIKE '{pct}A011{pct}' "
+        f"AND UPPER(TRIM(COALESCE(p_dup.{col_aplic}, ''))) != '' "
+        f"AND UPPER(TRIM(COALESCE(p_dup.{col_aplic}, ''))) = UPPER(TRIM(COALESCE({alias_p}.{col_aplic}, '')))"
+        f"))"
+        f")"
+        f")"
     )
 
 
@@ -1622,6 +1653,553 @@ def resolver_nomes_exatos_tecnico(cur, id_tecnico: int) -> Tuple[Optional[str], 
                 aliases.append(db_norm)
 
     return nome_principal, aliases
+
+
+VALORES_NAO_DEFINIDOS_AUDITORIA = {
+    "",
+    "NÃO DEFINIDO",
+    "NAO DEFINIDO",
+    "SEM TECNICO",
+    "SEM TÉCNICO",
+    "PENDENTE",
+    "NONE",
+    "NULL",
+}
+
+
+def is_campo_ausente_auditoria(val: Any) -> bool:
+    """Retorna True se o valor estiver vazio, nulo ou com placeholder 'NÃO DEFINIDO'."""
+    if val is None:
+        return True
+    return str(val).strip().upper() in VALORES_NAO_DEFINIDOS_AUDITORIA
+
+
+def calcular_campos_faltantes_chamado(row: Dict[str, Any]) -> List[str]:
+    """Identifica quais campos essenciais de um chamado estão ausentes ou 'NÃO DEFINIDO'."""
+    faltantes: List[str] = []
+    if is_campo_ausente_auditoria(row.get("tecnico_nome")) or row.get("id_tecnico") is None:
+        faltantes.append("tecnico")
+    if is_campo_ausente_auditoria(row.get("ct_codigo") or row.get("assistencia_centro_trabalho")):
+        faltantes.append("base")
+    if is_campo_ausente_auditoria(row.get("equipamento")):
+        faltantes.append("equipamento")
+    if is_campo_ausente_auditoria(row.get("projeto")) or str(row.get("projeto") or "").strip() == "-":
+        faltantes.append("projeto")
+    if is_campo_ausente_auditoria(row.get("sla_status")):
+        faltantes.append("slaStatus")
+    if is_campo_ausente_auditoria(row.get("texto_encerrado")):
+        faltantes.append("textoEncerramento")
+    if is_campo_ausente_auditoria(row.get("uf") or row.get("detentor_uf")):
+        faltantes.append("uf")
+    if is_campo_ausente_auditoria(row.get("cidade") or row.get("detentor_cidade")):
+        faltantes.append("cidade")
+    return faltantes
+
+
+def carregar_catalogos_ajuste_chamado(cur) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Carrega técnicos operacionais ativos e Bases ATP ativas para os seletores do modal de auditoria."""
+    cur.execute(
+        """
+        SELECT
+            c.id_colaborador AS id_tecnico,
+            c.nome_completo,
+            c.matricula,
+            COALESCE(NULLIF(TRIM(c.ct_codigo_emprestimo), ''), NULLIF(TRIM(c.ct_codigo_base), '')) AS ct_codigo,
+            b.nome_atp,
+            b.uf,
+            COALESCE(
+                ARRAY(
+                    SELECT DISTINCT x FROM (
+                        SELECT NULLIF(TRIM(c.ct_codigo_base), '') AS x
+                        UNION ALL
+                        SELECT NULLIF(TRIM(c.ct_codigo_emprestimo), '') AS x
+                        UNION ALL
+                        SELECT NULLIF(TRIM(cb.ct_codigo), '') AS x
+                        FROM public.tb_colaborador_base cb
+                        WHERE cb.id_colaborador = c.id_colaborador
+                    ) q WHERE x IS NOT NULL
+                ),
+                ARRAY[]::text[]
+            ) AS ct_bases
+        FROM public.tb_colaborador c
+        LEFT JOIN public.tb_base_atp b
+          ON COALESCE(NULLIF(TRIM(c.ct_codigo_emprestimo), ''), NULLIF(TRIM(c.ct_codigo_base), '')) = b.ct_codigo
+        WHERE COALESCE(c.ativo, TRUE) = TRUE
+          AND UPPER(COALESCE(c.status_colaborador, 'ATIVO')) IN ('ATIVO', 'EMPRESTADO', 'FÉRIAS', 'FERIAS')
+          AND UPPER(COALESCE(c.role, 'PADRAO')) NOT IN (
+              'SUPERVISOR', 'ADMINISTRADOR', 'ADMIN', 'MODERADOR', 'GERENTE',
+              'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_MODERADOR', 'ROLE_GERENTE'
+          )
+        ORDER BY c.nome_completo ASC;
+        """
+    )
+    tecnicos = [
+        {
+            "idTecnico": int(r["id_tecnico"]),
+            "nomeCompleto": (r.get("nome_completo") or "").strip(),
+            "matricula": (r.get("matricula") or "").strip(),
+            "ctCodigo": (r.get("ct_codigo") or "").strip(),
+            "atpNome": (r.get("nome_atp") or "").strip(),
+            "uf": (r.get("uf") or "").strip().upper(),
+            "ctBases": [str(ct).strip() for ct in (r.get("ct_bases") or []) if ct],
+        }
+        for r in (cur.fetchall() or [])
+        if (r.get("nome_completo") or "").strip()
+    ]
+
+    cur.execute(
+        """
+        SELECT ct_codigo, nome_atp, atp_resumidas, uf, cidade
+        FROM public.tb_base_atp
+        WHERE COALESCE(ativa, TRUE) = TRUE
+          AND ct_codigo IS NOT NULL
+          AND TRIM(ct_codigo) <> ''
+          AND ct_codigo <> 'TESTE-SUP17'
+        ORDER BY uf ASC NULLS LAST, nome_atp ASC NULLS LAST, ct_codigo ASC;
+        """
+    )
+    bases = [
+        {
+            "ctCodigo": str(b["ct_codigo"]).strip(),
+            "nomeAtp": (b.get("nome_atp") or "").strip(),
+            "atpResumidas": (b.get("atp_resumidas") or "").strip(),
+            "uf": (b.get("uf") or "").strip().upper(),
+            "cidade": (b.get("cidade") or "").strip(),
+        }
+        for b in (cur.fetchall() or [])
+    ]
+    return tecnicos, bases
+
+
+def aplicar_ajuste_manual_chamado(
+    cur,
+    chamado_num: int,
+    payload: Dict[str, Any],
+    current_user: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Aplica ajuste manual (ou expurgo auditado) em um chamado com dados ausentes/sem técnico,
+    persistindo em tb_chamado_correcao_manual (proteção DataIngest), tb_chamado_correcao_log
+    e espelhando imediatamente em tb_chamado, chamados, chamados_sla e tb_encerrados_rrc.
+    """
+    cur.execute(
+        """
+        SELECT chamado, id_tecnico, tecnico_nome, assistencia_centro_trabalho,
+               assistencia_nome, equipamento, projeto, sla_status, classifica_chamado,
+               detentor_uf, detentor_cidade, texto_encerrado
+        FROM public.tb_chamado
+        WHERE chamado = %s
+        LIMIT 1;
+        """,
+        (chamado_num,),
+    )
+    atual = cur.fetchone()
+    if not atual:
+        raise HTTPException(status_code=404, detail=f"Chamado {chamado_num} não encontrado na base operacional.")
+
+    dados_anteriores = {
+        "idTecnico": atual.get("id_tecnico"),
+        "tecnicoNome": atual.get("tecnico_nome"),
+        "ctCodigo": atual.get("assistencia_centro_trabalho"),
+        "assistenciaNome": atual.get("assistencia_nome"),
+        "equipamento": atual.get("equipamento"),
+        "projeto": atual.get("projeto"),
+        "slaStatus": atual.get("sla_status"),
+        "classificaChamado": atual.get("classifica_chamado"),
+        "uf": atual.get("detentor_uf"),
+        "cidade": atual.get("detentor_cidade"),
+        "textoEncerramento": atual.get("texto_encerrado"),
+    }
+
+    usuario_id = safe_int(current_user.get("id"))
+    usuario_nome = (current_user.get("nome") or "").strip() or None
+    usuario_matricula = (current_user.get("sub") or "").strip() or None
+    motivo_ajuste = (payload.get("motivoAjuste") or "").strip() or None
+    desconsiderar = bool(payload.get("desconsiderarAuditoria"))
+
+    if desconsiderar:
+        cur.execute(
+            """
+            INSERT INTO public.tb_chamado_correcao_manual (
+                chamado, desconsiderar_auditoria, campos_alterados, motivo_ajuste,
+                ajustado_por_id, ajustado_por_nome, ajustado_por_matricula, ajustado_em
+            )
+            VALUES (%s, TRUE, %s::jsonb, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+            ON CONFLICT (chamado) DO UPDATE SET
+                desconsiderar_auditoria = TRUE,
+                campos_alterados = EXCLUDED.campos_alterados,
+                motivo_ajuste = COALESCE(EXCLUDED.motivo_ajuste, public.tb_chamado_correcao_manual.motivo_ajuste),
+                ajustado_por_id = EXCLUDED.ajustado_por_id,
+                ajustado_por_nome = EXCLUDED.ajustado_por_nome,
+                ajustado_por_matricula = EXCLUDED.ajustado_por_matricula,
+                ajustado_em = CURRENT_TIMESTAMP;
+            """,
+            (
+                chamado_num,
+                json.dumps({"desconsiderarAuditoria": True}),
+                motivo_ajuste or "Baixa administrativa desconsiderada pela Moderação",
+                usuario_id,
+                usuario_nome,
+                usuario_matricula,
+            ),
+        )
+        cur.execute("DELETE FROM public.tb_chamado WHERE chamado = %s;", (chamado_num,))
+        cur.execute("DELETE FROM public.chamados_sla WHERE chamado = %s;", (str(chamado_num),))
+        cur.execute("DELETE FROM public.tb_encerrados_rrc WHERE chamado = %s;", (str(chamado_num),))
+        cur.execute(
+            """
+            INSERT INTO public.tb_chamado_correcao_log (
+                chamado, acao, dados_anteriores, dados_novos, motivo,
+                usuario_id, usuario_nome, usuario_matricula
+            )
+            VALUES (%s, 'EXPURGO_AUDITORIA', %s::jsonb, %s::jsonb, %s, %s, %s, %s);
+            """,
+            (
+                chamado_num,
+                json.dumps(dados_anteriores, default=str),
+                json.dumps({"desconsiderarAuditoria": True}),
+                motivo_ajuste or "Baixa administrativa desconsiderada pela Moderação",
+                usuario_id,
+                usuario_nome,
+                usuario_matricula,
+            ),
+        )
+        return {"status": "ok", "acao": "expurgado", "chamado": str(chamado_num)}
+
+    novo_id_tec = atual.get("id_tecnico")
+    novo_tec_nome = atual.get("tecnico_nome")
+    novo_ct = atual.get("assistencia_centro_trabalho")
+    novo_assist_nome = atual.get("assistencia_nome")
+    novo_equip = atual.get("equipamento")
+    novo_projeto = atual.get("projeto")
+    novo_sla = atual.get("sla_status")
+    novo_classif = atual.get("classifica_chamado")
+    novo_uf = atual.get("detentor_uf")
+    novo_cidade = atual.get("detentor_cidade")
+    novo_texto = atual.get("texto_encerrado")
+
+    campos_alterados: Dict[str, Any] = {}
+    override_cols: Dict[str, Any] = {}
+
+    if payload.get("idTecnico") is not None:
+        id_tec_in = safe_int(payload.get("idTecnico"))
+        if not id_tec_in or id_tec_in <= 0:
+            raise HTTPException(status_code=400, detail="Identificador de técnico inválido.")
+        cur.execute(
+            """
+            SELECT id_colaborador, nome_completo
+            FROM public.tb_colaborador
+            WHERE id_colaborador = %s
+            LIMIT 1;
+            """,
+            (id_tec_in,),
+        )
+        tec_row = cur.fetchone()
+        if not tec_row:
+            raise HTTPException(status_code=404, detail=f"Técnico {id_tec_in} não encontrado.")
+        novo_id_tec = int(tec_row["id_colaborador"])
+        novo_tec_nome = (tec_row["nome_completo"] or "").strip().upper()
+        override_cols["id_tecnico"] = novo_id_tec
+        override_cols["tecnico_nome"] = novo_tec_nome
+        campos_alterados["tecnico"] = {
+            "antes": dados_anteriores["tecnicoNome"],
+            "depois": novo_tec_nome,
+        }
+    elif payload.get("tecnicoNome") is not None and str(payload.get("tecnicoNome")).strip():
+        tn_clean = str(payload.get("tecnicoNome")).strip().upper()
+        if tn_clean in VALORES_NAO_DEFINIDOS_AUDITORIA:
+            raise HTTPException(status_code=400, detail="Informe um nome de técnico válido.")
+        novo_tec_nome = tn_clean
+        override_cols["tecnico_nome"] = novo_tec_nome
+        campos_alterados["tecnicoNome"] = {
+            "antes": dados_anteriores["tecnicoNome"],
+            "depois": novo_tec_nome,
+        }
+
+    if payload.get("ctCodigo") is not None and str(payload.get("ctCodigo")).strip():
+        ct_clean = str(payload.get("ctCodigo")).strip()
+        cur.execute(
+            """
+            SELECT ct_codigo, nome_atp, uf
+            FROM public.tb_base_atp
+            WHERE ct_codigo = %s
+            LIMIT 1;
+            """,
+            (ct_clean,),
+        )
+        base_row = cur.fetchone()
+        if not base_row:
+            raise HTTPException(status_code=400, detail=f"Base ATP '{ct_clean}' não cadastrada.")
+        novo_ct = str(base_row["ct_codigo"]).strip()
+        override_cols["assistencia_centro_trabalho"] = novo_ct
+        campos_alterados["ctCodigo"] = {"antes": dados_anteriores["ctCodigo"], "depois": novo_ct}
+        if not payload.get("assistenciaNome") and base_row.get("nome_atp"):
+            novo_assist_nome = str(base_row["nome_atp"]).strip()
+            override_cols["assistencia_nome"] = novo_assist_nome
+
+    if payload.get("assistenciaNome") is not None and str(payload.get("assistenciaNome")).strip():
+        novo_assist_nome = str(payload.get("assistenciaNome")).strip()
+        override_cols["assistencia_nome"] = novo_assist_nome
+        campos_alterados["assistenciaNome"] = {
+            "antes": dados_anteriores["assistenciaNome"],
+            "depois": novo_assist_nome,
+        }
+
+    if payload.get("equipamento") is not None and str(payload.get("equipamento")).strip():
+        novo_equip = str(payload.get("equipamento")).strip().upper()
+        override_cols["equipamento"] = novo_equip
+        campos_alterados["equipamento"] = {"antes": dados_anteriores["equipamento"], "depois": novo_equip}
+
+    if payload.get("projeto") is not None and str(payload.get("projeto")).strip():
+        novo_projeto = str(payload.get("projeto")).strip().upper()
+        override_cols["projeto"] = novo_projeto
+        campos_alterados["projeto"] = {"antes": dados_anteriores["projeto"], "depois": novo_projeto}
+
+    if payload.get("slaStatus") is not None and str(payload.get("slaStatus")).strip():
+        sla_clean = str(payload.get("slaStatus")).strip().upper()
+        if sla_clean not in ("DENTRO", "FORA"):
+            raise HTTPException(status_code=400, detail="Status SLA deve ser DENTRO ou FORA.")
+        novo_sla = sla_clean
+        override_cols["sla_status"] = novo_sla
+        campos_alterados["slaStatus"] = {"antes": dados_anteriores["slaStatus"], "depois": novo_sla}
+
+    if payload.get("classificaChamado") is not None and str(payload.get("classificaChamado")).strip():
+        novo_classif = str(payload.get("classificaChamado")).strip().upper()
+        override_cols["classifica_chamado"] = novo_classif
+        campos_alterados["classificaChamado"] = {
+            "antes": dados_anteriores["classificaChamado"],
+            "depois": novo_classif,
+        }
+
+    if payload.get("uf") is not None and str(payload.get("uf")).strip():
+        novo_uf = str(payload.get("uf")).strip().upper()[:20]
+        override_cols["detentor_uf"] = novo_uf
+        campos_alterados["uf"] = {"antes": dados_anteriores["uf"], "depois": novo_uf}
+
+    if payload.get("cidade") is not None and str(payload.get("cidade")).strip():
+        novo_cidade = str(payload.get("cidade")).strip().upper()[:150]
+        override_cols["detentor_cidade"] = novo_cidade
+        campos_alterados["cidade"] = {"antes": dados_anteriores["cidade"], "depois": novo_cidade}
+
+    if payload.get("textoEncerrado") is not None and str(payload.get("textoEncerrado")).strip():
+        novo_texto = str(payload.get("textoEncerrado")).strip()
+        override_cols["texto_encerrado"] = novo_texto
+        campos_alterados["textoEncerramento"] = {
+            "antes": dados_anteriores["textoEncerramento"],
+            "depois": novo_texto,
+        }
+
+    if not override_cols:
+        raise HTTPException(status_code=400, detail="Nenhum campo válido foi informado para atualização.")
+
+    novo_is_urna = (
+        "URNA" in str(novo_equip or "").upper()
+        or str(novo_projeto or "").strip().upper() in ("H3-02956", "H3-03509")
+    )
+
+    dados_novos = {
+        "idTecnico": novo_id_tec,
+        "tecnicoNome": novo_tec_nome,
+        "ctCodigo": novo_ct,
+        "assistenciaNome": novo_assist_nome,
+        "equipamento": novo_equip,
+        "projeto": novo_projeto,
+        "slaStatus": novo_sla,
+        "classificaChamado": novo_classif,
+        "uf": novo_uf,
+        "cidade": novo_cidade,
+        "textoEncerramento": novo_texto,
+    }
+
+    cur.execute(
+        """
+        INSERT INTO public.tb_chamado_correcao_manual (
+            chamado, id_tecnico, tecnico_nome, assistencia_centro_trabalho,
+            assistencia_nome, equipamento, projeto, sla_status, classifica_chamado,
+            detentor_uf, detentor_cidade, texto_encerrado, desconsiderar_auditoria,
+            campos_alterados, motivo_ajuste, ajustado_por_id, ajustado_por_nome,
+            ajustado_por_matricula, ajustado_em
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, %s::jsonb, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+        ON CONFLICT (chamado) DO UPDATE SET
+            id_tecnico = COALESCE(EXCLUDED.id_tecnico, public.tb_chamado_correcao_manual.id_tecnico),
+            tecnico_nome = COALESCE(EXCLUDED.tecnico_nome, public.tb_chamado_correcao_manual.tecnico_nome),
+            assistencia_centro_trabalho = COALESCE(EXCLUDED.assistencia_centro_trabalho, public.tb_chamado_correcao_manual.assistencia_centro_trabalho),
+            assistencia_nome = COALESCE(EXCLUDED.assistencia_nome, public.tb_chamado_correcao_manual.assistencia_nome),
+            equipamento = COALESCE(EXCLUDED.equipamento, public.tb_chamado_correcao_manual.equipamento),
+            projeto = COALESCE(EXCLUDED.projeto, public.tb_chamado_correcao_manual.projeto),
+            sla_status = COALESCE(EXCLUDED.sla_status, public.tb_chamado_correcao_manual.sla_status),
+            classifica_chamado = COALESCE(EXCLUDED.classifica_chamado, public.tb_chamado_correcao_manual.classifica_chamado),
+            detentor_uf = COALESCE(EXCLUDED.detentor_uf, public.tb_chamado_correcao_manual.detentor_uf),
+            detentor_cidade = COALESCE(EXCLUDED.detentor_cidade, public.tb_chamado_correcao_manual.detentor_cidade),
+            texto_encerrado = COALESCE(EXCLUDED.texto_encerrado, public.tb_chamado_correcao_manual.texto_encerrado),
+            desconsiderar_auditoria = FALSE,
+            campos_alterados = COALESCE(public.tb_chamado_correcao_manual.campos_alterados, '{}'::jsonb) || EXCLUDED.campos_alterados,
+            motivo_ajuste = COALESCE(EXCLUDED.motivo_ajuste, public.tb_chamado_correcao_manual.motivo_ajuste),
+            ajustado_por_id = EXCLUDED.ajustado_por_id,
+            ajustado_por_nome = EXCLUDED.ajustado_por_nome,
+            ajustado_por_matricula = EXCLUDED.ajustado_por_matricula,
+            ajustado_em = CURRENT_TIMESTAMP;
+        """,
+        (
+            chamado_num,
+            override_cols.get("id_tecnico"),
+            override_cols.get("tecnico_nome"),
+            override_cols.get("assistencia_centro_trabalho"),
+            override_cols.get("assistencia_nome"),
+            override_cols.get("equipamento"),
+            override_cols.get("projeto"),
+            override_cols.get("sla_status"),
+            override_cols.get("classifica_chamado"),
+            override_cols.get("detentor_uf"),
+            override_cols.get("detentor_cidade"),
+            override_cols.get("texto_encerrado"),
+            json.dumps(campos_alterados, default=str),
+            motivo_ajuste,
+            usuario_id,
+            usuario_nome,
+            usuario_matricula,
+        ),
+    )
+
+    cur.execute(
+        """
+        UPDATE public.tb_chamado
+        SET id_tecnico = %s,
+            tecnico_nome = %s,
+            assistencia_centro_trabalho = %s,
+            assistencia_nome = %s,
+            equipamento = %s,
+            projeto = %s,
+            sla_status = %s,
+            classifica_chamado = %s,
+            detentor_uf = %s,
+            detentor_cidade = %s,
+            texto_encerrado = %s,
+            is_urna = %s
+        WHERE chamado = %s;
+        """,
+        (
+            novo_id_tec,
+            novo_tec_nome,
+            novo_ct,
+            novo_assist_nome,
+            novo_equip,
+            novo_projeto,
+            novo_sla,
+            novo_classif,
+            novo_uf,
+            novo_cidade,
+            novo_texto,
+            novo_is_urna,
+            chamado_num,
+        ),
+    )
+
+    cur.execute(
+        """
+        UPDATE public.chamados
+        SET tecnico_nome = COALESCE(%s, tecnico_nome),
+            assistencia_centro_trabalho = COALESCE(%s, assistencia_centro_trabalho),
+            assistencia_razao_social = COALESCE(%s, assistencia_razao_social),
+            tipo_equipamento = COALESCE(%s, tipo_equipamento),
+            projeto = COALESCE(%s, projeto),
+            sla_status = COALESCE(%s, sla_status),
+            classifica_chamado = COALESCE(%s, classifica_chamado),
+            detentor_uf = COALESCE(%s, detentor_uf),
+            detentor_cidade = COALESCE(%s, detentor_cidade),
+            texto_encerrado = COALESCE(%s, texto_encerrado)
+        WHERE chamado = %s;
+        """,
+        (
+            novo_tec_nome,
+            novo_ct,
+            novo_assist_nome,
+            novo_equip,
+            novo_projeto,
+            novo_sla,
+            novo_classif,
+            novo_uf,
+            novo_cidade,
+            novo_texto,
+            str(chamado_num),
+        ),
+    )
+
+    cur.execute(
+        """
+        UPDATE public.chamados_sla
+        SET tecnico_nome = COALESCE(%s, tecnico_nome),
+            ct_codigo = COALESCE(%s, ct_codigo),
+            atp_nome = COALESCE(%s, atp_nome),
+            equipamento = COALESCE(%s, equipamento),
+            projeto = COALESCE(%s, projeto),
+            sla_status = COALESCE(%s, sla_status),
+            classifica_chamado = COALESCE(%s, classifica_chamado),
+            texto_encerrado = COALESCE(%s, texto_encerrado)
+        WHERE chamado = %s;
+        """,
+        (
+            novo_tec_nome,
+            novo_ct,
+            novo_assist_nome,
+            novo_equip,
+            novo_projeto,
+            novo_sla,
+            novo_classif,
+            novo_texto,
+            str(chamado_num),
+        ),
+    )
+
+    cur.execute(
+        """
+        UPDATE public.tb_encerrados_rrc
+        SET tecnico_nome = COALESCE(%s, tecnico_nome),
+            assistencia_codigo = COALESCE(%s, assistencia_codigo),
+            assistencia_nome = COALESCE(%s, assistencia_nome),
+            equipamento = COALESCE(%s, equipamento),
+            projeto = COALESCE(%s, projeto),
+            texto_encerrado = COALESCE(%s, texto_encerrado)
+        WHERE chamado = %s;
+        """,
+        (
+            novo_tec_nome,
+            novo_ct,
+            novo_assist_nome,
+            novo_equip,
+            novo_projeto,
+            novo_texto,
+            str(chamado_num),
+        ),
+    )
+
+    cur.execute(
+        """
+        INSERT INTO public.tb_chamado_correcao_log (
+            chamado, acao, dados_anteriores, dados_novos, motivo,
+            usuario_id, usuario_nome, usuario_matricula
+        )
+        VALUES (%s, 'AJUSTE_MANUAL', %s::jsonb, %s::jsonb, %s, %s, %s, %s);
+        """,
+        (
+            chamado_num,
+            json.dumps(dados_anteriores, default=str),
+            json.dumps(dados_novos, default=str),
+            motivo_ajuste,
+            usuario_id,
+            usuario_nome,
+            usuario_matricula,
+        ),
+    )
+
+    return {
+        "status": "ok",
+        "acao": "atualizado",
+        "chamado": str(chamado_num),
+        "camposAlterados": list(campos_alterados.keys()),
+        "dadosAtualizados": dados_novos,
+    }
 
 
 

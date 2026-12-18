@@ -12,8 +12,7 @@ import {
   Filter, 
   Clock,
   Wrench,
-  FileText,
-  AlertTriangle
+  FileText
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
@@ -34,6 +33,28 @@ export interface PecaAplicadaDTO {
   assistenciaCidade: string;
   ocorrenciaChamado: string;
   textoEncerrado: string;
+}
+
+export interface PecaConsolidadaItem {
+  key: string;
+  nomePeca: string;
+  codSolicDesc?: string;
+  grupoMercadoriaDesc?: string;
+  categoria: string;
+  acao: string;
+  quantidade: number;
+}
+
+export interface ChamadoPecaAgrupado {
+  chamado: string;
+  ft: string;
+  tecnicoNome: string;
+  tipoEquipamento: string;
+  projeto: string;
+  assistenciaCidade: string;
+  textoEncerrado: string;
+  totalPecas: number;
+  pecas: PecaConsolidadaItem[];
 }
 
 interface ModalChamadosPecasProps {
@@ -234,14 +255,6 @@ export default function ModalChamadosPecas({
     return new Set(pecas.map(p => p.chamado)).size;
   }, [pecas]);
 
-  // Total de eventos de RMDF (defeito de fabricação)
-  const totalRmdf = useMemo(() => {
-    return pecas.filter(p => {
-      const acao = (p.acao || '').toUpperCase();
-      return acao.includes('RMDF') || acao.includes('A028') || acao.includes('A027');
-    }).length;
-  }, [pecas]);
-
   // Filtragem
   const filteredPecas = useMemo(() => {
     return pecas.filter(item => {
@@ -262,6 +275,55 @@ export default function ModalChamadosPecas({
       return categorizarPeca(item) === categoriaFiltro;
     });
   }, [pecas, searchTerm, categoriaFiltro]);
+
+  // Agrupa as peças por chamado único consolidando peças iguais com quantidade aplicada
+  const groupedChamados = useMemo<ChamadoPecaAgrupado[]>(() => {
+    const mapa = new Map<string, ChamadoPecaAgrupado & { pecasMap: Map<string, PecaConsolidadaItem> }>();
+
+    filteredPecas.forEach((item) => {
+      const chamadoKey = item.chamado || 'SEM_CHAMADO';
+      const nomePeca = (item.codAplicDesc || item.codSolicDesc || 'Peça aplicada não especificada').trim();
+      const acao = (item.acao || '').trim();
+      const pecaKey = `${nomePeca.toUpperCase()}__${acao.toUpperCase()}`;
+
+      let grupo = mapa.get(chamadoKey);
+      if (!grupo) {
+        grupo = {
+          chamado: chamadoKey,
+          ft: item.ft,
+          tecnicoNome: item.tecnicoNome,
+          tipoEquipamento: item.tipoEquipamento,
+          projeto: item.projeto,
+          assistenciaCidade: item.assistenciaCidade,
+          textoEncerrado: item.textoEncerrado,
+          totalPecas: 0,
+          pecas: [],
+          pecasMap: new Map<string, PecaConsolidadaItem>(),
+        };
+        mapa.set(chamadoKey, grupo);
+      }
+
+      grupo.totalPecas += 1;
+      const existente = grupo.pecasMap.get(pecaKey);
+      if (existente) {
+        existente.quantidade += 1;
+      } else {
+        const novoItem: PecaConsolidadaItem = {
+          key: pecaKey,
+          nomePeca,
+          codSolicDesc: item.codSolicDesc,
+          grupoMercadoriaDesc: item.grupoMercadoriaDesc,
+          categoria: categorizarPeca(item),
+          acao,
+          quantidade: 1,
+        };
+        grupo.pecasMap.set(pecaKey, novoItem);
+        grupo.pecas.push(novoItem);
+      }
+    });
+
+    return Array.from(mapa.values()).map(({ pecasMap: _pm, ...rest }) => rest);
+  }, [filteredPecas]);
 
   if (!isOpen) return null;
 
@@ -311,12 +373,6 @@ export default function ModalChamadosPecas({
               <strong>Peças Elegíveis On-Site:</strong> Exibindo exclusivamente chamados de Atendimento On-Site com aplicação de <strong>Placa Mãe</strong>, <strong>SSD</strong>, <strong>HD/HDD</strong> e <strong>Tela LCD</strong> (meta: ≤ 25.0%).
             </span>
           </div>
-          {totalRmdf > 0 && (
-            <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-400 font-bold text-[11px]">
-              <AlertTriangle size={12} className="shrink-0" />
-              <span>{totalRmdf} evento{totalRmdf > 1 ? 's' : ''} RMDF identificado{totalRmdf > 1 ? 's' : ''} (não penalizam a meta)</span>
-            </div>
-          )}
         </div>
 
         {/* CARDS DE RESUMO KPI */}
@@ -338,7 +394,7 @@ export default function ModalChamadosPecas({
                 {pecas.length}
               </span>
               <span className="text-[10px] text-light-text-muted dark:text-text-muted font-semibold">
-                {totalRmdf > 0 ? `(${pecas.length - totalRmdf} efetivas + ${totalRmdf} RMDF)` : 'peças aplicadas'}
+                peças aplicadas
               </span>
             </div>
           </div>
@@ -441,7 +497,7 @@ export default function ModalChamadosPecas({
               <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary mb-3"></div>
               <p className="text-sm font-medium">Carregando peças aplicadas...</p>
             </div>
-          ) : filteredPecas.length === 0 ? (
+          ) : groupedChamados.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center">
               <div className="w-16 h-16 rounded-full bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 mb-4">
                 <CheckCircle2 size={36} />
@@ -454,20 +510,16 @@ export default function ModalChamadosPecas({
               </p>
             </div>
           ) : (
-            filteredPecas.map((item, idx) => {
-              const acaoUpper = (item.acao || '').toUpperCase();
-              const isRmdf = acaoUpper.includes('RMDF') || acaoUpper.includes('A028') || acaoUpper.includes('A027');
+            groupedChamados.map((item) => {
+              const gruposUnicos = Array.from(new Set(item.pecas.map(p => p.grupoMercadoriaDesc).filter(Boolean)));
+              const acoesUnicas = Array.from(new Set(item.pecas.map(p => p.acao).filter(Boolean)));
 
               return (
                 <div 
-                  key={`${item.chamado}-${item.codAplicDesc || 'peca'}-${item.acao || 'acao'}-${item.ft || idx}`}
-                  className={`bg-light-surface dark:bg-surface-elevated/50 border ${
-                    isRmdf 
-                      ? 'border-amber-500/50 dark:border-amber-500/40 bg-amber-500/[0.02]' 
-                      : 'border-light-borderStrong/70 dark:border-border/70 hover:border-light-borderStrong dark:hover:border-border'
-                  } rounded-xl p-4 sm:p-5 transition-all shadow-xs flex flex-col gap-3 group`}
+                  key={item.chamado}
+                  className="bg-light-surface dark:bg-surface-elevated/50 border border-light-borderStrong/70 dark:border-border/70 hover:border-light-borderStrong dark:hover:border-border rounded-xl p-4 sm:p-5 transition-all shadow-xs flex flex-col gap-3 group"
                 >
-                  {/* CABEÇALHO DO ITEM: OS, DATA, AÇÃO E GRUPO */}
+                  {/* CABEÇALHO DO ITEM: OS, DATA, QTD PEÇAS E GRUPO */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-light-borderStrong/40 dark:border-border/50 pb-3">
                     <div className="flex items-center gap-2 flex-wrap">
                       <div className="flex items-center gap-1.5 bg-light-border/40 dark:bg-input-bg px-3 py-1 rounded-lg border border-light-borderStrong/60 dark:border-border/60">
@@ -482,22 +534,18 @@ export default function ModalChamadosPecas({
                     </div>
 
                     <div className="flex items-center gap-2 flex-wrap">
-                      {item.grupoMercadoriaDesc && (
-                        <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-light-border/40 text-light-text-secondary border border-light-borderStrong/60 dark:bg-surface-elevated dark:text-text-muted dark:border-border/60">
-                          {item.grupoMercadoriaDesc}
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25">
+                        {item.totalPecas} {item.totalPecas === 1 ? 'peça aplicada' : 'peças aplicadas'}
+                      </span>
+                      {gruposUnicos.map((grp) => (
+                        <span key={grp} className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-light-border/40 text-light-text-secondary border border-light-borderStrong/60 dark:bg-surface-elevated dark:text-text-muted dark:border-border/60">
+                          {grp}
                         </span>
-                      )}
-                      {item.acao && (
-                        isRmdf ? (
-                          <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 flex items-center gap-1">
-                            <AlertTriangle size={11} className="shrink-0" />
-                            {item.acao} • RMDF (Defeito de Fabricação)
-                          </span>
-                        ) : (
-                          <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                            {item.acao}
-                          </span>
-                        )
+                      ))}
+                      {acoesUnicas.length === 1 && (
+                        <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                          {acoesUnicas[0]}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -505,38 +553,57 @@ export default function ModalChamadosPecas({
                   {/* GRID DE INFORMAÇÕES DETALHADAS */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                     
-                    {/* COLUNA 1: PEÇAS (APLICADA vs SOLICITADA) */}
+                    {/* COLUNA 1: PEÇAS APLICADAS COM QUANTIDADE */}
                     <div className="bg-light-background/60 dark:bg-input-bg p-3.5 rounded-xl border border-light-borderStrong/60 dark:border-border/50 space-y-2.5 flex flex-col justify-between">
                       <div className="space-y-2.5">
                         <div className="flex items-center justify-between text-[11px] text-light-text-muted dark:text-text-muted border-b border-light-borderStrong/40 dark:border-border/40 pb-2">
                           <span className="flex items-center gap-1 font-bold text-light-text-main dark:text-text-main">
                             <Cpu size={13} className="text-primary" />
-                            Peça Aplicada em Campo
+                            Peças Aplicadas em Campo
                           </span>
+                          <span className="text-[10px] font-semibold">Qtd aplicada</span>
                         </div>
 
-                        <div>
-                          <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Peça Aplicada:</span>
-                          <strong className="text-primary-dark dark:text-primary-light font-bold text-xs block mt-1">
-                            {item.codAplicDesc || 'Peça aplicada não especificada'}
-                          </strong>
-                          {isRmdf && (
-                            <div className="mt-2 text-[11px] font-medium text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2 flex items-center gap-1.5">
-                              <AlertTriangle size={13} className="shrink-0 text-amber-600 dark:text-amber-400" />
-                              <span>Peça com defeito de fabricação (RMDF) substituída no mesmo chamado. Não penaliza o cálculo de consumo.</span>
+                        <div className="space-y-2">
+                          {item.pecas.map((peca) => (
+                            <div
+                              key={peca.key}
+                              className="p-2.5 rounded-lg bg-light-surface/70 dark:bg-surface-elevated/40 border border-light-borderStrong/50 dark:border-border/50 space-y-1.5"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <strong className="text-primary-dark dark:text-primary-light font-bold text-xs leading-snug">
+                                  {peca.nomePeca}
+                                </strong>
+                                <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-black font-mono bg-primary/15 text-primary border border-primary/25">
+                                  {peca.quantidade}x {peca.quantidade === 1 ? 'aplicada' : 'aplicadas'}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 flex-wrap text-[10px] text-light-text-muted dark:text-text-muted">
+                                {peca.acao && (
+                                  <span className="px-2 py-0.5 rounded bg-light-border/40 dark:bg-background/60 font-semibold">
+                                    {peca.acao}
+                                  </span>
+                                )}
+                                {peca.grupoMercadoriaDesc && (
+                                  <span className="px-2 py-0.5 rounded bg-light-border/30 dark:bg-background/40">
+                                    {peca.grupoMercadoriaDesc}
+                                  </span>
+                                )}
+                              </div>
+
+                              {peca.codSolicDesc && peca.codSolicDesc !== peca.nomePeca && (
+                                <div className="pt-1 border-t border-light-borderStrong/30 dark:border-border/30">
+                                  <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Solicitada Originalmente</span>
+                                  <span className="text-light-text-secondary dark:text-text-muted font-medium flex items-center gap-1 mt-0.5">
+                                    <Package size={11} className="text-light-text-muted dark:text-text-muted shrink-0" />
+                                    <span className="truncate">{peca.codSolicDesc}</span>
+                                  </span>
+                                </div>
+                              )}
                             </div>
-                          )}
+                          ))}
                         </div>
-
-                        {item.codSolicDesc && item.codSolicDesc !== item.codAplicDesc && (
-                          <div className="pt-2 border-t border-light-borderStrong/40 dark:border-border/40">
-                            <span className="text-light-text-muted dark:text-text-muted font-medium block text-[10px] uppercase">Peça Solicitada Originalmente</span>
-                            <span className="text-light-text-secondary dark:text-text-muted font-medium flex items-center gap-1 mt-0.5">
-                              <Package size={12} className="text-light-text-muted dark:text-text-muted shrink-0" />
-                              <span className="truncate">{item.codSolicDesc}</span>
-                            </span>
-                          </div>
-                        )}
                       </div>
 
                       {/* TÉCNICO EXECUTOR */}
@@ -618,7 +685,7 @@ export default function ModalChamadosPecas({
         {/* FOOTER DO MODAL */}
         <div className="p-4 bg-light-background/60 dark:bg-input-bg/60 border-t border-light-border dark:border-border flex items-center justify-between text-xs text-light-text-muted dark:text-text-muted">
           <span>
-            Mostrando <strong className="text-light-text-main dark:text-text-main">{filteredPecas.length}</strong> de <strong className="text-light-text-main dark:text-text-main">{pecas.length}</strong> peças aplicadas
+            Mostrando <strong className="text-light-text-main dark:text-text-main">{groupedChamados.length}</strong> chamados (<strong className="text-light-text-main dark:text-text-main">{filteredPecas.length}</strong> de <strong className="text-light-text-main dark:text-text-main">{pecas.length}</strong> peças aplicadas)
           </span>
           <button
             onClick={onClose}

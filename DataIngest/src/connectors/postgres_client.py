@@ -48,6 +48,16 @@ class PostgreSQLClient:
                 cur.execute(query)
                 conn.commit()
 
+    def delete_pecas_by_chamados(self, chamados: list) -> None:
+        """Remove registros anteriores de pecas para os chamados informados (espelho 1:1 do Databricks)."""
+        clean = [str(c).strip() for c in chamados if c is not None and str(c).strip()]
+        if not clean:
+            return
+        with self._get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(f"DELETE FROM {self.schema}.pecas WHERE chamado = ANY(%s);", (clean,))
+                conn.commit()
+
     def write_polars_df(
         self, 
         df: pl.DataFrame, 

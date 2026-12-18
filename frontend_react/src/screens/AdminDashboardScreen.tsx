@@ -213,32 +213,42 @@ export default function AdminDashboardScreen() {
   }, [supervisorEfetivo, listaSupervisores]);
 
   // Busca resumo de chamados sem técnico exclusivamente para escopo global (Moderação / Gerência)
-  useEffect(() => {
+  const fetchSemTecnicoResumo = useCallback(async () => {
     if (!hasGlobalScope) {
       setSemTecnicoResumo(null);
       return;
     }
-    let mounted = true;
-    const fetchSemTecnicoResumo = async () => {
-      try {
-        const params: Record<string, any> = {};
-        if (supervisorEfetivoId !== 'all') {
-          params.idSupervisor = supervisorEfetivoId;
-        }
-        const resp = await api.get('/dashboard/chamados-sem-tecnico', { params });
-        if (mounted && resp.data) {
-          setSemTecnicoResumo({
-            totalGeral: resp.data.totalGeral || 0,
-            regioesQtd: resp.data.regioes?.length || 0
-          });
-        }
-      } catch (err) {
-        console.error('Erro ao buscar resumo de chamados sem técnico:', err);
+    try {
+      const params: Record<string, any> = { resumoOnly: true };
+      if (selectedCampanha?.idCampanha) {
+        params.campanhaId = selectedCampanha.idCampanha;
       }
-    };
+      if (selectedMonth && selectedMonth !== 'Campanha Inteira' && selectedMonth !== 'Média Final') {
+        params.mesAno = selectedMonth;
+      }
+      if (supervisorEfetivoId !== 'all') {
+        params.idSupervisor = supervisorEfetivoId;
+      }
+      const resp = await api.get('/dashboard/chamados-sem-tecnico', { params });
+      if (resp.data) {
+        setSemTecnicoResumo({
+          totalGeral: resp.data.totalGeral || 0,
+          regioesQtd: resp.data.regioes?.length || 0
+        });
+      }
+    } catch (err) {
+      console.error('Erro ao buscar resumo de chamados sem técnico:', err);
+    }
+  }, [hasGlobalScope, supervisorEfetivoId, selectedCampanha?.idCampanha, selectedMonth]);
+
+  useEffect(() => {
     fetchSemTecnicoResumo();
-    return () => { mounted = false; };
-  }, [hasGlobalScope, supervisorEfetivoId]);
+  }, [fetchSemTecnicoResumo]);
+
+  const handleChamadoSemTecnicoAtualizado = useCallback(() => {
+    fetchSemTecnicoResumo();
+    fetchData();
+  }, [fetchSemTecnicoResumo, fetchData]);
 
   // 2. Lógica de Equipes (Base ATP)
   const equipesDisponiveis = useMemo(() => {
@@ -607,7 +617,11 @@ export default function AdminDashboardScreen() {
         <ModalChamadosSemTecnico
           isOpen={isModalSemTecnicoOpen}
           onClose={() => setIsModalSemTecnicoOpen(false)}
+          selectedMonth={selectedMonth}
+          campanhaId={selectedCampanha?.idCampanha}
           idSupervisor={supervisorEfetivoId !== 'all' ? Number(supervisorEfetivoId) : undefined}
+          isReadOnly={!isModerador}
+          onChamadoAtualizado={handleChamadoSemTecnicoAtualizado}
         />
       </>
     );
@@ -1081,7 +1095,11 @@ export default function AdminDashboardScreen() {
         <ModalChamadosSemTecnico
           isOpen={isModalSemTecnicoOpen}
           onClose={() => setIsModalSemTecnicoOpen(false)}
+          selectedMonth={selectedMonth}
+          campanhaId={selectedCampanha?.idCampanha}
           idSupervisor={supervisorEfetivoId !== 'all' ? supervisorEfetivoId : undefined}
+          isReadOnly={!isModerador}
+          onChamadoAtualizado={handleChamadoSemTecnicoAtualizado}
         />
       )}
     </div>

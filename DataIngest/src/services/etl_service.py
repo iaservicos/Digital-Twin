@@ -81,11 +81,29 @@ class ETLService:
 
         total_rows = 0
         total_batches = 0
+        cleared_pecas_chamados: set = set()
 
         try:
             for arrow_batch in self.databricks.fetch_arrow_batches(query):
                 total_batches += 1
                 df = pl.from_arrow(arrow_batch)
+
+                # Espelho 1:1 em pecas: limpa resíduos antigos de ft alterado na 1ª aparição do chamado neste pipeline
+                if (
+                    target_table == "pecas"
+                    and not df.is_empty()
+                    and "chamado" in df.columns
+                    and hasattr(self.postgres, "delete_pecas_by_chamados")
+                ):
+                    batch_chamados = {
+                        str(c).strip()
+                        for c in df["chamado"].drop_nulls().to_list()
+                        if str(c).strip()
+                    }
+                    to_clear = sorted(batch_chamados - cleared_pecas_chamados)
+                    if to_clear:
+                        self.postgres.delete_pecas_by_chamados(to_clear)
+                        cleared_pecas_chamados.update(to_clear)
 
                 rows_inserted = self.postgres.write_polars_df(
                     df=df,
@@ -448,6 +466,8 @@ class ETLService:
                 # 2. Inserir e atualizar chamados válidos
                 cur.execute(query_sync)
                 affected = cur.rowcount
+                # 3. Preservar ajustes manuais e expurgos feitos pela Moderação
+                self._reaplicar_correcoes_manuais_chamados(cur)
             conn.commit()
         logger.info(f"Sincronização de tb_chamado concluída: {affected} registros atualizados.")
         return affected
@@ -534,9 +554,89 @@ class ETLService:
                 """)
                 cur.execute(query_sync)
                 affected = cur.rowcount
+                self._reaplicar_correcoes_manuais_chamados(cur)
             conn.commit()
         logger.info(f"Sincronização de tb_encerrados_rrc concluída: {affected} registros atualizados.")
         return affected
+
+    def _reaplicar_correcoes_manuais_chamados(self, cur) -> None:
+        """Reaplica ajustes manuais e expurgos da Moderação após sincronizações do Databricks."""
+        cur.execute("SELECT to_regclass('public.tb_chamado_correcao_manual');")
+        row_tbl = cur.fetchone()
+        exists = bool(row_tbl and (row_tbl[0] if not isinstance(row_tbl, dict) else next(iter(row_tbl.values()))))
+        if not exists:
+            return
+
+        cur.execute("""
+            DELETE FROM public.tb_chamado tc
+            USING public.tb_chamado_correcao_manual m
+            WHERE tc.chamado = m.chamado
+              AND COALESCE(m.desconsiderar_auditoria, FALSE) = TRUE;
+        """)
+        cur.execute("""
+            DELETE FROM public.tb_encerrados_rrc e
+            USING public.tb_chamado_correcao_manual m
+            WHERE e.chamado = m.chamado::text
+              AND COALESCE(m.desconsiderar_auditoria, FALSE) = TRUE;
+        """)
+        cur.execute("""
+            DELETE FROM public.chamados_sla cs
+            USING public.tb_chamado_correcao_manual m
+            WHERE cs.chamado = m.chamado::text
+              AND COALESCE(m.desconsiderar_auditoria, FALSE) = TRUE;
+        """)
+
+        cur.execute("""
+            UPDATE public.tb_chamado tc
+            SET id_tecnico = COALESCE(m.id_tecnico, tc.id_tecnico),
+                tecnico_nome = COALESCE(NULLIF(TRIM(m.tecnico_nome), ''), tc.tecnico_nome),
+                assistencia_centro_trabalho = COALESCE(NULLIF(TRIM(m.assistencia_centro_trabalho), ''), tc.assistencia_centro_trabalho),
+                assistencia_nome = COALESCE(NULLIF(TRIM(m.assistencia_nome), ''), tc.assistencia_nome),
+                equipamento = COALESCE(NULLIF(TRIM(m.equipamento), ''), tc.equipamento),
+                projeto = COALESCE(NULLIF(TRIM(m.projeto), ''), tc.projeto),
+                sla_status = COALESCE(NULLIF(TRIM(m.sla_status), ''), tc.sla_status),
+                classifica_chamado = COALESCE(NULLIF(TRIM(m.classifica_chamado), ''), tc.classifica_chamado),
+                detentor_uf = COALESCE(NULLIF(TRIM(m.detentor_uf), ''), tc.detentor_uf),
+                detentor_cidade = COALESCE(NULLIF(TRIM(m.detentor_cidade), ''), tc.detentor_cidade),
+                texto_encerrado = COALESCE(NULLIF(TRIM(m.texto_encerrado), ''), tc.texto_encerrado),
+                is_urna = (
+                    UPPER(COALESCE(NULLIF(TRIM(m.equipamento), ''), tc.equipamento, '')) LIKE '%URNA%'
+                    OR UPPER(COALESCE(NULLIF(TRIM(m.projeto), ''), tc.projeto, '')) IN ('H3-02956', 'H3-03509')
+                )
+            FROM public.tb_chamado_correcao_manual m
+            WHERE tc.chamado = m.chamado
+              AND NOT COALESCE(m.desconsiderar_auditoria, FALSE);
+        """)
+
+        cur.execute("""
+            UPDATE public.chamados ch
+            SET tecnico_nome = COALESCE(NULLIF(TRIM(m.tecnico_nome), ''), ch.tecnico_nome),
+                assistencia_centro_trabalho = COALESCE(NULLIF(TRIM(m.assistencia_centro_trabalho), ''), ch.assistencia_centro_trabalho),
+                assistencia_razao_social = COALESCE(NULLIF(TRIM(m.assistencia_nome), ''), ch.assistencia_razao_social),
+                tipo_equipamento = COALESCE(NULLIF(TRIM(m.equipamento), ''), ch.tipo_equipamento),
+                projeto = COALESCE(NULLIF(TRIM(m.projeto), ''), ch.projeto),
+                sla_status = COALESCE(NULLIF(TRIM(m.sla_status), ''), ch.sla_status),
+                classifica_chamado = COALESCE(NULLIF(TRIM(m.classifica_chamado), ''), ch.classifica_chamado),
+                detentor_uf = COALESCE(NULLIF(TRIM(m.detentor_uf), ''), ch.detentor_uf),
+                detentor_cidade = COALESCE(NULLIF(TRIM(m.detentor_cidade), ''), ch.detentor_cidade),
+                texto_encerrado = COALESCE(NULLIF(TRIM(m.texto_encerrado), ''), ch.texto_encerrado)
+            FROM public.tb_chamado_correcao_manual m
+            WHERE ch.chamado = m.chamado::text
+              AND NOT COALESCE(m.desconsiderar_auditoria, FALSE);
+        """)
+
+        cur.execute("""
+            UPDATE public.tb_encerrados_rrc e
+            SET tecnico_nome = COALESCE(NULLIF(TRIM(m.tecnico_nome), ''), e.tecnico_nome),
+                assistencia_codigo = COALESCE(NULLIF(TRIM(m.assistencia_centro_trabalho), ''), e.assistencia_codigo),
+                assistencia_nome = COALESCE(NULLIF(TRIM(m.assistencia_nome), ''), e.assistencia_nome),
+                equipamento = COALESCE(NULLIF(TRIM(m.equipamento), ''), e.equipamento),
+                projeto = COALESCE(NULLIF(TRIM(m.projeto), ''), e.projeto),
+                texto_encerrado = COALESCE(NULLIF(TRIM(m.texto_encerrado), ''), e.texto_encerrado)
+            FROM public.tb_chamado_correcao_manual m
+            WHERE e.chamado = m.chamado::text
+              AND NOT COALESCE(m.desconsiderar_auditoria, FALSE);
+        """)
 
     def recalcular_indicadores_campanha(self) -> dict:
         """

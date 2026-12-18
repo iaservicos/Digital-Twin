@@ -795,8 +795,13 @@ class CalculoPontuacaoService:
         Exclui: A009 (sem necessidade de peça) e peças fora do grupo das 5 elegíveis.
         Meta: <= 25.0% -> 13.5 pts | > 25.0% -> 0.0 pts.
         """
-        # 1. Verifica se tb_consumo_peca possui dados para o período
-        cur.execute(f"SELECT COUNT(*) AS total FROM tb_consumo_peca WHERE TO_CHAR(ft, 'YYYY-MM') = '{ano_mes_str}';")
+        # 1. Verifica se tb_consumo_peca possui dados para o período (filtro indexado em ft)
+        year_num, month_num = map(int, ano_mes_str.split("-"))
+        last_day = calendar.monthrange(year_num, month_num)[1]
+        ft_ini = f"{ano_mes_str}-01 00:00:00"
+        ft_fim = f"{ano_mes_str}-{last_day:02d} 23:59:59"
+
+        cur.execute(f"SELECT COUNT(*) AS total FROM tb_consumo_peca WHERE ft >= '{ft_ini}' AND ft <= '{ft_fim}';")
         row_pecas = cur.fetchone()
         has_tb_consumo = bool(row_pecas and row_pecas["total"] > 0)
         fonte_pecas = "PLANILHA_BI" if has_tb_consumo else "DATABRICKS_PECAS"
@@ -809,7 +814,7 @@ class CalculoPontuacaoService:
                 FROM tb_consumo_peca p
                 JOIN chamados ch ON p.chamado = ch.chamado
                 LEFT JOIN tb_chamado c ON p.chamado = c.chamado::text
-                WHERE TO_CHAR(p.ft, 'YYYY-MM') = '{ano_mes_str}'
+                WHERE p.ft >= '{ft_ini}' AND p.ft <= '{ft_fim}'
                   AND p.tecnico_nome IS NOT NULL AND TRIM(p.tecnico_nome) != ''
                   AND UPPER(COALESCE(ch.tipo, p.tipo, '')) = 'ATENDIMENTO ON SITE'
                   AND UPPER(COALESCE(ch.encdesc, '')) NOT IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
@@ -839,7 +844,23 @@ class CalculoPontuacaoService:
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORÇAMENTO%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORCAMENTO%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%RMDF%'
-                  AND UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
+                  AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%A028%'
+                  AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%A027%'
+                  AND NOT (
+                      UPPER(COALESCE(p.acao, '')) LIKE '%A008%'
+                      AND EXISTS (
+                          SELECT 1 FROM tb_consumo_peca p_dup
+                          WHERE p_dup.chamado = p.chamado
+                            AND (
+                                ((UPPER(COALESCE(p_dup.acao, '')) LIKE '%A009%' OR UPPER(COALESCE(p_dup.acao, '')) LIKE '%SEM NECESSIDADE%')
+                                 AND UPPER(TRIM(COALESCE(NULLIF(p_dup.codigo_aplicado_desc, ''), p_dup.codigo_solicitado_desc, ''))) = UPPER(TRIM(COALESCE(NULLIF(p.codigo_aplicado_desc, ''), p.codigo_solicitado_desc, ''))))
+                                OR (UPPER(COALESCE(p_dup.acao, '')) LIKE '%A011%'
+                                 AND UPPER(TRIM(COALESCE(p_dup.codigo_aplicado_desc, ''))) != ''
+                                 AND UPPER(TRIM(COALESCE(p_dup.codigo_aplicado_desc, ''))) = UPPER(TRIM(COALESCE(p.codigo_aplicado_desc, ''))))
+                            )
+                      )
+                  )
+                  AND UPPER(COALESCE(p.equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'MINIPRO', 'AIO')
                   AND UPPER(COALESCE(NULLIF(TRIM(p.codigo_aplicado_desc), ''), p.codigo_solicitado_desc, '')) !~ '{self.REGEX_PECAS_ESTRUTURAIS_NAO_ELEGIVEIS}'
                   AND NOT (
                       (COALESCE(c.projeto, ch.projeto, p.projeto, '') LIKE '%3229%' OR COALESCE(c.projeto, ch.projeto, p.projeto, '') LIKE '%3665%')
@@ -888,7 +909,7 @@ class CalculoPontuacaoService:
                 FROM pecas p
                 LEFT JOIN chamados ch ON p.chamado::text = ch.chamado::text
                 LEFT JOIN tb_chamado c ON p.chamado::text = c.chamado::text
-                WHERE TO_CHAR(p.ft, 'YYYY-MM') = '{ano_mes_str}'
+                WHERE p.ft >= '{ft_ini}' AND p.ft <= '{ft_fim}'
                   AND p.tecnico_nome IS NOT NULL AND TRIM(p.tecnico_nome) != ''
                   AND (ch.chamado IS NOT NULL OR c.chamado IS NOT NULL)
                   AND UPPER(COALESCE(ch.tipo, CASE WHEN c.chamado IS NOT NULL THEN 'ATENDIMENTO ON SITE' ELSE '' END)) = 'ATENDIMENTO ON SITE'
@@ -919,7 +940,23 @@ class CalculoPontuacaoService:
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORÇAMENTO%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%ORCAMENTO%'
                   AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%RMDF%'
-                  AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP')
+                  AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%A028%'
+                  AND UPPER(COALESCE(p.acao, '')) NOT LIKE '%A027%'
+                  AND NOT (
+                      UPPER(COALESCE(p.acao, '')) LIKE '%A008%'
+                      AND EXISTS (
+                          SELECT 1 FROM pecas p_dup
+                          WHERE p_dup.chamado = p.chamado
+                            AND (
+                                ((UPPER(COALESCE(p_dup.acao, '')) LIKE '%A009%' OR UPPER(COALESCE(p_dup.acao, '')) LIKE '%SEM NECESSIDADE%')
+                                 AND UPPER(TRIM(COALESCE(NULLIF(p_dup.cod_aplic_desc, ''), p_dup.cod_solic_desc, ''))) = UPPER(TRIM(COALESCE(NULLIF(p.cod_aplic_desc, ''), p.cod_solic_desc, ''))))
+                                OR (UPPER(COALESCE(p_dup.acao, '')) LIKE '%A011%'
+                                 AND UPPER(TRIM(COALESCE(p_dup.cod_aplic_desc, ''))) != ''
+                                 AND UPPER(TRIM(COALESCE(p_dup.cod_aplic_desc, ''))) = UPPER(TRIM(COALESCE(p.cod_aplic_desc, ''))))
+                            )
+                      )
+                  )
+                  AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'MINIPRO', 'AIO')
                   AND UPPER(COALESCE(NULLIF(TRIM(p.cod_aplic_desc), ''), p.cod_solic_desc, '')) !~ '{self.REGEX_PECAS_ESTRUTURAIS_NAO_ELEGIVEIS}'
                   AND NOT (
                       (COALESCE(c.projeto, ch.projeto, '') LIKE '%3229%' OR COALESCE(c.projeto, ch.projeto, '') LIKE '%3665%')
