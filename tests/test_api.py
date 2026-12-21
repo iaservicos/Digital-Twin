@@ -17,8 +17,8 @@ from fastapi.testclient import TestClient
 # Adiciona o caminho raiz ao sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from backend_python.main import app
-from backend_python.core.security import create_access_token
+from backend.main import app
+from backend.core.security import create_access_token
 
 client = TestClient(app)
 

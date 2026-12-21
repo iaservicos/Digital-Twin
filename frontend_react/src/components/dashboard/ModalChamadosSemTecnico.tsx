@@ -1,5 +1,4 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import axios from 'axios';
 import toast from 'react-hot-toast';
 import {
   X,
@@ -19,7 +18,6 @@ import {
   Eye,
 } from 'lucide-react';
 import { api } from '../../services/api';
-import { getPythonApiUrl, getPythonHeaders } from '../../store/syncStore';
 
 export interface RegiaoSemTecnico {
   uf: string;
@@ -242,12 +240,7 @@ export const ModalChamadosSemTecnico: React.FC<ModalChamadosSemTecnicoProps> = (
   const handleRecalcularCampanha = async (silentOnUnavailable = false) => {
     setRecalculating(true);
     try {
-      const pythonUrl = getPythonApiUrl();
-      const res = await axios.post(
-        `${pythonUrl}/api/v1/calculo/campanha`,
-        {},
-        { headers: getPythonHeaders() }
-      );
+      const res = await api.post('/calculo/campanha', {});
       if (res.data?.status === 'success') {
         toast.success('Pontuação da campanha recalculada com sucesso!');
         onChamadoAtualizado?.();
@@ -255,7 +248,7 @@ export const ModalChamadosSemTecnico: React.FC<ModalChamadosSemTecnicoProps> = (
     } catch (err) {
       console.error('Erro ao recalcular campanha:', err);
       if (!silentOnUnavailable) {
-        toast.error('Ajuste salvo no banco, mas o serviço DataIngest não respondeu ao recálculo.');
+        toast.error('Ajuste salvo no banco, mas não foi possível concluir o recálculo da campanha.');
       }
     } finally {
       setRecalculating(false);
