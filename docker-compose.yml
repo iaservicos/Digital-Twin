@@ -1,9 +1,9 @@
-# Digital Twin (Brilha+) — Stack unificada local (app + api, sem DataIngest separado)
+# Digital Twin (Brilha+) — Stack UBI 9 local (idêntica à produção: UID 1001, porta 8080, /brilha-mais/)
 services:
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     container_name: digitaltwin-backend
     ports:
       - "8081:8080"
@@ -18,14 +18,10 @@ services:
   frontend:
     build:
       context: ./frontend_react
-      dockerfile: dockerfile
+      dockerfile: Dockerfile
     container_name: digitaltwin-frontend
     ports:
-      - "3001:3000"
-    env_file:
-      - .env
-    environment:
-      - BACKEND_PROXY_TARGET=http://backend:8080
+      - "3001:8080"
     depends_on:
       - backend
     networks:

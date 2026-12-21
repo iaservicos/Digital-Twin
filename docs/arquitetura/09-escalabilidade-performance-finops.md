@@ -24,7 +24,7 @@
 
 | Prática | Aplicação |
 |---|---|
-| **Tags / Labels obrigatórias (K8s)** | `Environment` (`qa`/`production`), `Team: servicos`, `Product: digitaltwin`, `CostCenter: 1145300` *(confirmar vigência do centro de custo)* |
+| **Tags / Labels obrigatórias (K8s)** | `Environment` (`qa`/`production`), `Team: servicos`, `Product: digitaltwin`, `CostCenter: 1145300` |
 | **Budget e alertas** | Definir budget mensal com FinOps após dimensionamento inicial em QA (alertas em **80%** e **100%**). |
 | **Scale-to-zero em QA** | Avaliar **KEDA** / CronJob fora do expediente comercial para reduzir ~60% do consumo em QA. |
 | **Quotas e right-sizing** | `requests`/`limits` conservadores calibrados por teste de carga (300 usuários simultâneos, meta `p95 < 500 ms`) + `ResourceQuota` no namespace. |

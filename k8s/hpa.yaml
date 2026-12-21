@@ -1,0 +1,49 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: digitaltwin-backend
+  labels:
+    app: digitaltwin-backend
+    Environment: __ENVIRONMENT__
+    Team: servicos
+    Product: digitaltwin
+    CostCenter: "__COST_CENTER__"
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: digitaltwin-backend
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: digitaltwin-frontend
+  labels:
+    app: digitaltwin-frontend
+    Environment: __ENVIRONMENT__
+    Team: servicos
+    Product: digitaltwin
+    CostCenter: "__COST_CENTER__"
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: digitaltwin-frontend
+  minReplicas: 2
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

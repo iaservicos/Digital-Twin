@@ -1,0 +1,46 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: digitaltwin-ingress
+  labels:
+    app: digitaltwin
+    Environment: __ENVIRONMENT__
+    Team: servicos
+    Product: digitaltwin
+    CostCenter: "__COST_CENTER__"
+  annotations:
+    # Desliga redirect HTTP->HTTPS no ingress interno: a borda (HAProxy / Cloudflare) já termina TLS.
+    haproxy.org/ssl-redirect: "false"
+    haproxy-ingress.github.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/proxy-body-size: "30m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+spec:
+  # Substituído pelo pipeline via INGRESS_CLASS (nginx em kube-*, haproxy em kubia-*)
+  ingressClassName: __INGRESS_CLASS__
+  rules:
+    - host: __INGRESS_HOST__
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: digitaltwin-backend
+                port:
+                  number: 80
+          - path: /health
+            pathType: Prefix
+            backend:
+              service:
+                name: digitaltwin-backend
+                port:
+                  number: 80
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: digitaltwin-frontend
+                port:
+                  number: 80

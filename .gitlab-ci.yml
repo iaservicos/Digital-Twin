@@ -1,0 +1,271 @@
+# ==============================================================================
+# PIPELINE CI/CD CORPORATIVO — DIGITAL TWIN (ser-digitaltwin / módulo Brilha+)
+# Padrão Positivo Tecnologia (gitlab-cicd-positivo + DevSeg PDOC 29012 / v1.41.1)
+#
+# Modelo TAG-DRIVEN:
+#   vX.Y.Z-qa -> lint, test, SAST, license-scan, build (sem -qa), trivy scan e deploy QA (automático)
+#   vX.Y.Z    -> verifica ancestralidade em main e promove a MESMA imagem para PRD (manual, SEM rebuild)
+#
+# Variáveis CI/CD entregues pela Infra (Primeiro Deploy):
+#   KUBE_CONFIG (base64), K8S_CLUSTER, K8S_NAMESPACE, APP_SECRETS (file-var via VaultSecrets),
+#   REGISTRY_INTERNAL, CI_DEPLOY_USER, CI_DEPLOY_PASSWORD, INGRESS_CLASS, APP_URL_INT / APP_URL_EXT,
+#   IMG_KUBE_BASE_TAG (opcional), ROLLOUT_TIMEOUT (opcional), APPLY_NETWORK_POLICY (opcional).
+# ==============================================================================
+
+stages:
+  - lint
+  - test
+  - build
+  - scan
+  - deploy
+  - logging
+
+variables:
+  DOCKER_DRIVER: overlay2
+  DOCKER_TLS_CERTDIR: ""
+  COST_CENTER: "1145300"
+  ROLLOUT_TIMEOUT: "300"
+  INGRESS_CONTROLLER_NAMESPACE: "ingress-nginx"
+  APPLY_NETWORK_POLICY: "false"
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+-qa$/
+      variables:
+        AMBIENTE: qa
+        APP_VERSION: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+      variables:
+        AMBIENTE: prd
+        APP_VERSION: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "qa" || $CI_COMMIT_BRANCH == "main"
+
+.config-connection:
+  before_script:
+    - echo "$K8S_CLUSTER" >> /etc/hosts
+    - mkdir -p ~/.kube
+    - base64 -d "$KUBE_CONFIG" > ~/.kube/config 2>/dev/null || echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+
+# --- STAGE 1: LINT ---
+lint_backend:
+  stage: lint
+  image: python:3.12-slim
+  before_script:
+    - pip install --no-cache-dir ruff==0.17.1
+  script:
+    - ruff check backend/main.py backend/core backend/connectors backend/database backend/routes/auth.py backend/routes/perfil.py backend/routes/ingest.py backend/tests/test_etapa2_seguranca.py
+  rules:
+    - if: $AMBIENTE == "prd"
+      when: never
+    - when: on_success
+
+lint_frontend:
+  stage: lint
+  image: node:20-alpine
+  before_script:
+    - cd frontend_react
+    - npm ci --prefer-offline --no-audit
+  script:
+    - npm run build
+    - grep -q '/brilha-mais/assets/' dist/index.html
+  rules:
+    - if: $AMBIENTE == "prd"
+      when: never
+    - when: on_success
+
+# --- STAGE 2: TEST, LICENSE SCAN & SAST (DevSeg 6.10.2) ---
+unit_tests:
+  stage: test
+  image: python:3.12-slim
+  variables:
+    DB_CONNECT_TIMEOUT: "2"
+    AUTH_MODE: "local"
+    DEFAULT_USER_PASSWORD: "ci-placeholder-password-not-real"
+    JWT_SECRET: "Y2ktZGlzY2FydGF2ZWwtand0LXNlY3JldC10ZXN0LTQ4LWJ5dGVzLW9ubHktMDAw"
+  before_script:
+    - pip install --no-cache-dir -r backend/requirements-dev.txt
+  script:
+    - python -m pytest backend/tests/test_etapa2_seguranca.py backend/tests/test_rone_calculo_norm.py backend/tests/test_multi_uf_atp_split.py backend/tests/test_chamados_sem_tecnico_audit.py backend/tests/test_role_gerente.py -v
+  rules:
+    - if: $AMBIENTE == "prd"
+      when: never
+    - when: on_success
+
+integration_tests:
+  stage: test
+  image: python:3.12-slim
+  services:
+    - name: postgres:15-alpine
+      alias: postgres
+  variables:
+    POSTGRES_DB: dt_test
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: ci-descartavel-only
+    DB_HOST: postgres
+    DB_PORT: "5432"
+    DB_NAME: dt_test
+    DB_USER: postgres
+    DB_PASSWORD: ci-descartavel-only
+    DB_SSLMODE: disable
+    DB_CONNECT_TIMEOUT: "10"
+  before_script:
+    - pip install --no-cache-dir -r backend/requirements-dev.txt
+  script:
+    - python -m backend.database.migrate
+    - python -m backend.database.migrate
+  rules:
+    - if: $AMBIENTE == "prd"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG =~ /-qa$/
+
+license_scan:
+  stage: test
+  image: python:3.12-slim
+  before_script:
+    - pip install --no-cache-dir -r backend/requirements.txt pip-licenses
+  script:
+    - pip-licenses --fail-on="GPL"
+  rules:
+    - if: $AMBIENTE == "prd"
+      when: never
+    - when: on_success
+
+sast:
+  stage: test
+  image: python:3.12-slim
+  script:
+    - echo "SAST (DevSeg 6.10.2) — plugar aqui a ferramenta SAST homologada pela SI (bloqueio em achado critico/alto)."
+  rules:
+    - if: $AMBIENTE == "prd"
+      when: never
+    - when: on_success
+
+verify_prd_tag_on_main:
+  stage: test
+  image: alpine/git:latest
+  script:
+    - git fetch origin main --depth=200
+    - |
+      if ! git merge-base --is-ancestor "$CI_COMMIT_SHA" origin/main; then
+        echo "ERRO: tag de PRD não pertence à branch main!"
+        exit 1
+      fi
+  rules:
+    - if: $AMBIENTE == "prd"
+
+# --- STAGE 3: BUILD (SOMENTE EM TAG -qa; PRD REUSA A MESMA IMAGEM) ---
+build_backend:
+  stage: build
+  image: docker:24-cli
+  services:
+    - name: docker:24-dind
+      command: ["dockerd-entrypoint.sh", "--tls=false"]
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - APP_VER="${CI_COMMIT_TAG%-qa}"
+    - docker build -f backend/Dockerfile -t "$CI_REGISTRY_IMAGE/backend:$APP_VER" .
+    - docker push "$CI_REGISTRY_IMAGE/backend:$APP_VER"
+  rules:
+    - if: $CI_COMMIT_TAG =~ /-qa$/
+
+build_frontend:
+  stage: build
+  image: docker:24-cli
+  services:
+    - name: docker:24-dind
+      command: ["dockerd-entrypoint.sh", "--tls=false"]
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - APP_VER="${CI_COMMIT_TAG%-qa}"
+    - docker build -f frontend_react/Dockerfile -t "$CI_REGISTRY_IMAGE/frontend:$APP_VER" frontend_react
+    - docker push "$CI_REGISTRY_IMAGE/frontend:$APP_VER"
+  rules:
+    - if: $CI_COMMIT_TAG =~ /-qa$/
+
+# --- STAGE 4: SCAN DE IMAGEM (APÓS BUILD) ---
+trivy_scan:
+  stage: scan
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  script:
+    - APP_VER="${CI_COMMIT_TAG%-qa}"
+    - trivy image --severity CRITICAL,HIGH --exit-code 1 "$CI_REGISTRY_IMAGE/backend:$APP_VER"
+    - trivy image --severity CRITICAL,HIGH --exit-code 1 "$CI_REGISTRY_IMAGE/frontend:$APP_VER"
+  rules:
+    - if: $CI_COMMIT_TAG =~ /-qa$/
+
+# --- STAGE 5: DEPLOY (KUBERNETES, SEM oc delete -f k8s/) ---
+.deploy_template:
+  stage: deploy
+  image: quay.io/openshift/origin-cli:4.10
+  extends: [.config-connection]
+  script:
+    - APP_VER="${CI_COMMIT_TAG%-qa}"
+    - TARGET_ENV=$([ "$AMBIENTE" = "prd" ] && echo "production" || echo "qa")
+    - TARGET_HOST="${APP_URL_EXT:-${APP_URL_INT:-$APP_URL}}"
+    - TARGET_REGISTRY="${REGISTRY_INTERNAL:-registry.positivolabs.com.br:5000}"
+    - BACKEND_IMG="${TARGET_REGISTRY}/${CI_PROJECT_PATH}/backend:${APP_VER}"
+    - FRONTEND_IMG="${TARGET_REGISTRY}/${CI_PROJECT_PATH}/frontend:${APP_VER}"
+    - |
+      if [ ! -f "$APP_SECRETS" ]; then
+        echo "ERRO: APP_SECRETS ausente"
+        exit 1
+      fi
+      if grep -q "troque-aqui" "$APP_SECRETS"; then
+        echo "ERRO: APP_SECRETS contém sentinela troque-aqui. Preencha via VaultSecrets!"
+        exit 1
+      fi
+    - sed -i "s|__ENVIRONMENT__|${TARGET_ENV}|g" k8s/*.yaml
+    - sed -i "s|__COST_CENTER__|${COST_CENTER}|g" k8s/*.yaml
+    - sed -i "s|__INGRESS_CLASS__|${INGRESS_CLASS:-nginx}|g" k8s/ingress.yaml
+    - sed -i "s|__INGRESS_HOST__|${TARGET_HOST}|g" k8s/ingress.yaml k8s/configmap.yaml
+    - sed -i "s|__BACKEND_IMAGE__|${BACKEND_IMG}|g" k8s/backend-deployment.yaml
+    - sed -i "s|__FRONTEND_IMAGE__|${FRONTEND_IMG}|g" k8s/frontend-deployment.yaml
+    - sed -i "s|__INGRESS_CONTROLLER_NAMESPACE__|${INGRESS_CONTROLLER_NAMESPACE}|g" k8s/networkpolicy.yaml
+    - oc delete secret regcred -n "$K8S_NAMESPACE" --ignore-not-found
+    - oc create secret docker-registry regcred --docker-server="$TARGET_REGISTRY" --docker-username="$CI_DEPLOY_USER" --docker-password="$CI_DEPLOY_PASSWORD" -n "$K8S_NAMESPACE"
+    - oc apply -f "$APP_SECRETS" -n "$K8S_NAMESPACE"
+    - oc apply -f k8s/configmap.yaml -f k8s/backend-deployment.yaml -f k8s/backend-service.yaml -f k8s/frontend-deployment.yaml -f k8s/frontend-service.yaml -f k8s/ingress.yaml -f k8s/hpa.yaml -n "$K8S_NAMESPACE"
+    - if [ "$APPLY_NETWORK_POLICY" = "true" ]; then oc apply -f k8s/networkpolicy.yaml -n "$K8S_NAMESPACE"; fi
+    - oc rollout status deployment/digitaltwin-backend -n "$K8S_NAMESPACE" --timeout="${ROLLOUT_TIMEOUT}s"
+    - oc rollout status deployment/digitaltwin-frontend -n "$K8S_NAMESPACE" --timeout="${ROLLOUT_TIMEOUT}s"
+
+deploy_qa:
+  extends: [.deploy_template]
+  environment:
+    name: qa
+    url: https://$APP_URL_INT
+  rules:
+    - if: $AMBIENTE == "qa"
+
+deploy_prd:
+  extends: [.deploy_template]
+  environment:
+    name: prd
+    url: https://$APP_URL_EXT
+  rules:
+    - if: $AMBIENTE == "prd"
+      when: manual
+
+# --- STAGE 6: LOGGING (VALIDAÇÃO PÓS-DEPLOY) ---
+logging:
+  stage: logging
+  image: quay.io/openshift/origin-cli:4.10
+  extends: [.config-connection]
+  environment:
+    name: $AMBIENTE
+  script:
+    - oc get pods -n "$K8S_NAMESPACE"
+    - |
+      for pod in $(oc get pods -n "$K8S_NAMESPACE" -o name); do
+        echo "---------- $pod ----------"
+        oc logs "$pod" -n "$K8S_NAMESPACE" --tail=100 || true
+      done
+  rules:
+    - if: $AMBIENTE
+      when: manual

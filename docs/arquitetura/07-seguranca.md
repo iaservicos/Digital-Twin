@@ -49,15 +49,15 @@ Por se tratar de publicação em **Internet pública (`acesso = B`)**, exige-se 
 
 | Risco | Controle Alvo | Estado Atual |
 |---|---|---|
-| A01 Broken Access Control | RBAC/escopo em 100% das rotas + App Roles | ❌ Correção na Etapa 2 |
-| A02 Cryptographic Failures | TLS ≥ 1.2, RS256, bcrypt ≥ 12, VaultSecrets | ❌ `E02` + `E03` |
-| A03 Injection | Consultas 100% parametrizadas (PG + Databricks) | ⚠️ Corrigir Databricks f-strings |
-| A04 Insecure Design | Revisão Arq + SI no Zeev | Em andamento (Etapa 1) |
-| A05 Security Misconfiguration | CORS restrito, erros genéricos, headers nginx/CSP | ❌ Etapa 2/3 |
-| A06 Vulnerable Components | Dependências travadas (`==`), `trivy` + `pip-licenses` | ❌ Etapa 2/3 |
-| A07 Auth Failures | SSO Entra ID + MFA + sem sessões simultâneas | ❌ `E02` |
-| A08 Data Integrity | Validação rígida de uploads `.xlsx` (MIME/extensão/tamanho/conteúdo) | ⚠️ Revisar na unificação |
-| A09 Logging Failures | OpenTelemetry + logs JSON com `trace_id` → SIEM | ❌ Etapa 2 |
+| A01 Broken Access Control | RBAC/escopo em 100% das rotas + App Roles | ✅ Rotas protegidas e `X-API-Key` removida na Etapa 2 *(App Roles pendente de SSO)* |
+| A02 Cryptographic Failures | TLS ≥ 1.2, RS256, bcrypt ≥ 12, VaultSecrets | ⚠️ `bcrypt` cost 12, `RS256`/JWKS prontos e `DB_SSLMODE=require`; login local ativo até SSO (`E02`) |
+| A03 Injection | Consultas 100% parametrizadas (PG + Databricks) | ✅ Parametrizadas na Etapa 2 |
+| A04 Insecure Design | Revisão Arq + SI no Zeev | Em andamento (docs e diagramas prontos) |
+| A05 Security Misconfiguration | CORS restrito, erros genéricos, headers nginx/CSP | ✅ Aplicado nas Etapas 2 e 3 (`nginx-security-headers.conf`, CORS via env, handler 500 genérico) |
+| A06 Vulnerable Components | Dependências travadas (`==`), `trivy` + `pip-licenses` | ✅ `requirements.txt` fixado (`==`); `trivy`/`license-scan` no `.gitlab-ci.yml` |
+| A07 Auth Failures | SSO Entra ID + MFA + sem sessões simultâneas | ⚠️ Sessão única e suporte JWKS prontos; aguardando App Reg SPA (`E02`) |
+| A08 Data Integrity | Validação rígida de uploads `.xlsx` (MIME/extensão/tamanho/conteúdo) | ✅ Aplicado na Etapa 2 (`ingest.py`) |
+| A09 Logging Failures | OpenTelemetry + logs JSON com `trace_id` → SIEM | ✅ Instrumentado na Etapa 2 (`observability.py`); aguardando endpoint OTel corporativo |
 | A10 SSRF | Sem chamadas a URLs fornecidas pelo usuário | ✅ Atende (manter) |
 
 ## 7.6 Proteção de Dados e LGPD (`PDOC 30272` e `PDOC 68067`)

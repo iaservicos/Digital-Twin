@@ -1,0 +1,17 @@
+# Referência de ResourceQuota para o namespace ser-digitaltwin (aplicada pela Infra no Primeiro Deploy).
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: ser-digitaltwin-quota
+  labels:
+    app: digitaltwin
+    Team: servicos
+    Product: digitaltwin
+    CostCenter: "1145300"
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.memory: 4Gi
+    limits.cpu: "6"
+    limits.memory: 6Gi
+    pods: "12"

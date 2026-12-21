@@ -6,7 +6,7 @@ Registro de desvios temporários frente ao padrão corporativo da Positivo Tecno
 |---|---|---|
 | **E01** | PostgreSQL hospedado no Supabase (e frontend/backend de teste em Vercel/Render) | Antes de qualquer carga de dados reais em PRD e antes do go-live no Kubernetes corporativo |
 | **E02** | Autenticação local transitória (matrícula/senha + JWT) enquanto o App Registration SSO Entra ID é provisionado | Antes do deploy em **PRD** (meta: SSO ativo e validado em **QA**) |
-| **E03** | Imagens Docker fora do padrão UBI 9 / rodando como `root` na branch atual | Encerrada na **Etapa 3** (`feat/etapa-3-k8s-gitlab-ci`) |
+| **E03** | ~~Imagens Docker fora do padrão UBI 9 / rodando como `root`~~ — **encerrada na Etapa 3** | Encerrada em `feat/etapa-3-k8s-gitlab-ci` (build UBI 9 validado) |
 
 ## E01 — Ambientes Provisórios Fora da Stack (Supabase, Vercel e Render)
 
@@ -23,10 +23,9 @@ Registro de desvios temporários frente ao padrão corporativo da Positivo Tecno
 * **Mitigação imediata (Etapa 2):** Elevar `bcrypt` para cost `12` (ou desabilitar auth local em PRD), fechar todas as rotas sem autenticação, bloquear sessões simultâneas, manter expiração de 15 min de inatividade e **não expor PRD à internet sem SSO ativo + aprovação da SI**.
 * **Plano:** Abrir chamado de **App Registration SPA** no Cervello (`GOVERNANÇA DE IDENTIDADE (IAM)`), integrar MSAL.js + validação JWKS (`RS256`) na API e encerrar E02 antes da virada para PRD.
 
-## E03 — Dockerfiles Fora do Padrão UBI 9 / Root
+## E03 — Dockerfiles Fora do Padrão UBI 9 / Root (ENCERRADA na Etapa 3)
 
-* **Descrição:** Nesta branch atual, `backend_python/Dockerfile`, `DataIngest/Dockerfile` e `frontend_react/dockerfile` rodam como **`root`**, usam `python:3.12-slim` / `node:20-alpine`, portas `3000`/`8000` e `vite dev`.
-* **Plano:** Na **Etapa 3**, migrar para **Red Hat UBI 9** multi-stage (`ubi9/python-312`, `ubi9/nodejs-20` → `ubi9/nginx-124`), **UID 1001**, porta **`8080`** e `nginx.conf` self-contained (reaproveitando o padrão já testado em `0e36df4`).
+* **Resolução:** `backend/Dockerfile` (`registry.access.redhat.com/ubi9/python-312`) e `frontend_react/Dockerfile` (multi-stage `ubi9/nodejs-20` → `ubi9/nginx-124`, servindo módulo em `/brilha-mais/`) atualizados para **UID `1001` não-root** na porta **`8080`**, com `nginx.conf` self-contained, `/tmp` gravável e cabeçalhos de segurança + CSP para Entra ID.
 
 ## Correções Obrigatórias (Sem Exceção — Etapa 2)
 
@@ -43,8 +42,8 @@ Não admitem exceção formal e **precisam ser corrigidas antes de subir para QA
 
 | Pendência | Área |
 |---|---|
-| Confirmação do **Centro de Custo `1145300`** e nomes dos responsáveis | Serviços (Owner) |
-| Confirmação do domínio PRD (`digitaltwin.positivotecnologia.com.br`) + **WAF Cloudflare** | Infra / SI / Perímetro |
+| Confirmação do **Centro de Custo `1145300`** e demais responsáveis (owner: `marcioe@positivo.com.br`) | ~~Confirmado~~ (`1145300` vigente; aprovadora Zeev: `mikaelan@positivo.com.br`) |
+| Confirmação do domínio PRD (`digitaltwin.positivotecnologia.com.br`) + **WAF Cloudflare** | ~~Domínio confirmado~~ · **WAF Cloudflare** pendente (Infra / SI / Perímetro) |
 | **Mapeamento de Dados (LGPD)** + base legal (`tb_colaborador`, `ip_address`) e regra de **mascaramento em QA** | Privacidade / DPO / Jurídico |
 | **App Registration SPA** no Entra ID + grupos AD para App Roles (`PADRAO`, `SUPERVISOR`, `GERENTE`, `MODERADOR`) | SI / IAM |
 | Definição da **ferramenta SAST** homologada no GitLab CI (`DevSeg 6.10.2`) e se o app entra como "alto valor" (pentest) | SI (`projetos.si@positivo.com.br`) |

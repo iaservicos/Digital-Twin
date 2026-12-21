@@ -8,7 +8,7 @@
 |---|---|---|---|
 | **Desenvolvimento (Local)** | Máquina local via `docker-compose.dev.yml` (`frontend :3001`, `backend :8081`, `data_ingest :8001` → unificado na Etapa 2) | Localhost | `.env` local (fora do Git); migrar de Supabase para PG local/mascarado |
 | **QA** | **Kubernetes corporativo** (`kube-*`), namespace `ser-digitaltwin` | **A — Somente rede interna / VPN** (`qa-digitaltwin.positivotecnologia.com.br`) — **nunca publicado na internet** (`Perímetro 6.3.1-5`) | PostgreSQL QA (Primeiro Deploy) + `APP_SECRETS` escopo `qa` (via **VaultSecrets**) |
-| **Produção (PRD)** | **Kubernetes corporativo** (`kube-*`), namespace `ser-digitaltwin` | **B — Internet pública** (`digitaltwin.positivotecnologia.com.br` *confirmar*) via **Cloudflare WAF** + Ingress nginx | PostgreSQL PRD (nasce **vazio**!) + `APP_SECRETS` escopo `prd` (via **VaultSecrets**) |
+| **Produção (PRD)** | **Kubernetes corporativo** (`kube-*`), namespace `ser-digitaltwin` | **B — Internet pública** (`digitaltwin.positivotecnologia.com.br`) via **Cloudflare WAF** + Ingress nginx | PostgreSQL PRD (nasce **vazio**!) + `APP_SECRETS` escopo `prd` (via **VaultSecrets**) |
 
 ## 6.2 Topologia no Kubernetes (Mono: `ser-digitaltwin`)
 
@@ -16,7 +16,8 @@
 * **Componentes declarados no Primeiro Deploy (`[componentes]`):**
   * `app` — Frontend React/PWA (build estático em `ubi9/nginx-124`, UID `1001`, porta `8080`, logs em `stdout`/`stderr`, `pid` e temporários em `/tmp`).
   * `api` — Backend FastAPI unificado (`ubi9/python-312`, UID `1001`, porta `8080`, `/health/live` e `/health/ready`).
-* **Roteamento (Ingress `INGRESS_CLASS=nginx`):** mesma origem/host — `/api` e `/health` encaminhados ao Service `api:8080`; `/` ao Service `app:8080`.
+* **Roteamento (Ingress `INGRESS_CLASS=nginx`):** mesma origem/host — `/api` e `/health` encaminhados ao Service `api:8080`; `/` ao Service `app:8080`, que serve o módulo atual em **`/brilha-mais/`** (permitindo adicionar futuros módulos do Digital Twin sob `/<modulo>/` sem novo DNS/WAF/App Registration).
+* **Redirect URI SSO Entra ID:** `https://qa-digitaltwin.positivotecnologia.com.br/brilha-mais/` (QA) e `https://digitaltwin.positivotecnologia.com.br/brilha-mais/` (PRD).
 * **Recursos e resiliência:** `resources.requests` e `resources.limits` explícitos em todos os containers, `readinessProbe` + `livenessProbe`, HPA (`2–4` réplicas em PRD), `NetworkPolicy` *default-deny* e labels FinOps.
 * **Banco PostgreSQL:** provisionado **no mesmo chamado** de `PRIMEIRO DEPLOY QA` (6 chaves `DB_*` injetadas em `APP_SECRETS`, sem chamado separado com DBA). Todas as tabelas ficam no **schema `public`**, criadas via `initContainer` / Job de migration antes do rollout (`ROLLOUT_TIMEOUT` ajustado se necessário).
 

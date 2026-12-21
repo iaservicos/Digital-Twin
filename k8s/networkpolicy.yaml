@@ -1,0 +1,92 @@
+# Zero trust: nega todo o tráfego e libera apenas os fluxos documentados em docs/arquitetura/06-infraestrutura-implantacao.md.
+# Aplicado pelo pipeline somente quando APPLY_NETWORK_POLICY=true (confirmar namespace do Ingress Controller com a Infra).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: digitaltwin-default-deny
+  labels:
+    app: digitaltwin
+    Environment: __ENVIRONMENT__
+    Team: servicos
+    Product: digitaltwin
+    CostCenter: "__COST_CENTER__"
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: digitaltwin-frontend
+  labels:
+    app: digitaltwin-frontend
+    Environment: __ENVIRONMENT__
+    Team: servicos
+    Product: digitaltwin
+    CostCenter: "__COST_CENTER__"
+spec:
+  podSelector:
+    matchLabels:
+      app: digitaltwin-frontend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: __INGRESS_CONTROLLER_NAMESPACE__
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: digitaltwin-backend
+  labels:
+    app: digitaltwin-backend
+    Environment: __ENVIRONMENT__
+    Team: servicos
+    Product: digitaltwin
+    CostCenter: "__COST_CENTER__"
+spec:
+  podSelector:
+    matchLabels:
+      app: digitaltwin-backend
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: __INGRESS_CONTROLLER_NAMESPACE__
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # PostgreSQL (5432), HTTPS (443: Databricks e Entra ID) e OTel Collector (4317 gRPC / 4318 HTTP).
+    # Restringir por CIDR assim que a Infra confirmar os endereços finais.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 4317
+        - protocol: TCP
+          port: 4318

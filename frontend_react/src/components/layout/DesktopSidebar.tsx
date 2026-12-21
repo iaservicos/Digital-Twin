@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { asset } from '../../utils/caminhos';
 import {
   LayoutDashboard,
   Trophy,
@@ -309,7 +310,7 @@ export const DesktopSidebar: React.FC = () => {
         {/* Logotipo Positivo Tecnologia Oficial (tamanho aumentado para destaque e nitidez) */}
         <div className="flex items-center justify-center px-2 py-0.5 2xl:py-1.5">
           <img
-            src="/Logo/positivo_tecnologia.png"
+            src={asset('Logo/positivo_tecnologia.png')}
             alt="Positivo Tecnologia"
             className="h-9 xl:h-11 2xl:h-14 w-auto max-w-[200px] object-contain dark:filter-none filter brightness-0 dark:brightness-100 opacity-95 hover:opacity-100 transition-all select-none"
           />

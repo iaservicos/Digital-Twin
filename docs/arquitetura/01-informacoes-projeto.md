@@ -9,7 +9,7 @@
 | **Sistema** | **Digital Twin** (cadastrado e autorizado no InovaTrack) |
 | **Módulo em lançamento** | **Brilha+** (gamificação, acompanhamento de KPIs e desempenho técnico) |
 | **Área dona** | **Serviços** — sigla oficial **`ser`** (Operações de Campo / ATP) |
-| **Centro de Custo** | `1145300` *(valor herdado de `0e36df4` — confirmar vigência)* |
+| **Centro de Custo** | `1145300` *(confirmado)* |
 | **Slug técnico (repo / namespace / `APP_NAME`)** | **`ser-digitaltwin`** (topologia **mono**: 2 componentes, `app` e `api`) |
 | **Acesso em PRD** | **B — Internet pública** (técnicos em campo via PWA fora da VPN; exige WAF Cloudflare + análise de risco SI) |
 | **Acesso em QA / DEV** | **A — Somente rede interna / VPN corporativa** (`DevSeg 6.1.v`, `Perímetro 6.3.1-5`) |
@@ -36,7 +36,7 @@ Declarado explicitamente para delimitar a aprovação:
 * **Pipelines internos do Data Lake (Bronze/Silver/Gold):** responsabilidade da Governança de Dados; o Digital Twin atua apenas como **consumidor** do esquema `indicadores_servicos`.
 * **Integrações ERP/SAP/CRM/Zeev:** não existem no código (eventuais menções a "SAP"/"ERP" são nomes de colunas vindas do Databricks/planilhas).
 * **Aplicativo mobile nativo (iOS/Android):** entrega mobile via **PWA** (React/Vite).
-* **Power BI / Metabase:** fora do escopo da aplicação *(confirmar se será solicitado usuário só-leitura no formulário de Primeiro Deploy)*.
+* **Power BI / Metabase:** fora do escopo da aplicação *(usuário só-leitura no PostgreSQL **solicitado** no formulário de Primeiro Deploy para consumo pelo Power BI)*.
 * **Ambientes provisórios Vercel / Render / Supabase:** apenas histórico de desenvolvimento/testes (Exceção `E01`), fora da arquitetura alvo Positivo.
 
 ## 1.4 Dentro do Escopo
@@ -54,4 +54,4 @@ Declarado explicitamente para delimitar a aprovação:
 | `SUPERVISOR` / `ADMINISTRADOR` | Acompanha e gerencia técnicos das **bases ATP sob sua responsabilidade**; ranking completo. |
 | `GERENTE` | Acessa Dashboard de Supervisão com **visão global de todas as operações** e Gestão de Usuários (**somente leitura**). |
 | `MODERADOR` / `SUPER_ADMIN` | Administra campanhas, regras, técnicos, bases, sincronização Databricks, uploads `.xlsx`, auditoria de sessões e chamados sem técnico. |
-| **Responsáveis (preencher antes da submissão)** | Dono do produto (Serviços): *a preencher* · Responsável técnico: *a preencher* · Tech Lead revisor de MR (`DevSeg 6.10.2.1`): *a preencher* · Gestor aprovador Zeev: *a preencher*. |
+| **Responsáveis** | Dono do produto (Serviços): **Marcio da Silva Eduardo** (`marcioe@positivo.com.br`) · Responsável técnico: **Marcio da Silva Eduardo** (`marcioe@positivo.com.br`) · Tech Lead revisor de MR (`DevSeg 6.10.2.1`): **Marcio da Silva Eduardo** (`marcioe@positivo.com.br`) *(atenção: autor não pode aprovar o próprio MR — prever 2º revisor/par no GitLab)* · Gestor aprovador Zeev: **Mikaela Nogueira** (`mikaelan@positivo.com.br`). |
