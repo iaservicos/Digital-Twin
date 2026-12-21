@@ -14,8 +14,8 @@ System_Ext(waf, "Cloudflare WAF (PRD)", "TLS Full strict, OWASP, DDoS e rate lim
 System_Ext(vpn, "Rede Interna / VPN (QA)", "Acesso restrito de homologação (Perímetro 6.3.1-5)")
 
 System_Boundary(dt, "Digital Twin (ser-digitaltwin) — Kubernetes Corporativo") {
-    Container(ingress, "Ingress Controller (nginx)", "INGRESS_CLASS=nginx", "Host único: / -> app:8080 | /api e /health -> api:8080")
-    Container(spa, "app — Interface Web / PWA", "React 18, TypeScript, Vite, Tailwind, nginx (UBI 9, UID 1001)", "Dashboard, Ranking, Supervisão, Gerente, Ajuda, Perfil e Gestão")
+    Container(ingress, "Ingress Controller (nginx)", "INGRESS_CLASS=nginx", "Host único: / -> app:8080 (/brilha-mais/) | /api e /health -> api:8080")
+    Container(spa, "app — Interface Web / PWA", "React 18, TypeScript, Vite, Tailwind, nginx (UBI 9, UID 1001)", "Módulo Brilha+ (/brilha-mais/): Dashboard, Ranking, Supervisão, Gerente, Ajuda, Perfil e Gestão")
     Container(api, "api — Backend Unificado", "Python 3.12, FastAPI, Polars, PyArrow (UBI 9, UID 1001)", "Negócio + Ingestão Databricks + Upload .xlsx + Motor de Pontuação + Auditoria (/api/v1)")
     ContainerDb(db, "PostgreSQL Corporativo", "PostgreSQL 15+ (Primeiro Deploy, schema public)", "Colaboradores, usuários, sessões, chamados, peças, reincidências, campanhas, alertas e logs")
 }
@@ -34,7 +34,7 @@ Rel(planilhas, spa, "Upload autenticado (Moderador)", "Multipart HTTPS")
 
 Rel(waf, ingress, "Encaminha tráfego filtrado", "HTTPS Full strict (443)")
 Rel(vpn, ingress, "Encaminha tráfego interno (QA)", "HTTPS (443)")
-Rel(ingress, spa, "Rota /", "HTTP 8080 (in-cluster)")
+Rel(ingress, spa, "Rota / (/brilha-mais/)", "HTTP 8080 (in-cluster)")
 Rel(ingress, api, "Rotas /api e /health", "HTTP 8080 (in-cluster)")
 
 Rel(spa, entra, "Login SSO (MSAL.js + PKCE)", "HTTPS (443)")

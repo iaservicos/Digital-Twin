@@ -1,4 +1,5 @@
 import { BrowserRouter } from 'react-router-dom';
+import { BASENAME } from './utils/caminhos';
 import { useEffect } from 'react';
 import AppRoutes from './navigation/AppRoutes';
 import { useThemeStore } from './store/themeStore';
@@ -46,7 +47,7 @@ export default function App() {
   }, [theme]);
 
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={BASENAME}>
       {/* 
         Aqui no App.tsx ficam apenas os Providers globais da aplicação.
         Ex: BrowserRouter, AuthProvider, QueryClientProvider, ThemeProvider.

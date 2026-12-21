@@ -4,6 +4,7 @@ import { useAuthStore, getDefaultRouteForUser } from '../store/authStore';
 import { useThemeStore } from '../store/themeStore';
 import { api } from '../services/api';
 import { getBrilhaLogoFallbackSrc, getBrilhaLogoSrc, isChristmasSeason } from '../utils/brandLogo';
+import { asset } from '../utils/caminhos';
 import { 
   Target, 
   Trophy, 
@@ -171,7 +172,7 @@ export default function OnboardingScreen() {
 
             <div className="mx-auto flex items-center justify-center gap-3 mb-6">
               <img 
-                src="/Logo/positivo_tecnologia.png" 
+                src={asset('Logo/positivo_tecnologia.png')} 
                 alt="Positivo Tecnologia" 
                 className="h-9 w-auto object-contain dark:brightness-100 brightness-0 opacity-90"
               />

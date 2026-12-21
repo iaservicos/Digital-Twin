@@ -13,5 +13,5 @@ Documentação técnica oficial nas **10 seções obrigatórias** do padrão Pos
 | [`06-infraestrutura-implantacao.md`](./06-infraestrutura-implantacao.md) | Ambientes, K8s mono `ser-digitaltwin`, acesso B (Internet + Cloudflare WAF), mapeamento de comunicações, CI/CD e VaultSecrets |
 | [`07-seguranca.md`](./07-seguranca.md) | Políticas PDOC da SI, SSO Entra ID, matriz de acesso (incluindo `GERENTE`), achados críticos atuais, OWASP Top 10 e LGPD |
 | [`08-observabilidade.md`](./08-observabilidade.md) | OpenTelemetry, collector corporativo, RED/USE, logs JSON com `trace_id`, SIEM e privacidade de IP |
-| [`09-escalabilidade-performance-finops.md`](./09-escalabilidade-performance-finops.md) | Perfil de carga, limitações em memória, FinOps (`CostCenter=1145300` *confirmar*) e **DR/Backup** (RPO/RTO) |
+| [`09-escalabilidade-performance-finops.md`](./09-escalabilidade-performance-finops.md) | Perfil de carga, limitações em memória, FinOps (`CostCenter=1145300`) e **DR/Backup** (RPO/RTO) |
 | [`10-evolucao-governanca.md`](./10-evolucao-governanca.md) | Roadmap por etapas, débitos técnicos, ADRs (`ADR-001` a `ADR-010`) e governança |

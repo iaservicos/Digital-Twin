@@ -1,6 +1,7 @@
 import { useAuthStore, getDefaultRouteForUser } from '../../store/authStore';
 import { useThemeStore } from '../../store/themeStore';
 import { useAlertStore } from '../../store/alertStore';
+import { asset } from '../../utils/caminhos';
 import { 
   Sun, 
   Moon, 
@@ -74,7 +75,7 @@ export default function TopBar() {
       {/* Esquerda: Logo */}
       <div className="flex items-center">
         <img 
-          src="/Logo/positivo_tecnologia.png" 
+          src={asset('Logo/positivo_tecnologia.png')} 
           alt="Positivo Tecnologia" 
           className="h-6 sm:h-9 md:h-12 w-auto max-w-[64px] sm:max-w-none object-contain dark:filter-none filter brightness-0 dark:brightness-100 transition-all duration-200" 
         />

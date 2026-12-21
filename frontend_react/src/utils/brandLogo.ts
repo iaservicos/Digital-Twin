@@ -1,4 +1,5 @@
 import type { ThemeMode } from '../store/themeStore';
+import { asset } from './caminhos';
 
 const SAO_PAULO_TIMEZONE = 'America/Sao_Paulo';
 
@@ -35,10 +36,10 @@ export function getBrilhaLogoSrc(theme: ThemeMode = 'dark', referenceDate?: Date
   const effectiveTheme = resolveBrandTheme(theme);
   if (isChristmasSeason(referenceDate)) {
     return effectiveTheme === 'light'
-      ? '/Logo/brilha-mais-logo-V3-light-natal.png'
-      : '/Logo/brilha-mais-logo-V3-natal.png';
+      ? asset('Logo/brilha-mais-logo-V3-light-natal.png')
+      : asset('Logo/brilha-mais-logo-V3-natal.png');
   }
-  return effectiveTheme === 'light' ? '/Logo/brilha-mais-logo-V3-light.svg' : '/Logo/brilha-mais-logo-V3.svg';
+  return effectiveTheme === 'light' ? asset('Logo/brilha-mais-logo-V3-light.svg') : asset('Logo/brilha-mais-logo-V3.svg');
 }
 
 export function getBrilhaLogoFallbackSrc(
@@ -47,7 +48,7 @@ export function getBrilhaLogoFallbackSrc(
 ): string {
   const effectiveTheme = resolveBrandTheme(theme);
   if (effectiveTheme === 'light') {
-    return '/Logo/brilha-mais-logo-V3-light.png';
+    return asset('Logo/brilha-mais-logo-V3-light.png');
   }
-  return preferTrimmedDark ? '/Logo/brilha-mais-logo-V3-trimmed.png' : '/Logo/brilha-mais-logo-V3.png';
+  return preferTrimmedDark ? asset('Logo/brilha-mais-logo-V3-trimmed.png') : asset('Logo/brilha-mais-logo-V3.png');
 }

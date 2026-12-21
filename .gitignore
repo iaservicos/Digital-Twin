@@ -129,8 +129,10 @@ scratch/
 /Documentações/
 /Legacy
 
-# Variáveis de Ambiente e Segredos (Segurança GitHub)
+# Variáveis de Ambiente e Segredos (Segurança GitHub/GitLab)
 .env.*
 !.env.example
 .env.production
 .env.development
+secrets.yaml
+k8s/secrets.yaml
