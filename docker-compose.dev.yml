@@ -1,74 +1,55 @@
-name: digitaltwin-vercel
-
+# Digital Twin (Brilha+) — Desenvolvimento Local (Docker)
 services:
-  # --- 1. MICROSERVIÇO DE INGESTÃO DATABRICKS (MODO DEV) ---
-  data_ingest:
-    build:
-      context: ./DataIngest
-      dockerfile: Dockerfile
-    container_name: digitaltwin-vercel-data-ingest
-    dns:
-      - 8.8.8.8
-      - 1.1.1.1
-    ports:
-      - "8001:8000"
-    volumes:
-      - ./DataIngest:/app
-    env_file:
-      - .env
-    networks:
-      - digitaltwin_network
-
-  # --- 2. BACKEND DE NEGÓCIO (PYTHON FASTAPI MODO DEV) ---
   backend:
     build:
-      context: ./backend_python
+      context: ./backend
       dockerfile: Dockerfile.dev
-    container_name: digitaltwin-vercel-backend
-    restart: on-failure
-    dns:
-      - 8.8.8.8
-      - 1.1.1.1
+    container_name: digitaltwin-backend-dev
     ports:
       - "8081:8080"
     volumes:
-      - ./backend_python:/app/backend_python
+      - ./backend:/app/backend
+      - ./database:/app/database:ro
     env_file:
       - .env
+    environment:
+      - PORT=8080
+      - ENVIRONMENT=development
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
-      interval: 10s
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health/live"]
+      interval: 15s
       timeout: 5s
       retries: 3
-      start_period: 5s
+      start_period: 15s
     networks:
-      - digitaltwin_network
+      - digitaltwin_dev_network
+    restart: unless-stopped
 
-  # --- 3. FRONTEND WEB (REACT TYPESCRIPT VITE MODO DEV) ---
   frontend:
     build:
       context: ./frontend_react
       dockerfile: dockerfile
-    container_name: digitaltwin-vercel-frontend
-    env_file:
-      - .env
-    environment:
-      - BACKEND_PROXY_TARGET=http://backend:8080
-      - VITE_DATA_INGEST_URL=http://localhost:8001
-      - VITE_DATA_INGEST_API_KEY=pos-data-token-2026
+    container_name: digitaltwin-frontend-dev
     ports:
       - "3001:3000"
     volumes:
       - ./frontend_react:/app
       - /app/node_modules
+    env_file:
+      - .env
+    environment:
+      - CHOKIDAR_USEPOLLING=true
+      - BACKEND_PROXY_TARGET=http://backend:8080
     depends_on:
-      - backend
-      - data_ingest
+      backend:
+        condition: service_healthy
     networks:
-      - digitaltwin_network
+      - digitaltwin_dev_network
+    restart: unless-stopped
 
 networks:
-  digitaltwin_network:
+  digitaltwin_dev_network:
     driver: bridge
-
-

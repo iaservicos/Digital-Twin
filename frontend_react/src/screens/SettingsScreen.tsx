@@ -35,7 +35,7 @@ import TecnicosManager from '../components/settings/TecnicosManager';
 import CampaignManager from '../components/settings/CampaignManager';
 import ControleAcessoManager from '../components/settings/ControleAcessoManager';
 import { useAuthStore, isGerenteUser } from '../store/authStore';
-import { useSyncStore, getPythonApiUrl, getPythonHeaders } from '../store/syncStore';
+import { useSyncStore } from '../store/syncStore';
 import { BentoCard } from '../components/ui/BentoCard';
 import { Button } from '../components/ui/Button';
 import { cn } from '../utils/cn';
@@ -435,15 +435,11 @@ export default function SettingsScreen() {
     formData.append('file', file);
 
     try {
-      const pythonUrl = getPythonApiUrl();
-      const headers = getPythonHeaders();
-
-      const response = await axios.post(
-        `${pythonUrl}/api/v1/ingestion/upload?type=${type}`,
+      const response = await api.post(
+        `/ingestion/upload?type=${type}`,
         formData,
         {
           headers: {
-            ...headers,
             'Content-Type': 'multipart/form-data'
           },
           onUploadProgress: (progressEvent) => {
@@ -467,9 +463,7 @@ export default function SettingsScreen() {
       // Polling de Progresso
       const intervalId = setInterval(async () => {
         try {
-          const pollRes = await axios.get(`${pythonUrl}/api/v1/ingestion/progress/${taskId}`, {
-            headers: getPythonHeaders()
-          });
+          const pollRes = await api.get(`/ingestion/progress/${taskId}`);
 
           const { status, progress, message, total_rows } = pollRes.data;
 
@@ -541,12 +535,7 @@ export default function SettingsScreen() {
   const handleRecalcularCampanha = async () => {
     setRecalculating(true);
     try {
-      const pythonUrl = getPythonApiUrl();
-      const res = await axios.post(
-        `${pythonUrl}/api/v1/calculo/campanha`,
-        {},
-        { headers: getPythonHeaders() }
-      );
+      const res = await api.post('/calculo/campanha', {});
       if (res.data?.status === 'success') {
         toast.success('Apuração oficial da campanha recalculada com sucesso!');
       }

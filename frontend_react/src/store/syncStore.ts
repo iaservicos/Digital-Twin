@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import axios from 'axios';
 import { api } from '../services/api';
 
 export interface TableStatus {
@@ -85,35 +84,8 @@ export const computeIncrementalD3Period = (
   };
 };
 
-export const getPythonHeaders = () => {
-  const apiKey = (import.meta.env.VITE_DATA_INGEST_API_KEY || '').trim() || 'pos-data-token-2026';
-  return {
-    'X-API-Key': apiKey,
-  };
-};
-
-// URL para leitura de status: sempre na Vercel / mesma origem para resposta instantanea (< 100ms) sem acordar o Render
-export const getStatusApiUrl = () => {
-  return '';
-};
-
-export const getDataIngestApiUrl = () => {
-  const envUrl = (import.meta.env.VITE_DATA_INGEST_URL || '').trim();
-  // Se estiver acessando via localhost no navegador e a URL apontar para Render (ou estiver vazia), prioriza o container local
-  if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-    if (!envUrl || envUrl.includes('render.com')) {
-      return 'http://localhost:8001';
-    }
-  }
-  if (envUrl) {
-    return envUrl.replace(/\/+$/, '');
-  }
-  // Fallback padrão: direciona para o DataIngest oficial no Render
-  return 'https://digitaltwin-dataingest.onrender.com';
-};
-
-// Compatibilidade retroativa
-export const getPythonApiUrl = getDataIngestApiUrl;
+// Backend unificado: todas as chamadas de sincronização e ingestão usam a mesma origem (/api/v1)
+// autenticadas via Bearer JWT (perfil MODERADOR) — sem X-API-Key no navegador.
 
 const initialTracker: SyncTracker = {
   status: 'idle',
@@ -155,9 +127,7 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
 
   fetchStatus: async () => {
     try {
-      const statusApiUrl = getStatusApiUrl();
-      const pythonRes = await axios.get(`${statusApiUrl}/api/v1/sync/status`, {
-        headers: getPythonHeaders(),
+      const pythonRes = await api.get('/sync/status', {
         timeout: 10000
       }).catch(() => null);
 
@@ -204,8 +174,6 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
       }
     }
 
-    const pythonApiUrl = getPythonApiUrl();
-    const headers = getPythonHeaders();
     const payload = { data_inicio: finalInicio || null, data_fim: finalFim || null };
 
     set({
@@ -221,8 +189,8 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
     });
 
     try {
-      // 0. Acorda instância no Render (cold start) antes de iniciar etapa pesada
-      await axios.get(`${pythonApiUrl}/health`, { timeout: 45000 }).catch(() => null);
+      // 0. Verifica disponibilidade do backend antes de iniciar etapa pesada
+      await api.get('/health', { timeout: 15000 }).catch(() => null);
 
       // 1. Etapa de Chamados (~8s)
       set({
@@ -238,7 +206,7 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
           }
         }
       });
-      const resChamados = await axios.post(`${pythonApiUrl}/api/v1/sync/step/chamados`, payload, { headers, timeout: 180000 });
+      const resChamados = await api.post('/sync/step/chamados', payload, { timeout: 180000 });
       const rowsChamados = resChamados.data?.summary?.total_rows || 0;
       const secChamados = resChamados.data?.summary?.elapsed_seconds || 8;
       set({
@@ -266,7 +234,7 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
           }
         }
       });
-      const resReinc = await axios.post(`${pythonApiUrl}/api/v1/sync/step/reincidentes`, payload, { headers, timeout: 180000 });
+      const resReinc = await api.post('/sync/step/reincidentes', payload, { timeout: 180000 });
       const rowsReinc = resReinc.data?.summary?.total_rows || 0;
       const secReinc = resReinc.data?.summary?.elapsed_seconds || 4;
       set({
@@ -294,7 +262,7 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
           }
         }
       });
-      const resPecas = await axios.post(`${pythonApiUrl}/api/v1/sync/step/pecas`, payload, { headers, timeout: 180000 });
+      const resPecas = await api.post('/sync/step/pecas', payload, { timeout: 180000 });
       const rowsPecas = resPecas.data?.summary?.total_rows || 0;
       const secPecas = resPecas.data?.summary?.elapsed_seconds || 10;
       set({
@@ -318,7 +286,7 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
           estimated_seconds_remaining: 5
         }
       });
-      await axios.post(`${pythonApiUrl}/api/v1/sync/step/consolidar`, payload, { headers, timeout: 180000 });
+      await api.post('/sync/step/consolidar', payload, { timeout: 180000 });
 
       // Sucesso Total!
       const totalRowsAll = rowsChamados + rowsReinc + rowsPecas;
@@ -340,12 +308,12 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
       const errDetail = error?.response?.data?.detail || error?.message || 'Falha na comunicação com o servidor';
       console.error(`Erro no pipeline step-by-step (${errStatus} em ${errUrl}): ${errDetail}`, error);
       let userDetail = errDetail;
-      if (error.response?.status === 401) {
-        userDetail = 'Acesso não autorizado: chave de segurança (X-API-Key) inválida ou ausente.';
+      if (error.response?.status === 401 || error.response?.status === 403) {
+        userDetail = 'Acesso não autorizado: perfil Moderador necessário.';
       } else if (error.response?.status === 409) {
         userDetail = error.response?.data?.detail || 'Já existe uma sincronização em andamento. Aguarde a conclusão.';
       } else if (error.response?.status === 502 || error.response?.status === 504 || !error.response) {
-        userDetail = 'Servidor DataIngest (Render) indisponível, reiniciando ou atingiu limite de memória/tempo (502/CORS). Aguarde ~30s e tente novamente.';
+        userDetail = 'Servidor de sincronização indisponível ou atingiu o tempo limite. Tente novamente em instantes.';
       } else if (error.response?.status === 503) {
         userDetail = error.response?.data?.detail || 'Serviço de sincronização temporariamente indisponível.';
       }
@@ -360,10 +328,9 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
           estimated_seconds_remaining: 0
         }
       });
-      // Notifica o backend na mesma origem (Vercel) para abortar status zumbi sem depender do Render
+      // Notifica o backend unificado para abortar status em caso de falha
       try {
-        const statusApiUrl = getStatusApiUrl();
-        await axios.post(`${statusApiUrl}/api/v1/sync/status/abort`, { error: userDetail }, { headers, timeout: 5000 }).catch(() => null);
+        await api.post('/sync/status/abort', { error: userDetail }, { timeout: 5000 }).catch(() => null);
       } catch {}
       throw error;
     } finally {
@@ -412,8 +379,6 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
     });
 
     try {
-      const pythonApiUrl = getPythonApiUrl();
-
       let mes = 8;
       let ano = 2026;
       try {
@@ -440,11 +405,7 @@ export const useSyncStore = create<SyncStore>((set, get) => ({
         }
       });
 
-      await axios.post(
-        `${pythonApiUrl}/api/v1/calculo/campanha`,
-        {},
-        { headers: getPythonHeaders() }
-      );
+      await api.post('/calculo/campanha', {});
 
       set({
         tracker: {
