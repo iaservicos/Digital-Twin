@@ -22,7 +22,10 @@ except ImportError:
 @contextmanager
 def _get_dict_cursor(conn):
     """Context manager universal para cursores que retornam dict, compatível com psycopg3 e psycopg2."""
-    if _USE_PSYCOPG3:
+    if conn.__class__.__module__.startswith("psycopg2"):
+        from psycopg2.extras import RealDictCursor
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+    elif _USE_PSYCOPG3:
         cur = conn.cursor(row_factory=dict_row)
     else:
         from psycopg2.extras import RealDictCursor
@@ -126,13 +129,19 @@ class CalculoPontuacaoService:
         )
 
     @classmethod
-    def _sql_normalizar_ct_proprio(cls, col_ct: str, col_tecnico: str, col_data: str) -> str:
-        """Separa CTs mistos de DF (7004721->7004722) e GO (8788600->8788601) a partir de Nov/2026."""
+    def _sql_normalizar_ct_proprio(cls, col_ct: str, col_tecnico: str, col_data: str, col_uf: Optional[str] = None) -> str:
+        """Separa CTs mistos de DF (7004721->7004722), GO (8788600->8788601) e AP (89009820->89000651)."""
         cond_tec = cls._sql_condicao_tecnico_proprio(col_tecnico)
         branches = " ".join(
             f"WHEN TRIM(COALESCE({col_ct}, '')) = '{ct_orig}' AND COALESCE({col_data}, '2026-11-01'::timestamp) >= '2026-11-01'::timestamp AND {cond_tec} THEN '{ct_dest}'"
             for ct_orig, ct_dest in cls.MAPA_CT_PROPRIO_DF_GO.items()
         )
+        if col_uf:
+            branches += (
+                f" WHEN TRIM(COALESCE({col_ct}, '')) = '89009820'"
+                f" AND UPPER(TRIM(COALESCE({col_uf}, ''))) = 'AP'"
+                f" AND {cond_tec} THEN '89000651'"
+            )
         return f"CASE {branches} ELSE {col_ct} END"
     @staticmethod
     def _norm_name(s: str) -> str:
@@ -227,6 +236,7 @@ class CalculoPontuacaoService:
                 ) b ON TRIM(COALESCE(c.ct_codigo, '')) = b.ct_codigo
                 WHERE TO_CHAR(c.ft, 'YYYY-MM') = '{ano_mes_str}'
                   AND c.ct_codigo IS NOT NULL
+                  AND NOT (UPPER(COALESCE(c.equipamento, '')) LIKE '%URNA%' OR UPPER(COALESCE(c.projeto, '')) IN ('H3-02956', 'H3-03509'))
                 GROUP BY {base_csla_expr};
             """
             cur.execute(query)
@@ -261,8 +271,12 @@ class CalculoPontuacaoService:
         cnt_sla = row_sla["total"] if isinstance(row_sla, dict) else (row_sla[0] if row_sla else 0)
         has_tb_chamado_sla = bool(cnt_sla and cnt_sla > 0)
         table_sla = "tb_chamado" if has_tb_chamado_sla else "chamados"
-        filtro_sla_urna = ""
-        ct_norm_sla = self._sql_normalizar_ct_proprio("c.assistencia_centro_trabalho", "c.tecnico_nome", "c.ft")
+        filtro_sla_urna = (
+            "AND NOT COALESCE(c.is_urna, false) AND UPPER(COALESCE(c.projeto, '')) NOT IN ('H3-02956', 'H3-03509')"
+            if has_tb_chamado_sla
+            else "AND NOT (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR UPPER(COALESCE(c.projeto, '')) IN ('H3-02956', 'H3-03509'))"
+        )
+        ct_norm_sla = self._sql_normalizar_ct_proprio("c.assistencia_centro_trabalho", "c.tecnico_nome", "c.ft", "c.detentor_uf")
         base_sla_expr = self._sql_base_atp_expr(ct_norm_sla, "c.detentor_uf", base_alias="b")
 
         query = f"""
@@ -341,13 +355,14 @@ class CalculoPontuacaoService:
         return resultado
 
     # =========================================================================
-    # 2. KPI 2: PERDAS / PERFORMANCE DA EQUIPE (Peso: 21.0 pts)
+    # 2. KPI 2: PERDAS / PERFORMANCE DA EQUIPE (Peso: 20.0 pts)
     # =========================================================================
     def _calcular_perdas_equipe(self, cur: Any, ano_mes_str: str) -> Dict[str, Dict[str, float]]:
         """
         Calcula as Perdas por Base ATP: 
         Chamados com 'PERFORMANCE FALHA GESTAO' ou 'TRANSFERENCIA ENTRE BASES' / Total de Chamados da Base.
         Meta: <= 1.0% -> 20.0 pts | <= 2.0% -> 15.0 pts | > 2.0% -> 0.0 pts.
+        Exclui chamados de Urna Eletrônica (TSE) do numerador e do denominador.
         Fallback inteligente: se tb_chamado não tiver registros para o mês, utiliza chamados.
         """
         cur.execute(f"""
@@ -364,7 +379,12 @@ class CalculoPontuacaoService:
             else "COALESCE(NULLIF(TRIM(c.classifica_chamado), ''), c.ocorrencia_chamado)"
         )
         col_equip = "c.equipamento" if has_tb_chamado_p else "c.tipo_equipamento"
-        ct_norm_p = self._sql_normalizar_ct_proprio("c.assistencia_centro_trabalho", "c.tecnico_nome", "c.ft")
+        filtro_perda_urna = (
+            "AND NOT COALESCE(c.is_urna, false) AND UPPER(COALESCE(c.projeto, '')) NOT IN ('H3-02956', 'H3-03509')"
+            if has_tb_chamado_p
+            else "AND NOT (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR UPPER(COALESCE(c.projeto, '')) IN ('H3-02956', 'H3-03509'))"
+        )
+        ct_norm_p = self._sql_normalizar_ct_proprio("c.assistencia_centro_trabalho", "c.tecnico_nome", "c.ft", "c.detentor_uf")
         # Diretriz Brilha+: SERVIDOR permanece no total da base, mas não contabiliza perda por falha de gestão
         cond_perda = (
             f"(UPPER(TRIM(COALESCE({col_perda}, ''))) IN ('PERFORMANCE FALHA GESTAO', 'TRANSFERENCIA ENTRE BASES') "
@@ -386,6 +406,7 @@ class CalculoPontuacaoService:
                 FROM tb_base_atp
             ) b ON {ct_norm_p} = b.ct_codigo
             WHERE TO_CHAR(c.ft, 'YYYY-MM') = '{ano_mes_str}'
+              {filtro_perda_urna}
             GROUP BY {base_perda_expr};
         """
         cur.execute(query)
@@ -410,14 +431,14 @@ class CalculoPontuacaoService:
         return self._aplicar_aliases_equipe(resultado)
 
     # =========================================================================
-    # 3. KPI 3: REINCIDÊNCIA DA EQUIPE (Peso: 16.0 pts)
+    # 3. KPI 3: REINCIDÊNCIA DA EQUIPE (Peso: 15.0 pts)
     # =========================================================================
     def _calcular_reincidencia_equipe(self, cur: Any, ano_mes_str: str, sla_dict: Dict[str, Dict[str, float]]) -> Tuple[Dict[str, Dict[str, float]], Dict[str, int]]:
         """
         Calcula a Reincidência da Base ATP: TCBCT / TCAC
         Onde:
           - TCBCT (Reincidencia): Total de chamados por Base CT na coluna ct_anterior (validado por encerramento_rrc)
-          - TCAC (EncerradosRRC): Total de chamados por Base CT na coluna assistencia_codigo (validado por COALESCE(encerramento, ft))
+          - TCAC (EncerradosRRC): Total de chamados por Base CT na coluna assistencia_codigo (FT e encerramento no mês vigente)
         Meta: <= 7.0% -> 15.0 pts | <= 10.0% -> 10.0 pts | > 10.0% -> 0.0 pts.
         Desconsidera chamados de Urna Eletrônica (TSE) no numerador e no denominador.
         """
@@ -427,6 +448,7 @@ class CalculoPontuacaoService:
             FROM tb_encerrados_rrc
             WHERE TO_CHAR(COALESCE(encerramento, ft), 'YYYY-MM') = '{ano_mes_str}'
               AND UPPER(COALESCE(encerramento_desc, 'ENCERRAMENTO')) = 'ENCERRAMENTO'
+              AND (ft IS NULL OR DATE_TRUNC('month', ft) = DATE_TRUNC('month', encerramento))
               AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'));
         """)
         row_enc = cur.fetchone()
@@ -434,9 +456,9 @@ class CalculoPontuacaoService:
 
         tcac_dict: Dict[str, int] = {}
         fonte_rrc_denominador = "FALLBACK"
-        ct_norm_enc_tb = self._sql_normalizar_ct_proprio("e.assistencia_codigo", "e.tecnico_nome", "COALESCE(e.encerramento, e.ft)")
-        ct_norm_enc_ch = self._sql_normalizar_ct_proprio("c.assistencia_centro_trabalho", "c.tecnico_nome", "COALESCE(c.encerramento, c.ft)")
-        ct_norm_reinc = self._sql_normalizar_ct_proprio("r.ct_anterior", "r.tecnico_nome_anterior", "r.encerramento_rrc")
+        ct_norm_enc_tb = self._sql_normalizar_ct_proprio("e.assistencia_codigo", "e.tecnico_nome", "COALESCE(e.encerramento, e.ft)", "COALESCE(NULLIF(TRIM(tc.detentor_uf), ''), NULLIF(TRIM(ch.detentor_uf), ''), NULLIF(TRIM(e.cliente_uf), ''), NULLIF(TRIM(e.assistencia_uf), ''))")
+        ct_norm_enc_ch = self._sql_normalizar_ct_proprio("c.assistencia_centro_trabalho", "c.tecnico_nome", "COALESCE(c.encerramento, c.ft)", "c.detentor_uf")
+        ct_norm_reinc = self._sql_normalizar_ct_proprio("r.ct_anterior", "r.tecnico_nome_anterior", "r.encerramento_rrc", "COALESCE(NULLIF(TRIM(tc.detentor_uf), ''), NULLIF(TRIM(ch.detentor_uf), ''), NULLIF(TRIM(r.cliente_uf_rrc), ''))")
 
         if has_encerrados:
             base_enc_tb_expr = self._sql_base_atp_expr(
@@ -458,11 +480,12 @@ class CalculoPontuacaoService:
                 ) b ON {ct_norm_enc_tb} = b.ct_codigo
                 WHERE TO_CHAR(COALESCE(e.encerramento, e.ft), 'YYYY-MM') = '{ano_mes_str}'
                   AND UPPER(COALESCE(e.encerramento_desc, 'ENCERRAMENTO')) = 'ENCERRAMENTO'
+                  AND (e.ft IS NULL OR DATE_TRUNC('month', e.ft) = DATE_TRUNC('month', e.encerramento))
                   AND NOT (UPPER(COALESCE(e.equipamento, '')) LIKE '%URNA%' OR e.projeto IN ('H3-02956', 'H3-03509'))
                 GROUP BY 1;
             """)
             tcac_dict = {r["base_atp"]: int(r["tcac"] or 0) for r in cur.fetchall() if r.get("base_atp")}
-            fonte_rrc_denominador = "PLANILHA_BI"
+            fonte_rrc_denominador = "DATABRICKS_ENCERRADOS_RRC"
         else:
             # Fallback inteligente: utiliza a base chamados do Databricks com o filtro homologado (excluindo urnas)
             base_enc_ch_expr = self._sql_base_atp_expr(ct_norm_enc_ch, "c.detentor_uf", base_alias="b")
@@ -509,6 +532,7 @@ class CalculoPontuacaoService:
             FROM reincidentes r
             LEFT JOIN tb_chamado tc ON tc.chamado::text = r.chamado_anterior::text
             LEFT JOIN chamados ch ON ch.chamado = r.chamado_anterior::text
+            LEFT JOIN chamados ch_rrc ON ch_rrc.chamado = r.chamado_rrc::text
             LEFT JOIN (
                 SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf 
                 FROM tb_base_atp
@@ -516,9 +540,11 @@ class CalculoPontuacaoService:
             WHERE TO_CHAR(r.encerramento_rrc, 'YYYY-MM') = '{ano_mes_str}'
               AND (b.atp_resumidas IS NOT NULL OR b.uf IS NOT NULL)
               AND NOT (
-                  -- 1. Segmentos fora do escopo corporativo/governo
+                  -- 1. Segmentos e canais fora do escopo corporativo/governo (paridade Base DL Rone)
                   (r.segmento_rrc IS NOT NULL AND r.segmento_rrc NOT IN ('PI-GOVERNO', 'PI-CORPORA'))
-                  
+                  OR UPPER(TRIM(COALESCE(NULLIF(r.canais_de_vendas, ''), ch_rrc.canais_de_vendas, ''))) = 'CANAIS INDIRETOS'
+                  OR UPPER(TRIM(COALESCE(NULLIF(r.equipamento, ''), ch_rrc.tipo_equipamento, ''))) IN ('DIVERSOS', 'URNA', 'TRM1CIELO', 'TRM2CIELO', 'SMART HOME')
+
                   -- 2. Prioritários inválidos (exclui não prioritários '-')
                   OR (r.prioritario IS NOT NULL AND r.prioritario NOT IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'PLATAFORMA', 'LOCAÃ‡ÃƒO'))
 
@@ -543,11 +569,7 @@ class CalculoPontuacaoService:
                   OR UPPER(COALESCE(r.defeito_anterior, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO')
                   OR UPPER(COALESCE(r.defeito_rrc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO')
 
-                  -- 6. Ocorrências não técnicas (Logística, N1, Sem Defeito, Periféricos)
-                  OR UPPER(COALESCE(r.ocorrencia_chamado_anterior, '')) IN ('EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'RESOLUCAO NO N1', 'TRANSFERENCIA ENTRE BASES', 'BACKUP EM TRANSPORTE', 'INDISPONIBILIDADE DO CLIENTE', 'TROCA DE PERIFÉRICOS', 'TROCA DE PERIFERICOS')
-                  OR UPPER(COALESCE(r.ocorrencia_chamado_rrc, '')) IN ('EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'RESOLUCAO NO N1', 'TRANSFERENCIA ENTRE BASES', 'BACKUP EM TRANSPORTE', 'INDISPONIBILIDADE DO CLIENTE', 'TROCA DE PERIFÉRICOS', 'TROCA DE PERIFERICOS')
-
-                  -- 7. Textos indicando improdutivo, cancelado, erro de abertura, orçamento
+                  -- 6. Textos indicando improdutivo, cancelado, erro de abertura, orçamento
                   OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%IMPRODUTIV%'
                   OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%CANCELAD%'
                   OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%ERRO NA ABERTURA%'
@@ -562,7 +584,7 @@ class CalculoPontuacaoService:
                   OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%ORÇAMENTO%'
                   OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%ORCAMENTO%'
 
-                  -- 8. Sem defeito / Falha Não Encontrada (FNE) em laudo (independente de flag de peça)
+                  -- 7. Sem defeito / Falha Não Encontrada (FNE) em laudo (independente de flag de peça)
                   OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%FALHA NÃO ENCONTRADA%'
                   OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%FALHA NAO ENCONTRADA%'
                   OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%FNE -%'
@@ -574,25 +596,19 @@ class CalculoPontuacaoService:
                   OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%EQUIPAMENTO OPERACIONAL, SEM DEFEITO%'
                   OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%SEM DEFEITO%'
 
-                  -- 9. Status na tabela chamados
+                  -- 8. Status na tabela chamados (sem bloqueio de ocorrencia_chamado — paridade Rone)
                   OR EXISTS (
-                      SELECT 1 FROM chamados ch 
-                      WHERE ch.chamado = r.chamado_anterior 
-                        AND (
-                            UPPER(COALESCE(ch.encdesc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA')
-                            OR UPPER(COALESCE(ch.ocorrencia_chamado, '')) IN ('EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'TRANSFERENCIA ENTRE BASES', 'BACKUP EM TRANSPORTE')
-                        )
+                      SELECT 1 FROM chamados ch2 
+                      WHERE ch2.chamado = r.chamado_anterior 
+                        AND UPPER(COALESCE(ch2.encdesc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA')
                   )
                   OR EXISTS (
-                      SELECT 1 FROM chamados ch 
-                      WHERE ch.chamado = r.chamado_rrc 
-                        AND (
-                            UPPER(COALESCE(ch.encdesc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA')
-                            OR UPPER(COALESCE(ch.ocorrencia_chamado, '')) IN ('EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'TRANSFERENCIA ENTRE BASES', 'BACKUP EM TRANSPORTE')
-                        )
+                      SELECT 1 FROM chamados ch2 
+                      WHERE ch2.chamado = r.chamado_rrc 
+                        AND UPPER(COALESCE(ch2.encdesc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA')
                   )
 
-                  -- 10. Janela regulamentar de até 90 dias (3 meses)
+                  -- 9. Janela regulamentar de até 90 dias (3 meses)
                   OR (r.meses_rrc IS NOT NULL AND r.meses_rrc NOT IN (1, 2, 3))
               )
             GROUP BY 1;
@@ -636,14 +652,14 @@ class CalculoPontuacaoService:
         tcac_dict: Optional[Dict[str, int]] = None
     ) -> Dict[str, Dict[str, float]]:
         """
-        Calcula a Reincidência Individual: TCTNA / TCAC
+        Calcula a Reincidência Individual: TCTNA / ENC_TEC
         Onde:
           - TCTNA (Reincidencia): Total de chamados por técnico em tecnico_nome_anterior (validado por encerramento_rrc)
-          - TCAC (EncerradosRRC): Total de chamados por Base CT na coluna assistencia_codigo
-        Meta: <= 7.0% -> 16.0 pts | <= 10.0% -> 11.0 pts | > 10.0% -> 0.0 pts.
-        Exclui reincidências sem peça com defeito não localizado/cancelamento/sem defeito e reincidências de Urnas.
+          - ENC_TEC (EncerradosRRC): Total de encerrados do próprio técnico (FT e encerramento no mês vigente)
+        Meta: <= 7.0% -> 15.0 pts | <= 10.0% -> 10.0 pts | > 10.0% -> 0.0 pts.
+        Exclui reincidências de Urnas/DIVERSOS/POS/Canais Indiretos e casos improdutivos/cancelamento/FNE.
         """
-        ct_norm_reinc_ind = self._sql_normalizar_ct_proprio("r.ct_anterior", "r.tecnico_nome_anterior", "r.encerramento_rrc")
+        ct_norm_reinc_ind = self._sql_normalizar_ct_proprio("r.ct_anterior", "r.tecnico_nome_anterior", "r.encerramento_rrc", "COALESCE(NULLIF(TRIM(tc.detentor_uf), ''), NULLIF(TRIM(ch.detentor_uf), ''), NULLIF(TRIM(r.cliente_uf_rrc), ''))")
         tec_norm_expr = self._sql_norm_nome("r.tecnico_nome_anterior")
         base_reinc_ind_expr = self._sql_base_atp_expr(
             ct_norm_reinc_ind,
@@ -659,15 +675,18 @@ class CalculoPontuacaoService:
             FROM reincidentes r
             LEFT JOIN tb_chamado tc ON tc.chamado::text = r.chamado_anterior::text
             LEFT JOIN chamados ch ON ch.chamado = r.chamado_anterior::text
+            LEFT JOIN chamados ch_rrc ON ch_rrc.chamado = r.chamado_rrc::text
             LEFT JOIN (
                 SELECT DISTINCT ON (ct_codigo) ct_codigo, atp_resumidas, uf 
                 FROM tb_base_atp
             ) b ON {ct_norm_reinc_ind} = b.ct_codigo
             WHERE TO_CHAR(r.encerramento_rrc, 'YYYY-MM') = '{ano_mes_str}'
               AND NOT (
-                  -- 1. Segmentos fora do escopo corporativo/governo
+                  -- 1. Segmentos e canais fora do escopo corporativo/governo (paridade Base DL Rone)
                   (r.segmento_rrc IS NOT NULL AND r.segmento_rrc NOT IN ('PI-GOVERNO', 'PI-CORPORA'))
-                  
+                  OR UPPER(TRIM(COALESCE(NULLIF(r.canais_de_vendas, ''), ch_rrc.canais_de_vendas, ''))) = 'CANAIS INDIRETOS'
+                  OR UPPER(TRIM(COALESCE(NULLIF(r.equipamento, ''), ch_rrc.tipo_equipamento, ''))) IN ('DIVERSOS', 'URNA', 'TRM1CIELO', 'TRM2CIELO', 'SMART HOME')
+
                   -- 2. Prioritários inválidos (exclui não prioritários '-')
                   OR (r.prioritario IS NOT NULL AND r.prioritario NOT IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'PLATAFORMA', 'LOCAÃ‡ÃƒO'))
 
@@ -692,11 +711,7 @@ class CalculoPontuacaoService:
                   OR UPPER(COALESCE(r.defeito_anterior, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO')
                   OR UPPER(COALESCE(r.defeito_rrc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO')
 
-                  -- 6. Ocorrências não técnicas (Logística, N1, Sem Defeito, Periféricos)
-                  OR UPPER(COALESCE(r.ocorrencia_chamado_anterior, '')) IN ('EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'RESOLUCAO NO N1', 'TRANSFERENCIA ENTRE BASES', 'BACKUP EM TRANSPORTE', 'INDISPONIBILIDADE DO CLIENTE', 'TROCA DE PERIFÉRICOS', 'TROCA DE PERIFERICOS')
-                  OR UPPER(COALESCE(r.ocorrencia_chamado_rrc, '')) IN ('EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'RESOLUCAO NO N1', 'TRANSFERENCIA ENTRE BASES', 'BACKUP EM TRANSPORTE', 'INDISPONIBILIDADE DO CLIENTE', 'TROCA DE PERIFÉRICOS', 'TROCA DE PERIFERICOS')
-
-                  -- 7. Textos indicando improdutivo, cancelado, erro de abertura, orçamento
+                  -- 6. Textos indicando improdutivo, cancelado, erro de abertura, orçamento
                   OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%IMPRODUTIV%'
                   OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%CANCELAD%'
                   OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%ERRO NA ABERTURA%'
@@ -711,7 +726,7 @@ class CalculoPontuacaoService:
                   OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%ORÇAMENTO%'
                   OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%ORCAMENTO%'
 
-                  -- 8. Sem defeito / Falha Não Encontrada (FNE) em laudo (independente de flag de peça)
+                  -- 7. Sem defeito / Falha Não Encontrada (FNE) em laudo (independente de flag de peça)
                   OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%FALHA NÃO ENCONTRADA%'
                   OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%FALHA NAO ENCONTRADA%'
                   OR UPPER(COALESCE(r.texto_encerrado_anterior, '')) LIKE '%FNE -%'
@@ -723,25 +738,19 @@ class CalculoPontuacaoService:
                   OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%EQUIPAMENTO OPERACIONAL, SEM DEFEITO%'
                   OR UPPER(COALESCE(r.texto_encerrado_rrc, '')) LIKE '%SEM DEFEITO%'
 
-                  -- 9. Status na tabela chamados
+                  -- 8. Status na tabela chamados (sem bloqueio de ocorrencia_chamado — paridade Rone)
                   OR EXISTS (
-                      SELECT 1 FROM chamados ch 
-                      WHERE ch.chamado = r.chamado_anterior 
-                        AND (
-                            UPPER(COALESCE(ch.encdesc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA')
-                            OR UPPER(COALESCE(ch.ocorrencia_chamado, '')) IN ('EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'TRANSFERENCIA ENTRE BASES', 'BACKUP EM TRANSPORTE')
-                        )
+                      SELECT 1 FROM chamados ch2 
+                      WHERE ch2.chamado = r.chamado_anterior 
+                        AND UPPER(COALESCE(ch2.encdesc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA')
                   )
                   OR EXISTS (
-                      SELECT 1 FROM chamados ch 
-                      WHERE ch.chamado = r.chamado_rrc 
-                        AND (
-                            UPPER(COALESCE(ch.encdesc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA')
-                            OR UPPER(COALESCE(ch.ocorrencia_chamado, '')) IN ('EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'TRANSFERENCIA ENTRE BASES', 'BACKUP EM TRANSPORTE')
-                        )
+                      SELECT 1 FROM chamados ch2 
+                      WHERE ch2.chamado = r.chamado_rrc 
+                        AND UPPER(COALESCE(ch2.encdesc, '')) IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO', 'GARANTIA ALL COVERED', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA')
                   )
 
-                  -- 10. Janela regulamentar de até 90 dias (3 meses)
+                  -- 9. Janela regulamentar de até 90 dias (3 meses)
                   OR (r.meses_rrc IS NOT NULL AND r.meses_rrc NOT IN (1, 2, 3))
               )
             GROUP BY 1;
@@ -793,7 +802,7 @@ class CalculoPontuacaoService:
         Calcula o Consumo de Peças por Técnico:
         Quantidade de Peças Elegíveis (Placa Mãe, SSD, HD, HDD, Tela LCD) / Total de Chamados Atendidos (BaseDL).
         Exclui: A009 (sem necessidade de peça) e peças fora do grupo das 5 elegíveis.
-        Meta: <= 25.0% -> 13.5 pts | > 25.0% -> 0.0 pts.
+        Meta: <= 25.0% -> 15.0 pts | > 25.0% -> 0.0 pts.
         """
         # 1. Verifica se tb_consumo_peca possui dados para o período (filtro indexado em ft)
         year_num, month_num = map(int, ano_mes_str.split("-"))
@@ -902,6 +911,9 @@ class CalculoPontuacaoService:
             """
         else:
             # Fallback de resiliência: tabela legada pecas (excluindo peças de urnas e terminais Cielo/POS)
+            # Usa equipamento efetivo do chamado (c.equipamento -> ch.tipo_equipamento -> p.tipo_equipamento)
+            # para não descartar linhas onde pecas.tipo_equipamento vem como 'DIVERSOS' (ex.: MINIPRO no Rone).
+            equip_eff = "COALESCE(NULLIF(UPPER(TRIM(c.equipamento)), ''), NULLIF(UPPER(TRIM(ch.tipo_equipamento)), ''), UPPER(TRIM(p.tipo_equipamento)), '')"
             query = f"""
                 SELECT 
                     {self._sql_norm_nome("p.tecnico_nome")} AS tecnico_nome,
@@ -916,7 +928,7 @@ class CalculoPontuacaoService:
                   AND UPPER(COALESCE(ch.encdesc, '')) NOT IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
                   AND NOT (
                       COALESCE(c.is_urna, false) = true
-                      OR UPPER(COALESCE(p.tipo_equipamento, '')) LIKE '%URNA%'
+                      OR {equip_eff} LIKE '%URNA%'
                       OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%URNA%'
                       OR UPPER(COALESCE(p.subgrupo, '')) LIKE '%URNA%'
                       OR UPPER(COALESCE(p.cod_aplic_desc, '')) LIKE '%UE20%'
@@ -927,7 +939,7 @@ class CalculoPontuacaoService:
                       OR COALESCE(c.projeto, ch.projeto, '') LIKE '%4328%'
                   )
                   AND NOT (
-                      UPPER(COALESCE(p.tipo_equipamento, '')) IN ('TRM1CIELO', 'TRM2CIELO', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'SMARTPHONE', 'SMART HOME')
+                      {equip_eff} IN ('TRM1CIELO', 'TRM2CIELO', 'TABLET', 'SMART2CHIP', 'MESG2CHIP', 'SMARTPHONE', 'SMART HOME')
                       OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%TABLET%'
                       OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%SMART%'
                       OR UPPER(COALESCE(p.grupo_mercadoria_desc, '')) LIKE '%MESSENG%'
@@ -956,15 +968,15 @@ class CalculoPontuacaoService:
                             )
                       )
                   )
-                  AND UPPER(COALESCE(p.tipo_equipamento, '')) IN ('NOTEBOOK', 'DESKTOP', 'MINIPRO', 'AIO')
+                  AND {equip_eff} IN ('NOTEBOOK', 'DESKTOP', 'MINIPRO', 'AIO')
                   AND UPPER(COALESCE(NULLIF(TRIM(p.cod_aplic_desc), ''), p.cod_solic_desc, '')) !~ '{self.REGEX_PECAS_ESTRUTURAIS_NAO_ELEGIVEIS}'
                   AND NOT (
                       (COALESCE(c.projeto, ch.projeto, '') LIKE '%3229%' OR COALESCE(c.projeto, ch.projeto, '') LIKE '%3665%')
                       AND (
                           p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
-                          OR (COALESCE(p.subgrupo, '') IN ('Tela / LCD', 'LCD') AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%')
-                          OR (COALESCE(p.cod_aplic_desc, '') ILIKE 'LCD %' AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%')
-                          OR (COALESCE(p.cod_aplic_desc, '') ILIKE 'DISPLAY %' AND COALESCE(p.tipo_equipamento, '') NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
+                          OR (COALESCE(p.subgrupo, '') IN ('Tela / LCD', 'LCD') AND {equip_eff} NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%')
+                          OR (COALESCE(p.cod_aplic_desc, '') ILIKE 'LCD %' AND {equip_eff} NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'CABO%' AND COALESCE(p.cod_aplic_desc, '') NOT ILIKE 'ADES%')
+                          OR (COALESCE(p.cod_aplic_desc, '') ILIKE 'DISPLAY %' AND {equip_eff} NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
                       )
                   )
                   AND NOT (
@@ -978,8 +990,8 @@ class CalculoPontuacaoService:
                   AND (
                       -- 1. Placa Mãe (somente computadores e notebooks)
                       p.grupo_mercadoria_desc IN ('PLACA MAE', 'PLACAS DE NOTEBOOK', 'PLM B NTB C/ MEMORIA')
-                      OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
-                      OR (p.cod_aplic_desc ILIKE 'PLM %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
+                      OR (p.subgrupo IN ('Placa Mãe', 'PLM') AND {equip_eff} NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
+                      OR (p.cod_aplic_desc ILIKE 'PLM %' AND {equip_eff} NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
                       -- 2. SSD
                       OR p.grupo_mercadoria_desc = 'SSD'
                       OR p.subgrupo = 'SSD'
@@ -988,11 +1000,11 @@ class CalculoPontuacaoService:
                       OR p.grupo_mercadoria_desc = 'HARD DISK'
                       OR (p.subgrupo IN ('HD', 'HDD') AND p.cod_aplic_desc NOT ILIKE '%LCD%' AND p.cod_aplic_desc NOT ILIKE '%DISPLAY%')
                       OR p.cod_aplic_desc ILIKE 'HDD %'
-                      -- 4. Tela LCD (somente computadores e notebooks)
+                      -- 4. Tela LCD (somente computadores e notebooks, inclui V140WUM-N4 em COMP. CKD BAREBONE)
                       OR p.grupo_mercadoria_desc IN ('LCD DE NOTEBOOK', 'PAINEL LCD')
-                      OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
-                      OR (p.cod_aplic_desc ILIKE 'LCD %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
-                      OR (p.cod_aplic_desc ILIKE 'DISPLAY %' AND p.tipo_equipamento NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
+                      OR (p.subgrupo IN ('Tela / LCD', 'LCD') AND {equip_eff} NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
+                      OR (p.cod_aplic_desc ILIKE 'LCD %' AND {equip_eff} NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP') AND p.cod_aplic_desc NOT ILIKE 'CABO%' AND p.cod_aplic_desc NOT ILIKE 'ADES%')
+                      OR (p.cod_aplic_desc ILIKE 'DISPLAY %' AND {equip_eff} NOT IN ('TRM1CIELO', 'TRM2CIELO', 'URNA', 'TABLET', 'SMART2CHIP', 'MESG2CHIP'))
                   )
                 GROUP BY 1;
             """
@@ -1131,7 +1143,9 @@ class CalculoPontuacaoService:
                 """)
                 _absorver_fonte_chamados(cur.fetchall(), has_comp=True)
 
-            # Complementa chamados com tb_encerrados_rrc se houver registros (critério Rone: apenas ENCERRAMENTO, excluindo urnas)
+            # Denominador dedicado para Reincidência Individual (tb_encerrados_rrc com FT e encerramento no mês)
+            # Evita inflar o denominador de Peças (FT) via MAX() cruzado.
+            tec_chamados_rrc: Dict[str, int] = {}
             cur.execute(f"""
                 SELECT 
                     {self._sql_norm_nome("tecnico_nome")} AS tecnico_nome,
@@ -1140,11 +1154,31 @@ class CalculoPontuacaoService:
                 FROM tb_encerrados_rrc
                 WHERE TO_CHAR(COALESCE(encerramento, ft), 'YYYY-MM') = '{ano_mes_str}'
                   AND UPPER(COALESCE(encerramento_desc, 'ENCERRAMENTO')) = 'ENCERRAMENTO'
+                  AND (ft IS NULL OR DATE_TRUNC('month', ft) = DATE_TRUNC('month', encerramento))
                   AND tecnico_nome IS NOT NULL AND TRIM(tecnico_nome) != ''
                   AND NOT (UPPER(COALESCE(equipamento, '')) LIKE '%URNA%' OR projeto IN ('H3-02956', 'H3-03509'))
                 GROUP BY 1;
             """)
-            _absorver_fonte_chamados(cur.fetchall(), has_comp=False)
+            rrc_rows_denom = cur.fetchall()
+            for r_enc in rrc_rows_denom:
+                t_name = r_enc["tecnico_nome"]
+                t_norm = self._norm_name(t_name)
+                if not t_norm:
+                    continue
+                cnt_enc = int(r_enc["total_chamados"] or 0)
+                tec_chamados_rrc[t_norm] = tec_chamados_rrc.get(t_norm, 0) + cnt_enc
+                aliases_set = raw_aliases_by_norm.setdefault(t_norm, set())
+                if t_name:
+                    aliases_set.add(t_name)
+                for raw_n in (r_enc.get("raw_nomes") or []):
+                    if raw_n:
+                        aliases_set.add(raw_n)
+            for t_norm, aliases_set in raw_aliases_by_norm.items():
+                if t_norm in tec_chamados_rrc:
+                    for alias_n in aliases_set:
+                        tec_chamados_rrc[alias_n] = tec_chamados_rrc[t_norm]
+            if not tec_chamados_rrc:
+                tec_chamados_rrc = dict(tec_chamados)
 
             # 1b. Carrega técnicos cadastrados + proteção anti-colisão para aliases explícitos (nome_databricks)
             mes_ini_date = mes_ano_ref
@@ -1209,6 +1243,11 @@ class CalculoPontuacaoService:
                         for a in aliases_t:
                             if best_ch > tec_chamados.get(a, 0):
                                 tec_chamados[a] = best_ch
+                    best_rrc = max(tec_chamados_rrc.get(a, 0) for a in aliases_t)
+                    if best_rrc > 0:
+                        for a in aliases_t:
+                            if best_rrc > tec_chamados_rrc.get(a, 0):
+                                tec_chamados_rrc[a] = best_rrc
                     best_comp = max(tec_chamados_comp.get(a, 0) for a in aliases_t)
                     if best_comp > 0:
                         for a in aliases_t:
@@ -1219,7 +1258,7 @@ class CalculoPontuacaoService:
             sla_data = self._calcular_sla_equipe(cur, ano_mes_str)
             perdas_data = self._calcular_perdas_equipe(cur, ano_mes_str)
             reinc_eq_data, tcac_dict, fonte_rrc_denominador = self._calcular_reincidencia_equipe(cur, ano_mes_str, sla_data)
-            reinc_ind_data = self._calcular_reincidencia_individual(cur, ano_mes_str, tec_chamados, tcac_dict)
+            reinc_ind_data = self._calcular_reincidencia_individual(cur, ano_mes_str, tec_chamados_rrc, tcac_dict)
             pecas_data, fonte_pecas = self._calcular_consumo_pecas_individual(cur, ano_mes_str, tec_chamados)
 
             # Identifica fonte de reincidência

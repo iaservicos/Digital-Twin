@@ -7,6 +7,7 @@ projeção estrita de colunas, exclusão seletiva e rastreamento dinâmico de pr
 import gc
 import logging
 import time
+from typing import Optional
 import polars as pl
 from src.connectors.databricks_client import DatabricksClient
 from src.connectors.postgres_client import PostgreSQLClient
@@ -154,6 +155,22 @@ class ETLService:
     TECNICOS_VOLANTES_PROPRIOS_DF_GO = (
         "ALEXANDRE DO NASCIMENTO FOGACA",
     )
+    BASE_DL_TIPOS = (
+        "ATENDIMENTO ON SITE",
+        "SUPORTE TÉCNICO HW",
+        "TROCA APROVADA - ATP",
+        "PEDIDO FORA DA COMPOSIÇÃO",
+    )
+    BASE_DL_STATUS_VALIDOS = (
+        "FINALIZADA COM CONSERTO",
+        "PENDÊNCIA DE RETIRADA NA ASSISTÊNCIA TÉCNICA",
+        "PENDENTE DE ACEITE TSE",
+        "PENDÊNCIA DE CONCLUSÃO DO CONSERTO",
+        "FINALIZADA SEM TROCA DE PEÇA",
+        "CHAMADOS EM ABERTO",
+        "PENDENTE DE AVALIAÇÃO TSE",
+        "REJEITE DE RECEBIMENTO TSE",
+    )
 
     @staticmethod
     def _sql_norm_nome(col_expr: str) -> str:
@@ -176,23 +193,35 @@ class ETLService:
         )
 
     @classmethod
-    def _sql_resolver_ct_proprio(cls, col_ct: str, col_tecnico: str, col_data: str) -> str:
-        """Separa os CTs SAP mistos de DF (7004721->7004722) e GO (8788600->8788601) a partir de Nov/2026."""
+    def _sql_resolver_ct_proprio(cls, col_ct: str, col_tecnico: str, col_data: str, col_uf: Optional[str] = None) -> str:
+        """Separa os CTs SAP mistos de DF (7004721->7004722), GO (8788600->8788601) e AP (89009820->89000651)."""
         cond_tec = cls._sql_condicao_tecnico_proprio(col_tecnico)
         branches = " ".join(
             f"WHEN TRIM(COALESCE({col_ct}, '')) = '{ct_orig}' AND COALESCE({col_data}, '2026-11-01'::timestamp) >= '2026-11-01'::timestamp AND {cond_tec} THEN '{ct_dest}'"
             for ct_orig, (ct_dest, _) in cls.MAPA_CT_PROPRIO_DF_GO.items()
         )
+        if col_uf:
+            branches += (
+                f" WHEN TRIM(COALESCE({col_ct}, '')) = '89009820'"
+                f" AND UPPER(TRIM(COALESCE({col_uf}, ''))) = 'AP'"
+                f" AND {cond_tec} THEN '89000651'"
+            )
         return f"CASE {branches} ELSE {col_ct} END"
 
     @classmethod
-    def _sql_resolver_nome_atp_proprio(cls, col_ct: str, col_tecnico: str, col_nome_orig: str, col_data: str) -> str:
-        """Normaliza o nome da ATP quando um chamado DF/GO pertence à operação própria Positivo."""
+    def _sql_resolver_nome_atp_proprio(cls, col_ct: str, col_tecnico: str, col_nome_orig: str, col_data: str, col_uf: Optional[str] = None) -> str:
+        """Normaliza o nome da ATP quando um chamado DF/GO/AP pertence à operação própria Positivo."""
         cond_tec = cls._sql_condicao_tecnico_proprio(col_tecnico)
         branches = " ".join(
             f"WHEN TRIM(COALESCE({col_ct}, '')) = '{ct_orig}' AND COALESCE({col_data}, '2026-11-01'::timestamp) >= '2026-11-01'::timestamp AND {cond_tec} THEN '{nome_dest}'"
             for ct_orig, (_, nome_dest) in cls.MAPA_CT_PROPRIO_DF_GO.items()
         )
+        if col_uf:
+            branches += (
+                f" WHEN TRIM(COALESCE({col_ct}, '')) = '89009820'"
+                f" AND UPPER(TRIM(COALESCE({col_uf}, ''))) = 'AP'"
+                f" AND {cond_tec} THEN 'POSITIVO AP'"
+            )
         return f"CASE {branches} ELSE {col_nome_orig} END"
 
     def _garantir_coluna_classifica_chamado(self) -> None:
@@ -230,9 +259,9 @@ class ETLService:
         list(self.databricks.fetch_arrow_batches("SELECT 1 AS ok", batch_size=1))
 
     def normalizar_cts_reincidentes(self) -> int:
-        """Aplica a separação Próprio vs Terceiro (DF/GO) em reincidentes a partir de Nov/2026."""
-        ct_ant_expr = self._sql_resolver_ct_proprio("ct_anterior", "tecnico_nome_anterior", "COALESCE(encerramento_rrc, ft_rrc)")
-        ct_rrc_expr = self._sql_resolver_ct_proprio("ct_rrc", "tecnico_nome_rrc", "COALESCE(encerramento_rrc, ft_rrc)")
+        """Aplica a separação Próprio vs Terceiro (DF/GO/AP) em reincidentes a partir de Nov/2026."""
+        ct_ant_expr = self._sql_resolver_ct_proprio("ct_anterior", "tecnico_nome_anterior", "COALESCE(encerramento_rrc, ft_rrc)", "cliente_uf_rrc")
+        ct_rrc_expr = self._sql_resolver_ct_proprio("ct_rrc", "tecnico_nome_rrc", "COALESCE(encerramento_rrc, ft_rrc)", "cliente_uf_rrc")
         cond_ant = self._sql_condicao_tecnico_proprio("tecnico_nome_anterior")
         cond_rrc = self._sql_condicao_tecnico_proprio("tecnico_nome_rrc")
         sql_norm = f"""
@@ -241,8 +270,8 @@ class ETLService:
                 ct_rrc = {ct_rrc_expr}
             WHERE COALESCE(encerramento_rrc, ft_rrc) >= '2026-11-01'::timestamp
               AND (
-                  (TRIM(COALESCE(ct_anterior, '')) IN ('7004721', '8788600') AND {cond_ant})
-                  OR (TRIM(COALESCE(ct_rrc, '')) IN ('7004721', '8788600') AND {cond_rrc})
+                  (TRIM(COALESCE(ct_anterior, '')) IN ('7004721', '8788600', '89009820') AND {cond_ant})
+                  OR (TRIM(COALESCE(ct_rrc, '')) IN ('7004721', '8788600', '89009820') AND {cond_rrc})
               );
         """
         with self.postgres._get_connection() as conn:
@@ -289,61 +318,59 @@ class ETLService:
             ) t ON TRUE
         """
 
-    REINC_BUSINESS_RULES = """
-        AND segmento_rrc IN ('PI-GOVERNO', 'PI-CORPORA')
-        AND prioritario IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'PLATAFORMA', 'LOCAÃ‡ÃƒO')
-        AND UPPER(COALESCE(encdesc_rrc, '')) = 'ENCERRAMENTO'
-        AND UPPER(COALESCE(encdesc_anterio, '')) = 'ENCERRAMENTO'
+    @staticmethod
+    def _reinc_business_rules(prefix: str = "r.") -> str:
+        """Regras Databricks de reincidência equiparadas à planilha do Rone (sem bloqueio de ocorrencia_chamado)."""
+        p = prefix
+        return f"""
+        AND {p}segmento_rrc IN ('PI-GOVERNO', 'PI-CORPORA')
+        AND {p}prioritario IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'PLATAFORMA', 'LOCAÃ‡ÃƒO')
+        AND UPPER(COALESCE({p}encdesc_rrc, '')) = 'ENCERRAMENTO'
+        AND UPPER(COALESCE({p}encdesc_anterio, '')) = 'ENCERRAMENTO'
         AND NOT (
-            UPPER(COALESCE(projeto_rrc, '')) IN ('H3-02956', 'H3-03509')
-            OR UPPER(COALESCE(projeto_anterior, '')) IN ('H3-02956', 'H3-03509')
+            UPPER(COALESCE({p}projeto_rrc, '')) IN ('H3-02956', 'H3-03509')
+            OR UPPER(COALESCE({p}projeto_anterior, '')) IN ('H3-02956', 'H3-03509')
         )
-        AND meses_rrc IN (1, 2, 3)
-        AND tecnico_nome_anterior IS NOT NULL 
-        AND TRIM(tecnico_nome_anterior) != ''
+        AND {p}meses_rrc IN (1, 2, 3)
+        AND {p}tecnico_nome_anterior IS NOT NULL
+        AND TRIM({p}tecnico_nome_anterior) != ''
         AND NOT (
-            tecnico_nome_anterior RLIKE '^[0-9]' 
-            OR UPPER(tecnico_nome_anterior) LIKE '11S%' 
-            OR UPPER(tecnico_nome_anterior) LIKE '2OLA%'
-            OR UPPER(tecnico_nome_anterior) LIKE '%BANCADA%'
-            OR UPPER(tecnico_nome_anterior) LIKE '%LABORATORIO%'
-            OR UPPER(tecnico_nome_anterior) = 'N1 POSITIVO'
+            {p}tecnico_nome_anterior RLIKE '^[0-9]'
+            OR UPPER({p}tecnico_nome_anterior) LIKE '11S%'
+            OR UPPER({p}tecnico_nome_anterior) LIKE '2OLA%'
+            OR UPPER({p}tecnico_nome_anterior) LIKE '%BANCADA%'
+            OR UPPER({p}tecnico_nome_anterior) LIKE '%LABORATORIO%'
+            OR UPPER({p}tecnico_nome_anterior) = 'N1 POSITIVO'
         )
-        AND UPPER(COALESCE(defeito_anterior, '')) NOT IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO')
-        AND UPPER(COALESCE(defeito_rrc, '')) NOT IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO')
-        AND UPPER(COALESCE(ocorrencia_chamado_anterior, '')) NOT IN (
-            'EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'RESOLUCAO NO N1', 'TRANSFERENCIA ENTRE BASES', 
-            'BACKUP EM TRANSPORTE', 'INDISPONIBILIDADE DO CLIENTE', 'TROCA DE PERIFÉRICOS', 'TROCA DE PERIFERICOS'
-        )
-        AND UPPER(COALESCE(ocorrencia_chamado_rrc, '')) NOT IN (
-            'EQUIPAMENTO SEM DEFEITO', 'RESOLUÇÃO NO N1', 'RESOLUCAO NO N1', 'TRANSFERENCIA ENTRE BASES', 
-            'BACKUP EM TRANSPORTE', 'INDISPONIBILIDADE DO CLIENTE', 'TROCA DE PERIFÉRICOS', 'TROCA DE PERIFERICOS'
-        )
+        AND UPPER(COALESCE({p}defeito_anterior, '')) NOT IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO')
+        AND UPPER(COALESCE({p}defeito_rrc, '')) NOT IN ('IMPRODUTIVO', 'CANCELADO', 'ORÇAMENTO', 'ORCAMENTO')
         AND NOT (
-            UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%IMPRODUTIV%'
-            OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%CANCELAD%'
-            OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%ERRO NA ABERTURA%'
-            OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%ERRO DE ABERTURA%'
-            OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%ORÇAMENTO%'
-            OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%ORCAMENTO%'
-            OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%FALHA NÃO ENCONTRADA%'
-            OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%FALHA NAO ENCONTRADA%'
-            OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%FNE -%'
-            OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%EQUIPAMENTO OPERACIONAL, SEM DEFEITO%'
-            OR UPPER(COALESCE(texto_encerrado_anterior, '')) LIKE '%SEM DEFEITO%'
-            OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%IMPRODUTIV%'
-            OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%CANCELAD%'
-            OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%ERRO NA ABERTURA%'
-            OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%ERRO DE ABERTURA%'
-            OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%ORÇAMENTO%'
-            OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%ORCAMENTO%'
-            OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%FALHA NÃO ENCONTRADA%'
-            OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%FALHA NAO ENCONTRADA%'
-            OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%FNE -%'
-            OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%EQUIPAMENTO OPERACIONAL, SEM DEFEITO%'
-            OR UPPER(COALESCE(texto_encerrado_rrc, '')) LIKE '%SEM DEFEITO%'
+            UPPER(COALESCE({p}texto_encerrado_anterior, '')) LIKE '%IMPRODUTIV%'
+            OR UPPER(COALESCE({p}texto_encerrado_anterior, '')) LIKE '%CANCELAD%'
+            OR UPPER(COALESCE({p}texto_encerrado_anterior, '')) LIKE '%ERRO NA ABERTURA%'
+            OR UPPER(COALESCE({p}texto_encerrado_anterior, '')) LIKE '%ERRO DE ABERTURA%'
+            OR UPPER(COALESCE({p}texto_encerrado_anterior, '')) LIKE '%ORÇAMENTO%'
+            OR UPPER(COALESCE({p}texto_encerrado_anterior, '')) LIKE '%ORCAMENTO%'
+            OR UPPER(COALESCE({p}texto_encerrado_anterior, '')) LIKE '%FALHA NÃO ENCONTRADA%'
+            OR UPPER(COALESCE({p}texto_encerrado_anterior, '')) LIKE '%FALHA NAO ENCONTRADA%'
+            OR UPPER(COALESCE({p}texto_encerrado_anterior, '')) LIKE '%FNE -%'
+            OR UPPER(COALESCE({p}texto_encerrado_anterior, '')) LIKE '%EQUIPAMENTO OPERACIONAL, SEM DEFEITO%'
+            OR UPPER(COALESCE({p}texto_encerrado_anterior, '')) LIKE '%SEM DEFEITO%'
+            OR UPPER(COALESCE({p}texto_encerrado_rrc, '')) LIKE '%IMPRODUTIV%'
+            OR UPPER(COALESCE({p}texto_encerrado_rrc, '')) LIKE '%CANCELAD%'
+            OR UPPER(COALESCE({p}texto_encerrado_rrc, '')) LIKE '%ERRO NA ABERTURA%'
+            OR UPPER(COALESCE({p}texto_encerrado_rrc, '')) LIKE '%ERRO DE ABERTURA%'
+            OR UPPER(COALESCE({p}texto_encerrado_rrc, '')) LIKE '%ORÇAMENTO%'
+            OR UPPER(COALESCE({p}texto_encerrado_rrc, '')) LIKE '%ORCAMENTO%'
+            OR UPPER(COALESCE({p}texto_encerrado_rrc, '')) LIKE '%FALHA NÃO ENCONTRADA%'
+            OR UPPER(COALESCE({p}texto_encerrado_rrc, '')) LIKE '%FALHA NAO ENCONTRADA%'
+            OR UPPER(COALESCE({p}texto_encerrado_rrc, '')) LIKE '%FNE -%'
+            OR UPPER(COALESCE({p}texto_encerrado_rrc, '')) LIKE '%EQUIPAMENTO OPERACIONAL, SEM DEFEITO%'
+            OR UPPER(COALESCE({p}texto_encerrado_rrc, '')) LIKE '%SEM DEFEITO%'
         )
     """
+
+    REINC_BUSINESS_RULES = _reinc_business_rules("")
 
     def sincronizar_tb_chamados(self) -> int:
         """
@@ -352,10 +379,12 @@ class ETLService:
         Garante que todos os chamados recentes reflitam na base operacional.
         """
         self._garantir_coluna_classifica_chamado()
-        ct_res_expr = self._sql_resolver_ct_proprio("c.assistencia_centro_trabalho", "c.tecnico_nome", "c.ft")
+        ct_res_expr = self._sql_resolver_ct_proprio("c.assistencia_centro_trabalho", "c.tecnico_nome", "c.ft", "c.detentor_uf")
         nome_atp_expr = self._sql_resolver_nome_atp_proprio(
-            "c.assistencia_centro_trabalho", "c.tecnico_nome", "c.assistencia_razao_social", "c.ft"
+            "c.assistencia_centro_trabalho", "c.tecnico_nome", "c.assistencia_razao_social", "c.ft", "c.detentor_uf"
         )
+        tipos_sql = ", ".join(f"'{t}'" for t in self.BASE_DL_TIPOS)
+        status_sql = ", ".join(f"'{s}'" for s in self.BASE_DL_STATUS_VALIDOS)
         query_sync = f"""
             WITH pecas_solic AS (
                 SELECT DISTINCT chamado::text as ch
@@ -416,13 +445,14 @@ class ETLService:
             {self._sql_join_lateral_colaborador("c.tecnico_nome")}
             LEFT JOIN pecas_solic ps ON c.chamado::text = ps.ch
             WHERE c.chamado ~ '^[0-9]+$'
-              AND UPPER(COALESCE(c.tipo, '')) = 'ATENDIMENTO ON SITE'
+              AND UPPER(TRIM(COALESCE(c.segmento, ''))) IN ('PI-GOVERNO', 'PI-CORPORA')
+              AND UPPER(TRIM(COALESCE(c.prioritario, ''))) IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'LOCAÃ‡ÃƒO')
+              AND UPPER(TRIM(COALESCE(c.canais_de_vendas, ''))) <> 'CANAIS INDIRETOS'
+              AND TRIM(COALESCE(c.escritorio_vendas, '')) <> '1139'
+              AND UPPER(TRIM(COALESCE(c.tipo, ''))) IN ({tipos_sql})
               AND (c.encdesc IS NULL OR UPPER(TRIM(c.encdesc)) IN ('', 'ENCERRAMENTO', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA', 'ENCERRAMENTO COM NEGOCIAÇÃO'))
               AND UPPER(COALESCE(c.encdesc, '')) NOT IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
-              AND (c.texto_encerrado IS NULL OR (
-                  c.texto_encerrado NOT ILIKE '%CANCELAD%' 
-                  AND c.texto_encerrado NOT ILIKE '%IMPRODUTIV%'
-              ))
+              AND (c.status_chamado IS NULL OR UPPER(TRIM(c.status_chamado)) IN ({status_sql}))
               AND UPPER(TRIM(COALESCE(c.tecnico_nome, ''))) NOT IN ('TECNICO', 'TECNICO TESTE', 'TESTE', 'SCUE', 'SCUE OPERACAO')
             ORDER BY c.chamado::bigint, c.ft DESC NULLS LAST
             ON CONFLICT (chamado) DO UPDATE SET
@@ -442,20 +472,24 @@ class ETLService:
                 detentor_uf = EXCLUDED.detentor_uf,
                 detentor_bairro = EXCLUDED.detentor_bairro;
         """
-        logger.info("Executando sincronização de chamados para tb_chamado (expurgando improdutivos, orçamentos e nomes fictícios)...")
+        logger.info("Executando sincronização de chamados para tb_chamado (regras exatas Base DL do Rone)...")
         with self.postgres._get_connection() as conn:
             with conn.cursor() as cur:
-                # 1. Expurgar de tb_chamado qualquer chamado improdutivo, cancelado, orçamento ou técnico fictício
-                query_clean = """
+                # 1. Expurgar de tb_chamado registros fora das regras da Base DL ou técnicos fictícios
+                query_clean = f"""
                     DELETE FROM tb_chamado
                     WHERE UPPER(TRIM(COALESCE(tecnico_nome, ''))) IN ('TECNICO', 'TECNICO TESTE', 'TESTE', 'SCUE', 'SCUE OPERACAO')
                        OR chamado::text IN (
                         SELECT c.chamado::text
                         FROM chamados c
                         WHERE UPPER(COALESCE(c.encdesc, '')) IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
-                           OR UPPER(COALESCE(c.texto_encerrado, '')) ILIKE '%CANCELAD%'
-                           OR UPPER(COALESCE(c.texto_encerrado, '')) ILIKE '%IMPRODUTIV%'
                            OR UPPER(TRIM(COALESCE(c.tecnico_nome, ''))) IN ('TECNICO', 'TECNICO TESTE', 'TESTE', 'SCUE', 'SCUE OPERACAO')
+                           OR UPPER(TRIM(COALESCE(c.segmento, ''))) NOT IN ('PI-GOVERNO', 'PI-CORPORA')
+                           OR UPPER(TRIM(COALESCE(c.prioritario, ''))) NOT IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'LOCAÃ‡ÃƒO')
+                           OR UPPER(TRIM(COALESCE(c.canais_de_vendas, ''))) = 'CANAIS INDIRETOS'
+                           OR TRIM(COALESCE(c.escritorio_vendas, '')) = '1139'
+                           OR UPPER(TRIM(COALESCE(c.tipo, ''))) NOT IN ({tipos_sql})
+                           OR (c.status_chamado IS NOT NULL AND UPPER(TRIM(c.status_chamado)) NOT IN ({status_sql}))
                     );
                 """
                 cur.execute(query_clean)
@@ -479,16 +513,18 @@ class ETLService:
         Desconsidera chamados de Urna Eletrônica (TSE).
         """
         where_periodo = ""
+        where_periodo_clean = ""
         if data_inicio and data_fim:
             clean_inicio = data_inicio.replace("'", "''")
             clean_fim = data_fim.replace("'", "''")
             where_periodo = f"AND c.encerramento >= '{clean_inicio} 00:00:00' AND c.encerramento <= '{clean_fim} 23:59:59'"
+            where_periodo_clean = f"AND encerramento >= '{clean_inicio} 00:00:00' AND encerramento <= '{clean_fim} 23:59:59'"
 
         ct_rrc_res_expr = self._sql_resolver_ct_proprio(
-            "c.assistencia_centro_trabalho", "c.tecnico_nome", "COALESCE(c.encerramento, c.ft)"
+            "c.assistencia_centro_trabalho", "c.tecnico_nome", "COALESCE(c.encerramento, c.ft)", "c.detentor_uf"
         )
         nome_atp_rrc_expr = self._sql_resolver_nome_atp_proprio(
-            "c.assistencia_centro_trabalho", "c.tecnico_nome", "c.assistencia_razao_social", "COALESCE(c.encerramento, c.ft)"
+            "c.assistencia_centro_trabalho", "c.tecnico_nome", "c.assistencia_razao_social", "COALESCE(c.encerramento, c.ft)", "c.detentor_uf"
         )
         query_sync = f"""
             INSERT INTO tb_encerrados_rrc (
@@ -503,7 +539,7 @@ class ETLService:
                 c.serie,
                 c.descricao_material,
                 c.tipo_equipamento,
-                c.gp_segmento,
+                COALESCE(NULLIF(TRIM(c.segmento), ''), c.gp_segmento),
                 c.tipo,
                 c.projeto,
                 {ct_rrc_res_expr},
@@ -517,14 +553,15 @@ class ETLService:
             FROM chamados c
             {self._sql_join_lateral_colaborador("c.tecnico_nome")}
             WHERE UPPER(COALESCE(c.encdesc, '')) = 'ENCERRAMENTO'
-              AND UPPER(COALESCE(c.tipo, '')) = 'ATENDIMENTO ON SITE'
-              AND (
-                  UPPER(COALESCE(c.gp_segmento, '')) IN ('GOV', 'CORP', 'PI-GOVERNO', 'PI-CORPORA') 
-                  OR UPPER(COALESCE(c.gp_desc, '')) LIKE '%GOVERNO%' 
-                  OR UPPER(COALESCE(c.gp_desc, '')) LIKE '%CORPORA%'
-              )
+              AND UPPER(TRIM(COALESCE(c.tipo, ''))) IN ('ATENDIMENTO ON SITE', 'SUPORTE TÉCNICO HW')
+              AND UPPER(TRIM(COALESCE(c.segmento, ''))) IN ('PI-GOVERNO', 'PI-CORPORA')
+              AND UPPER(TRIM(COALESCE(c.prioritario, ''))) IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'PLATAFORMA', 'LOCAÃ‡ÃƒO')
+              AND UPPER(TRIM(COALESCE(c.canais_de_vendas, ''))) <> 'CANAIS INDIRETOS'
+              AND TRIM(COALESCE(c.escritorio_vendas, '')) <> '1139'
+              AND UPPER(TRIM(COALESCE(c.tipo_equipamento, ''))) IN ('NOTEBOOK', 'MINIPRO', 'TABLET', 'DESKTOP', 'AIO', 'SMARTPHONE', 'SMART2CHIP')
               AND c.encerramento IS NOT NULL
-              AND UPPER(COALESCE(c.ocorrencia_chamado, '')) <> 'NÃO DEFINIDO'
+              AND c.ft IS NOT NULL
+              AND DATE_TRUNC('month', c.ft) = DATE_TRUNC('month', c.encerramento)
               AND NOT (UPPER(COALESCE(c.tipo_equipamento, '')) LIKE '%URNA%' OR c.projeto IN ('H3-02956', 'H3-03509'))
               AND UPPER(TRIM(COALESCE(c.tecnico_nome, ''))) NOT IN ('TECNICO', 'TECNICO TESTE', 'TESTE', 'SCUE', 'SCUE OPERACAO')
               {where_periodo}
@@ -545,12 +582,28 @@ class ETLService:
                 texto_encerrado = COALESCE(EXCLUDED.texto_encerrado, tb_encerrados_rrc.texto_encerrado),
                 ocorrencia_chamado = COALESCE(EXCLUDED.ocorrencia_chamado, tb_encerrados_rrc.ocorrencia_chamado);
         """
-        logger.info("Executando sincronização de chamados para tb_encerrados_rrc...")
+        logger.info("Executando sincronização de chamados para tb_encerrados_rrc (FT e encerramento no mês vigente)...")
         with self.postgres._get_connection() as conn:
             with conn.cursor() as cur:
-                cur.execute("""
+                cur.execute(f"""
                     DELETE FROM tb_encerrados_rrc
-                    WHERE UPPER(TRIM(COALESCE(tecnico_nome, ''))) IN ('TECNICO', 'TECNICO TESTE', 'TESTE', 'SCUE', 'SCUE OPERACAO');
+                    WHERE UPPER(TRIM(COALESCE(tecnico_nome, ''))) IN ('TECNICO', 'TECNICO TESTE', 'TESTE', 'SCUE', 'SCUE OPERACAO')
+                       OR (
+                           1 = 1 {where_periodo_clean}
+                           AND (
+                               ft IS NULL
+                               OR DATE_TRUNC('month', ft) <> DATE_TRUNC('month', encerramento)
+                               OR chamado IN (
+                                   SELECT c.chamado FROM chamados c
+                                   WHERE UPPER(TRIM(COALESCE(c.canais_de_vendas, ''))) = 'CANAIS INDIRETOS'
+                                      OR TRIM(COALESCE(c.escritorio_vendas, '')) = '1139'
+                                      OR UPPER(TRIM(COALESCE(c.segmento, ''))) NOT IN ('PI-GOVERNO', 'PI-CORPORA')
+                                      OR UPPER(TRIM(COALESCE(c.prioritario, ''))) NOT IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'PLATAFORMA', 'LOCAÃ‡ÃƒO')
+                                      OR UPPER(TRIM(COALESCE(c.tipo, ''))) NOT IN ('ATENDIMENTO ON SITE', 'SUPORTE TÉCNICO HW')
+                                      OR UPPER(TRIM(COALESCE(c.tipo_equipamento, ''))) NOT IN ('NOTEBOOK', 'MINIPRO', 'TABLET', 'DESKTOP', 'AIO', 'SMARTPHONE', 'SMART2CHIP')
+                               )
+                           )
+                       );
                 """)
                 cur.execute(query_sync)
                 affected = cur.rowcount
@@ -755,13 +808,45 @@ class ETLService:
         if re.search(r'PROCESSADOR', val, re.I): return 'Processador'
         return grp_desc or 'Outros'
 
+    def _normalizar_subgrupo_pecas(self) -> None:
+        """Atualiza classificação de subgrupo na tabela pecas quando estiver nula/vazia."""
+        try:
+            logger.info("Atualizando classificação de subgrupos na tabela pecas...")
+            self.postgres.execute_query("""
+                UPDATE public.pecas
+                SET subgrupo = CASE
+                    WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* '(PLM|PLACA M|MOTHERBOARD)' THEN 'Placa Mãe'
+                    WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* '(MEMORIA|MEMÓRIA|\\bDDR\\b|\\bRAM\\b)' THEN 'Memória'
+                    WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* '\\bSSD\\b' THEN 'SSD'
+                    WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* '(HARD DISK|\\bHD\\b|\\bHDD\\b)' THEN 'HD'
+                    WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* '(LCD|TELA|DISPLAY|PAINEL)' THEN 'Tela / LCD'
+                    WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* 'BATER' THEN 'Bateria'
+                    WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* 'TECL' THEN 'Teclado'
+                    WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* '(TAMPA|TRASEIR|FRONT|DECO|FRAME|CARC)' THEN 'Gabinete / Carcaça'
+                    WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* '(FONTE|CARREG|ADAPTADOR AC)' THEN 'Fonte / Carregador'
+                    WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* 'IMPR' THEN 'Impressora Térmica'
+                    WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* 'PROCESSADOR' THEN 'Processador'
+                    ELSE COALESCE(grupo_mercadoria_desc, 'Outros')
+                END
+                WHERE subgrupo IS NULL OR subgrupo = '';
+            """)
+        except Exception as e_sub:
+            logger.warning(f"Erro ao normalizar subgrupo de pecas: {e_sub}")
+
     def sync_step_chamados(self, data_inicio: str = None, data_fim: str = None, limit_per_table: int = None) -> dict:
-        """Etapa 1 atômica: Extrai e grava a tabela de chamados (~8s)."""
+        """Etapa 1 atômica: Extrai e grava a tabela de chamados (regras Base DL + ultima_atualizacao_chamado)."""
         data_inicio, data_fim = self.resolve_periodo(data_inicio, data_fim)
         clean_inicio = data_inicio.replace("'", "''")
         clean_fim = data_fim.replace("'", "''")
-        date_clause_chamados = f" AND ((ft >= '{clean_inicio} 00:00:00' AND ft <= '{clean_fim} 23:59:59') OR (encerramento >= '{clean_inicio} 00:00:00' AND encerramento <= '{clean_fim} 23:59:59'))"
+        month_start = f"{clean_inicio[:7]}-01 00:00:00"
+        date_clause_chamados_del = f" AND ((ft >= '{clean_inicio} 00:00:00' AND ft <= '{clean_fim} 23:59:59') OR (encerramento >= '{clean_inicio} 00:00:00' AND encerramento <= '{clean_fim} 23:59:59'))"
+        date_clause_chamados = (
+            f" AND ((ft >= '{clean_inicio} 00:00:00' AND ft <= '{clean_fim} 23:59:59')"
+            f" OR (encerramento >= '{clean_inicio} 00:00:00' AND encerramento <= '{clean_fim} 23:59:59')"
+            f" OR (ultima_atualizacao_chamado >= '{clean_inicio} 00:00:00' AND ft >= '{month_start}'))"
+        )
         limit_clause = f" LIMIT {limit_per_table}" if limit_per_table else ""
+        tipos_sql = ", ".join(f"'{t}'" for t in self.BASE_DL_TIPOS)
 
         sync_status_tracker["status"] = "processing"
         if not sync_status_tracker.get("start_timestamp"):
@@ -772,20 +857,25 @@ class ETLService:
         self._garantir_coluna_classifica_chamado()
         self._validar_databricks_antes_delete()
         self.update_progress(15, "Extraindo e gravando Chamados (1/4)...", "Chamados")
-        del_chamados_sql = " ".join(["DELETE FROM public.chamados WHERE 1=1", date_clause_chamados, ";"])
+        del_chamados_sql = " ".join(["DELETE FROM public.chamados WHERE 1=1", date_clause_chamados_del, ";"])
         self.postgres.execute_query(del_chamados_sql)
 
         cols_chamados = """
             chamado, assistencia_centro_trabalho, assistencia_razao_social, tecnico_nome,
             ft, tipo_equipamento, projeto, sla_status, descricao_material, texto_encerrado,
-            gp_desc, gp_segmento, ocorrencia_chamado, tipo,
+            gp_desc, gp_segmento, segmento, canais_de_vendas, escritorio_vendas,
+            status_chamado, modal, prioritario, ocorrencia_chamado, tipo,
             encerramento, encdesc, serie, material, classifica_chamado,
             detentor_cidade, detentor_uf, detentor_bairro
         """
         q_chamados = " ".join([
             "SELECT", cols_chamados.strip(),
             "FROM chamados WHERE chamado IS NOT NULL",
-            "AND UPPER(COALESCE(tipo, '')) = 'ATENDIMENTO ON SITE'",
+            "AND segmento IN ('PI-GOVERNO', 'PI-CORPORA')",
+            "AND prioritario IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'PLATAFORMA', 'LOCAÃ‡ÃƒO')",
+            "AND COALESCE(canais_de_vendas, '') <> 'CANAIS INDIRETOS'",
+            "AND COALESCE(escritorio_vendas, '') <> '1139'",
+            f"AND tipo IN ({tipos_sql})",
             date_clause_chamados, limit_clause, ";"
         ])
         res_chamados = self.run_pipeline(query=q_chamados, target_table="chamados", conflict_column="chamado")
@@ -806,7 +896,10 @@ class ETLService:
         clean_inicio = data_inicio.replace("'", "''")
         clean_fim = data_fim.replace("'", "''")
         date_clause_rrc_pg = f" AND ((encerramento_rrc >= '{clean_inicio} 00:00:00' AND encerramento_rrc <= '{clean_fim} 23:59:59') OR (encerramento_rrc IS NULL AND ft_rrc >= '{clean_inicio} 00:00:00' AND ft_rrc <= '{clean_fim} 23:59:59'))"
-        date_clause_rrc = date_clause_rrc_pg
+        date_clause_rrc = (
+            f" AND ((r.encerramento_rrc >= '{clean_inicio} 00:00:00' AND r.encerramento_rrc <= '{clean_fim} 23:59:59')"
+            f" OR (r.encerramento_rrc IS NULL AND r.ft_rrc >= '{clean_inicio} 00:00:00' AND r.ft_rrc <= '{clean_fim} 23:59:59'))"
+        )
         limit_clause = f" LIMIT {limit_per_table}" if limit_per_table else ""
 
         sync_status_tracker["status"] = "processing"
@@ -821,20 +914,26 @@ class ETLService:
         self.postgres.execute_query(del_rrc_sql)
 
         cols_reinc = """
-            chamado_rrc, chamado_anterior, ft_rrc, ft_anterior, ct_anterior, ct_rrc,
-            tecnico_nome_anterior, tecnico_nome_rrc, projeto_anterior, projeto_rrc,
-            aplicado_peca_anterior, defeito_anterior, texto_encerrado_anterior, ocorrencia_chamado_anterior,
-            defeito_rrc, texto_encerrado_rrc, texto_abertura_rrc, texto_abertura_anterior, ocorrencia_chamado_rrc,
-            aplicado_peca_rrc, trocou_plm_anterior, trocou_plm_rrc, encerramento_anterior, encerramento_rrc,
-            abertura_anterior, abertura_rrc, meses_rrc, classificacao, material_descricao_rrc, serie, segmento_rrc,
-            encdesc_rrc, encdesc_anterio, prioritario, material_rrc, tipo_rrc, tipo_anterior,
-            cliente_nome_rrc, cliente_uf_rrc, cliente_cidade_rrc
+            r.chamado_rrc, r.chamado_anterior, r.ft_rrc, r.ft_anterior, r.ct_anterior, r.ct_rrc,
+            r.tecnico_nome_anterior, r.tecnico_nome_rrc, r.projeto_anterior, r.projeto_rrc,
+            r.aplicado_peca_anterior, r.defeito_anterior, r.texto_encerrado_anterior, r.ocorrencia_chamado_anterior,
+            r.defeito_rrc, r.texto_encerrado_rrc, r.texto_abertura_rrc, r.texto_abertura_anterior, r.ocorrencia_chamado_rrc,
+            r.aplicado_peca_rrc, r.trocou_plm_anterior, r.trocou_plm_rrc, r.encerramento_anterior, r.encerramento_rrc,
+            r.abertura_anterior, r.abertura_rrc, r.meses_rrc, r.classificacao, r.material_descricao_rrc, r.serie, r.segmento_rrc,
+            r.encdesc_rrc, r.encdesc_anterio, r.prioritario, r.material_rrc, r.tipo_rrc, r.tipo_anterior,
+            r.cliente_nome_rrc, r.cliente_uf_rrc, r.cliente_cidade_rrc,
+            c.canais_de_vendas AS canais_de_vendas,
+            c.tipo_equipamento AS equipamento
         """
 
         q_reincidentes = " ".join([
             "SELECT", cols_reinc.strip(),
-            "FROM reincidentes WHERE chamado_rrc IS NOT NULL",
-            date_clause_rrc, self.REINC_BUSINESS_RULES.strip(), limit_clause, ";"
+            "FROM reincidentes r",
+            "LEFT JOIN chamados c ON CAST(c.chamado AS STRING) = CAST(r.chamado_rrc AS STRING)",
+            "WHERE r.chamado_rrc IS NOT NULL",
+            "AND COALESCE(c.canais_de_vendas, '') <> 'CANAIS INDIRETOS'",
+            "AND UPPER(COALESCE(c.tipo_equipamento, '')) NOT IN ('DIVERSOS', 'URNA', 'TRM1CIELO', 'TRM2CIELO', 'SMART HOME')",
+            date_clause_rrc, self._reinc_business_rules("r.").strip(), limit_clause, ";"
         ])
         res_reincidentes = self.run_pipeline(
             query=q_reincidentes,
@@ -859,7 +958,10 @@ class ETLService:
         data_inicio, data_fim = self.resolve_periodo(data_inicio, data_fim)
         clean_inicio = data_inicio.replace("'", "''")
         clean_fim = data_fim.replace("'", "''")
-        date_clause_ft = f" AND ft >= '{clean_inicio} 00:00:00' AND ft <= '{clean_fim} 23:59:59'"
+        date_clause_ft = (
+            f" AND ((ft >= '{clean_inicio} 00:00:00' AND ft <= '{clean_fim} 23:59:59')"
+            f" OR (encerrado >= '{clean_inicio} 00:00:00' AND encerrado <= '{clean_fim} 23:59:59'))"
+        )
         date_clause_rrc_pg = f" AND ((encerramento_rrc >= '{clean_inicio} 00:00:00' AND encerramento_rrc <= '{clean_fim} 23:59:59') OR (ft_rrc >= '{clean_inicio} 00:00:00' AND ft_rrc <= '{clean_fim} 23:59:59'))"
         limit_clause = f" LIMIT {limit_per_table}" if limit_per_table else ""
 
@@ -894,6 +996,8 @@ class ETLService:
         res_pecas = self.run_pipeline(query=q_pecas, target_table="pecas")
         if res_pecas.get("status") == "FAILED":
             raise Exception(f"Falha na tabela pecas: {res_pecas.get('error')}")
+
+        self._normalizar_subgrupo_pecas()
 
         sync_status_tracker["tables"]["pecas"] = {
             "status": "success",
@@ -966,15 +1070,32 @@ class ETLService:
         limit_clause = f" LIMIT {limit_per_table}" if limit_per_table else ""
         
         date_clause_ft = ""
+        date_clause_ft_pg = ""
         date_clause_chamados = ""
+        date_clause_chamados_del = ""
         date_clause_rrc = ""
         if data_inicio and data_fim:
             clean_inicio = data_inicio.replace("'", "''")
             clean_fim = data_fim.replace("'", "''")
-            date_clause_ft = f" AND ft >= '{clean_inicio} 00:00:00' AND ft <= '{clean_fim} 23:59:59'"
-            date_clause_chamados = f" AND ((ft >= '{clean_inicio} 00:00:00' AND ft <= '{clean_fim} 23:59:59') OR (encerramento >= '{clean_inicio} 00:00:00' AND encerramento <= '{clean_fim} 23:59:59'))"
-            date_clause_rrc = f" AND ((encerramento_rrc >= '{clean_inicio} 00:00:00' AND encerramento_rrc <= '{clean_fim} 23:59:59') OR (ft_rrc >= '{clean_inicio} 00:00:00' AND ft_rrc <= '{clean_fim} 23:59:59')) AND (DATEDIFF(abertura_rrc, encerramento_anterior) <= 90 OR encerramento_anterior IS NULL)"
+            month_start = f"{clean_inicio[:7]}-01 00:00:00"
+            date_clause_ft_pg = f" AND ft >= '{clean_inicio} 00:00:00' AND ft <= '{clean_fim} 23:59:59'"
+            date_clause_ft = (
+                f" AND ((ft >= '{clean_inicio} 00:00:00' AND ft <= '{clean_fim} 23:59:59')"
+                f" OR (encerrado >= '{clean_inicio} 00:00:00' AND encerrado <= '{clean_fim} 23:59:59'))"
+            )
+            date_clause_chamados_del = f" AND ((ft >= '{clean_inicio} 00:00:00' AND ft <= '{clean_fim} 23:59:59') OR (encerramento >= '{clean_inicio} 00:00:00' AND encerramento <= '{clean_fim} 23:59:59'))"
+            date_clause_chamados = (
+                f" AND ((ft >= '{clean_inicio} 00:00:00' AND ft <= '{clean_fim} 23:59:59')"
+                f" OR (encerramento >= '{clean_inicio} 00:00:00' AND encerramento <= '{clean_fim} 23:59:59')"
+                f" OR (ultima_atualizacao_chamado >= '{clean_inicio} 00:00:00' AND ft >= '{month_start}'))"
+            )
+            date_clause_rrc = (
+                f" AND ((r.encerramento_rrc >= '{clean_inicio} 00:00:00' AND r.encerramento_rrc <= '{clean_fim} 23:59:59')"
+                f" OR (r.ft_rrc >= '{clean_inicio} 00:00:00' AND r.ft_rrc <= '{clean_fim} 23:59:59'))"
+                f" AND (DATEDIFF(r.abertura_rrc, r.encerramento_anterior) <= 90 OR r.encerramento_anterior IS NULL)"
+            )
 
+        tipos_sql = ", ".join(f"'{t}'" for t in self.BASE_DL_TIPOS)
         results = {}
 
         try:
@@ -987,20 +1108,25 @@ class ETLService:
 
             if data_inicio and data_fim:
                 logger.info(f"Removendo dados antigos de chamados do período {clean_inicio} a {clean_fim}...")
-                del_ch_all = " ".join(["DELETE FROM public.chamados WHERE 1=1", date_clause_chamados, ";"])
+                del_ch_all = " ".join(["DELETE FROM public.chamados WHERE 1=1", date_clause_chamados_del, ";"])
                 self.postgres.execute_query(del_ch_all)
 
             cols_chamados = """
                 chamado, assistencia_centro_trabalho, assistencia_razao_social, tecnico_nome,
                 ft, tipo_equipamento, projeto, sla_status, descricao_material, texto_encerrado,
-                gp_desc, gp_segmento, ocorrencia_chamado, tipo,
+                gp_desc, gp_segmento, segmento, canais_de_vendas, escritorio_vendas,
+                status_chamado, modal, prioritario, ocorrencia_chamado, tipo,
                 encerramento, encdesc, serie, material, classifica_chamado,
                 detentor_cidade, detentor_uf, detentor_bairro
             """
             q_chamados = " ".join([
                 "SELECT", cols_chamados.strip(),
                 "FROM chamados WHERE chamado IS NOT NULL",
-                "AND UPPER(COALESCE(tipo, '')) = 'ATENDIMENTO ON SITE'",
+                "AND segmento IN ('PI-GOVERNO', 'PI-CORPORA')",
+                "AND prioritario IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'PLATAFORMA', 'LOCAÃ‡ÃƒO')",
+                "AND COALESCE(canais_de_vendas, '') <> 'CANAIS INDIRETOS'",
+                "AND COALESCE(escritorio_vendas, '') <> '1139'",
+                f"AND tipo IN ({tipos_sql})",
                 date_clause_chamados, limit_clause, ";"
             ])
             res_chamados = self.run_pipeline(query=q_chamados, target_table="chamados", conflict_column="chamado")
@@ -1031,20 +1157,26 @@ class ETLService:
                 self.postgres.execute_query(del_rrc_all)
 
             cols_reinc = """
-                chamado_rrc, chamado_anterior, ft_rrc, ft_anterior, ct_anterior, ct_rrc,
-                tecnico_nome_anterior, tecnico_nome_rrc, projeto_anterior, projeto_rrc,
-                aplicado_peca_anterior, defeito_anterior, texto_encerrado_anterior, ocorrencia_chamado_anterior,
-                defeito_rrc, texto_encerrado_rrc, texto_abertura_rrc, texto_abertura_anterior, ocorrencia_chamado_rrc,
-                aplicado_peca_rrc, trocou_plm_anterior, trocou_plm_rrc, encerramento_anterior, encerramento_rrc,
-                abertura_anterior, abertura_rrc, meses_rrc, classificacao, material_descricao_rrc, serie, segmento_rrc,
-                encdesc_rrc, encdesc_anterio, prioritario, material_rrc, tipo_rrc, tipo_anterior,
-                cliente_nome_rrc, cliente_uf_rrc, cliente_cidade_rrc
+                r.chamado_rrc, r.chamado_anterior, r.ft_rrc, r.ft_anterior, r.ct_anterior, r.ct_rrc,
+                r.tecnico_nome_anterior, r.tecnico_nome_rrc, r.projeto_anterior, r.projeto_rrc,
+                r.aplicado_peca_anterior, r.defeito_anterior, r.texto_encerrado_anterior, r.ocorrencia_chamado_anterior,
+                r.defeito_rrc, r.texto_encerrado_rrc, r.texto_abertura_rrc, r.texto_abertura_anterior, r.ocorrencia_chamado_rrc,
+                r.aplicado_peca_rrc, r.trocou_plm_anterior, r.trocou_plm_rrc, r.encerramento_anterior, r.encerramento_rrc,
+                r.abertura_anterior, r.abertura_rrc, r.meses_rrc, r.classificacao, r.material_descricao_rrc, r.serie, r.segmento_rrc,
+                r.encdesc_rrc, r.encdesc_anterio, r.prioritario, r.material_rrc, r.tipo_rrc, r.tipo_anterior,
+                r.cliente_nome_rrc, r.cliente_uf_rrc, r.cliente_cidade_rrc,
+                c.canais_de_vendas AS canais_de_vendas,
+                c.tipo_equipamento AS equipamento
             """
 
             q_reincidentes = " ".join([
                 "SELECT", cols_reinc.strip(),
-                "FROM reincidentes WHERE chamado_rrc IS NOT NULL",
-                date_clause_rrc, self.REINC_BUSINESS_RULES.strip(), limit_clause, ";"
+                "FROM reincidentes r",
+                "LEFT JOIN chamados c ON CAST(c.chamado AS STRING) = CAST(r.chamado_rrc AS STRING)",
+                "WHERE r.chamado_rrc IS NOT NULL",
+                "AND COALESCE(c.canais_de_vendas, '') <> 'CANAIS INDIRETOS'",
+                "AND UPPER(COALESCE(c.tipo_equipamento, '')) NOT IN ('DIVERSOS', 'URNA', 'TRM1CIELO', 'TRM2CIELO', 'SMART HOME')",
+                date_clause_rrc, self._reinc_business_rules("r.").strip(), limit_clause, ";"
             ])
             res_reincidentes = self.run_pipeline(
                 query=q_reincidentes,
@@ -1073,7 +1205,7 @@ class ETLService:
             if data_inicio and data_fim:
                 logger.info(f"Removendo dados antigos de pecas do período {clean_inicio} a {clean_fim} e chamados de reincidência...")
                 del_pecas_all = " ".join([
-                    "DELETE FROM public.pecas WHERE 1=1", date_clause_ft,
+                    "DELETE FROM public.pecas WHERE 1=1", date_clause_ft_pg,
                     "OR chamado IN (SELECT chamado_anterior FROM public.reincidentes WHERE chamado_anterior IS NOT NULL AND UPPER(aplicado_peca_anterior) = 'SIM');"
                 ])
                 self.postgres.execute_query(del_pecas_all)
@@ -1102,28 +1234,7 @@ class ETLService:
             }
 
             # Normalização de subgrupo na tabela pecas
-            try:
-                logger.info("Atualizando classificação de subgrupos na tabela pecas...")
-                self.postgres.execute_query("""
-                    UPDATE public.pecas 
-                    SET subgrupo = CASE 
-                        WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* '(PLM|PLACA M|MOTHERBOARD)' THEN 'Placa Mãe'
-                        WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* '(MEMORIA|MEMÓRIA|\\bDDR\\b|\\bRAM\\b)' THEN 'Memória'
-                        WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* '\\bSSD\\b' THEN 'SSD'
-                        WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* '(HARD DISK|\\bHD\\b|\\bHDD\\b)' THEN 'HD'
-                        WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* '(LCD|TELA|DISPLAY|PAINEL)' THEN 'Tela / LCD'
-                        WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* 'BATER' THEN 'Bateria'
-                        WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* 'TECL' THEN 'Teclado'
-                        WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* '(TAMPA|TRASEIR|FRONT|DECO|FRAME|CARC)' THEN 'Gabinete / Carcaça'
-                        WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* '(FONTE|CARREG|ADAPTADOR AC)' THEN 'Fonte / Carregador'
-                        WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* 'IMPR' THEN 'Impressora Térmica'
-                        WHEN UPPER(COALESCE(cod_aplic_desc, grupo_mercadoria_desc, '')) ~* 'PROCESSADOR' THEN 'Processador'
-                        ELSE COALESCE(grupo_mercadoria_desc, 'Outros')
-                    END
-                    WHERE subgrupo IS NULL OR subgrupo = '';
-                """)
-            except Exception as e_sub:
-                logger.warning(f"Erro ao normalizar subgrupo de pecas: {e_sub}")
+            self._normalizar_subgrupo_pecas()
 
             # -----------------------------------------------------------------
             # Etapa 4: Carga Incremental Automática em tb_chamado e tb_encerrados_rrc
