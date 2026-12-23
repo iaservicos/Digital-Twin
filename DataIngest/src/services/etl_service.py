@@ -193,9 +193,68 @@ class ETLService:
         )
 
     @classmethod
-    def _sql_resolver_ct_proprio(cls, col_ct: str, col_tecnico: str, col_data: str, col_uf: Optional[str] = None) -> str:
+    def _sql_cte_colab_lookup(cls) -> str:
+        """Materializa uma única vez os lookups normalizados de tb_colaborador (evita Seq Scan N^2 por linha)."""
+        norm_nome = cls._sql_norm_nome("nome_completo")
+        norm_db = cls._sql_norm_nome("nome_databricks")
+        return f"""
+            colab_norm AS MATERIALIZED (
+                SELECT
+                    id_colaborador,
+                    nome_completo,
+                    {norm_nome} AS norm_nome,
+                    CASE WHEN nome_databricks IS NOT NULL AND TRIM(nome_databricks) != '' THEN {norm_db} ELSE '' END AS norm_db,
+                    CASE WHEN COALESCE(status_colaborador, 'Ativo') IN ('Ativo', 'Emprestado', 'Férias') THEN 0 ELSE 1 END AS status_prio,
+                    (COALESCE(tipo_contrato, 'proprio') IN ('proprio', 'temporario')) AS is_proprio
+                FROM tb_colaborador
+            ),
+            colab_proprio AS MATERIALIZED (
+                SELECT norm_nome AS norm_key FROM colab_norm WHERE is_proprio AND norm_nome != ''
+                UNION
+                SELECT norm_db AS norm_key FROM colab_norm WHERE is_proprio AND norm_db != ''
+            ),
+            colab_lookup AS MATERIALIZED (
+                SELECT DISTINCT ON (cand.norm_key)
+                    cand.norm_key,
+                    cand.id_colaborador AS id_tecnico,
+                    cand.nome_completo,
+                    (cp.norm_key IS NOT NULL) AS is_proprio_any
+                FROM (
+                    SELECT norm_nome AS norm_key, 0 AS match_prio, status_prio, id_colaborador, nome_completo
+                    FROM colab_norm
+                    WHERE norm_nome != ''
+                    UNION ALL
+                    SELECT c1.norm_db AS norm_key, 1 AS match_prio, c1.status_prio, c1.id_colaborador, c1.nome_completo
+                    FROM colab_norm c1
+                    WHERE c1.norm_db != ''
+                      AND NOT EXISTS (
+                          SELECT 1 FROM colab_norm c2
+                          WHERE c2.id_colaborador != c1.id_colaborador
+                            AND c2.norm_nome = c1.norm_db
+                      )
+                ) cand
+                LEFT JOIN colab_proprio cp ON cp.norm_key = cand.norm_key
+                ORDER BY cand.norm_key, cand.match_prio ASC, cand.status_prio ASC, cand.id_colaborador ASC
+            )
+        """
+
+    @classmethod
+    def _sql_condicao_tecnico_proprio_lookup(cls, norm_src: str, alias_lookup: str = "t") -> str:
+        """Condição equivalente a _sql_condicao_tecnico_proprio usando is_proprio_any já materializado em colab_lookup."""
+        volantes_sql = ", ".join(f"'{nome}'" for nome in cls.TECNICOS_VOLANTES_PROPRIOS_DF_GO)
+        return f"({norm_src} != '' AND ({norm_src} IN ({volantes_sql}) OR COALESCE({alias_lookup}.is_proprio_any, FALSE)))"
+
+    @classmethod
+    def _sql_resolver_ct_proprio(
+        cls,
+        col_ct: str,
+        col_tecnico: str,
+        col_data: str,
+        col_uf: Optional[str] = None,
+        cond_tec_override: Optional[str] = None,
+    ) -> str:
         """Separa os CTs SAP mistos de DF (7004721->7004722), GO (8788600->8788601) e AP (89009820->89000651)."""
-        cond_tec = cls._sql_condicao_tecnico_proprio(col_tecnico)
+        cond_tec = cond_tec_override if cond_tec_override is not None else cls._sql_condicao_tecnico_proprio(col_tecnico)
         branches = " ".join(
             f"WHEN TRIM(COALESCE({col_ct}, '')) = '{ct_orig}' AND COALESCE({col_data}, '2026-11-01'::timestamp) >= '2026-11-01'::timestamp AND {cond_tec} THEN '{ct_dest}'"
             for ct_orig, (ct_dest, _) in cls.MAPA_CT_PROPRIO_DF_GO.items()
@@ -209,9 +268,17 @@ class ETLService:
         return f"CASE {branches} ELSE {col_ct} END"
 
     @classmethod
-    def _sql_resolver_nome_atp_proprio(cls, col_ct: str, col_tecnico: str, col_nome_orig: str, col_data: str, col_uf: Optional[str] = None) -> str:
+    def _sql_resolver_nome_atp_proprio(
+        cls,
+        col_ct: str,
+        col_tecnico: str,
+        col_nome_orig: str,
+        col_data: str,
+        col_uf: Optional[str] = None,
+        cond_tec_override: Optional[str] = None,
+    ) -> str:
         """Normaliza o nome da ATP quando um chamado DF/GO/AP pertence à operação própria Positivo."""
-        cond_tec = cls._sql_condicao_tecnico_proprio(col_tecnico)
+        cond_tec = cond_tec_override if cond_tec_override is not None else cls._sql_condicao_tecnico_proprio(col_tecnico)
         branches = " ".join(
             f"WHEN TRIM(COALESCE({col_ct}, '')) = '{ct_orig}' AND COALESCE({col_data}, '2026-11-01'::timestamp) >= '2026-11-01'::timestamp AND {cond_tec} THEN '{nome_dest}'"
             for ct_orig, (_, nome_dest) in cls.MAPA_CT_PROPRIO_DF_GO.items()
@@ -379,14 +446,19 @@ class ETLService:
         Garante que todos os chamados recentes reflitam na base operacional.
         """
         self._garantir_coluna_classifica_chamado()
-        ct_res_expr = self._sql_resolver_ct_proprio("c.assistencia_centro_trabalho", "c.tecnico_nome", "c.ft", "c.detentor_uf")
+        norm_tec = self._sql_norm_nome("c.tecnico_nome")
+        cond_tec = self._sql_condicao_tecnico_proprio_lookup("c.norm_tec", "t")
+        ct_res_expr = self._sql_resolver_ct_proprio(
+            "c.assistencia_centro_trabalho", "c.tecnico_nome", "c.ft", "c.detentor_uf", cond_tec_override=cond_tec
+        )
         nome_atp_expr = self._sql_resolver_nome_atp_proprio(
-            "c.assistencia_centro_trabalho", "c.tecnico_nome", "c.assistencia_razao_social", "c.ft", "c.detentor_uf"
+            "c.assistencia_centro_trabalho", "c.tecnico_nome", "c.assistencia_razao_social", "c.ft", "c.detentor_uf", cond_tec_override=cond_tec
         )
         tipos_sql = ", ".join(f"'{t}'" for t in self.BASE_DL_TIPOS)
         status_sql = ", ".join(f"'{s}'" for s in self.BASE_DL_STATUS_VALIDOS)
         query_sync = f"""
-            WITH pecas_solic AS (
+            WITH {self._sql_cte_colab_lookup()},
+            pecas_solic AS MATERIALIZED (
                 SELECT DISTINCT chamado::text as ch
                 FROM pecas
                 WHERE UPPER(acao) LIKE '%SOLICITADA%' 
@@ -394,6 +466,20 @@ class ETLService:
                    OR UPPER(acao) LIKE '%ORCAMENTO%'
                    OR UPPER(acao) LIKE '%ORÇAMENTO%'
                    OR UPPER(acao) LIKE '%RMDF - PP%'
+            ),
+            chamados_filtrados AS MATERIALIZED (
+                SELECT c.*, {norm_tec} AS norm_tec
+                FROM chamados c
+                WHERE c.chamado ~ '^[0-9]+$'
+                  AND UPPER(TRIM(COALESCE(c.segmento, ''))) IN ('PI-GOVERNO', 'PI-CORPORA')
+                  AND UPPER(TRIM(COALESCE(c.prioritario, ''))) IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'LOCAÃ‡ÃƒO')
+                  AND UPPER(TRIM(COALESCE(c.canais_de_vendas, ''))) <> 'CANAIS INDIRETOS'
+                  AND TRIM(COALESCE(c.escritorio_vendas, '')) <> '1139'
+                  AND UPPER(TRIM(COALESCE(c.tipo, ''))) IN ({tipos_sql})
+                  AND (c.encdesc IS NULL OR UPPER(TRIM(c.encdesc)) IN ('', 'ENCERRAMENTO', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA', 'ENCERRAMENTO COM NEGOCIAÇÃO'))
+                  AND UPPER(COALESCE(c.encdesc, '')) NOT IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
+                  AND (c.status_chamado IS NULL OR UPPER(TRIM(c.status_chamado)) IN ({status_sql}))
+                  AND UPPER(TRIM(COALESCE(c.tecnico_nome, ''))) NOT IN ('TECNICO', 'TECNICO TESTE', 'TESTE', 'SCUE', 'SCUE OPERACAO')
             )
             INSERT INTO tb_chamado (
                 chamado,
@@ -441,19 +527,9 @@ class ETLService:
                 NULLIF(TRIM(c.detentor_cidade), ''),
                 LEFT(NULLIF(TRIM(c.detentor_uf), ''), 20),
                 LEFT(NULLIF(TRIM(c.detentor_bairro), ''), 255)
-            FROM chamados c
-            {self._sql_join_lateral_colaborador("c.tecnico_nome")}
+            FROM chamados_filtrados c
+            LEFT JOIN colab_lookup t ON t.norm_key = c.norm_tec
             LEFT JOIN pecas_solic ps ON c.chamado::text = ps.ch
-            WHERE c.chamado ~ '^[0-9]+$'
-              AND UPPER(TRIM(COALESCE(c.segmento, ''))) IN ('PI-GOVERNO', 'PI-CORPORA')
-              AND UPPER(TRIM(COALESCE(c.prioritario, ''))) IN ('PROJETO', 'LOCAÇÃO', 'TABELA', 'LOCAÃ‡ÃƒO')
-              AND UPPER(TRIM(COALESCE(c.canais_de_vendas, ''))) <> 'CANAIS INDIRETOS'
-              AND TRIM(COALESCE(c.escritorio_vendas, '')) <> '1139'
-              AND UPPER(TRIM(COALESCE(c.tipo, ''))) IN ({tipos_sql})
-              AND (c.encdesc IS NULL OR UPPER(TRIM(c.encdesc)) IN ('', 'ENCERRAMENTO', 'ENCERRAMENTO - FALHA NÃO ENCONTRADA', 'ENCERRAMENTO COM NEGOCIAÇÃO'))
-              AND UPPER(COALESCE(c.encdesc, '')) NOT IN ('IMPRODUTIVO', 'ORÇAMENTO', 'ORCAMENTO', 'CANCELADO', 'GARANTIA ALL COVERED')
-              AND (c.status_chamado IS NULL OR UPPER(TRIM(c.status_chamado)) IN ({status_sql}))
-              AND UPPER(TRIM(COALESCE(c.tecnico_nome, ''))) NOT IN ('TECNICO', 'TECNICO TESTE', 'TESTE', 'SCUE', 'SCUE OPERACAO')
             ORDER BY c.chamado::bigint, c.ft DESC NULLS LAST
             ON CONFLICT (chamado) DO UPDATE SET
                 id_tecnico = EXCLUDED.id_tecnico,
@@ -497,8 +573,10 @@ class ETLService:
                 if cleaned > 0:
                     logger.info(f"Expurgados {cleaned} chamados improdutivos/cancelados de tb_chamado.")
                 
-                # 2. Inserir e atualizar chamados válidos
+                # 2. Inserir e atualizar chamados válidos (Hash Join evita Nested Loop em pecas_solic)
+                cur.execute("SET LOCAL enable_nestloop = off;")
                 cur.execute(query_sync)
+                cur.execute("RESET enable_nestloop;")
                 affected = cur.rowcount
                 # 3. Preservar ajustes manuais e expurgos feitos pela Moderação
                 self._reaplicar_correcoes_manuais_chamados(cur)
@@ -520,13 +598,16 @@ class ETLService:
             where_periodo = f"AND c.encerramento >= '{clean_inicio} 00:00:00' AND c.encerramento <= '{clean_fim} 23:59:59'"
             where_periodo_clean = f"AND encerramento >= '{clean_inicio} 00:00:00' AND encerramento <= '{clean_fim} 23:59:59'"
 
+        norm_tec = self._sql_norm_nome("c.tecnico_nome")
+        cond_tec = self._sql_condicao_tecnico_proprio_lookup(norm_tec, "t")
         ct_rrc_res_expr = self._sql_resolver_ct_proprio(
-            "c.assistencia_centro_trabalho", "c.tecnico_nome", "COALESCE(c.encerramento, c.ft)", "c.detentor_uf"
+            "c.assistencia_centro_trabalho", "c.tecnico_nome", "COALESCE(c.encerramento, c.ft)", "c.detentor_uf", cond_tec_override=cond_tec
         )
         nome_atp_rrc_expr = self._sql_resolver_nome_atp_proprio(
-            "c.assistencia_centro_trabalho", "c.tecnico_nome", "c.assistencia_razao_social", "COALESCE(c.encerramento, c.ft)", "c.detentor_uf"
+            "c.assistencia_centro_trabalho", "c.tecnico_nome", "c.assistencia_razao_social", "COALESCE(c.encerramento, c.ft)", "c.detentor_uf", cond_tec_override=cond_tec
         )
         query_sync = f"""
+            WITH {self._sql_cte_colab_lookup()}
             INSERT INTO tb_encerrados_rrc (
                 chamado, serie, descricao_material, equipamento,
                 segmento, tipo, projeto, assistencia_codigo,
@@ -551,7 +632,7 @@ class ETLService:
                 c.texto_encerrado,
                 c.ocorrencia_chamado
             FROM chamados c
-            {self._sql_join_lateral_colaborador("c.tecnico_nome")}
+            LEFT JOIN colab_lookup t ON t.norm_key = {norm_tec}
             WHERE UPPER(COALESCE(c.encdesc, '')) = 'ENCERRAMENTO'
               AND UPPER(TRIM(COALESCE(c.tipo, ''))) IN ('ATENDIMENTO ON SITE', 'SUPORTE TÉCNICO HW')
               AND UPPER(TRIM(COALESCE(c.segmento, ''))) IN ('PI-GOVERNO', 'PI-CORPORA')
